@@ -3753,3 +3753,116 @@ Modifier.selectable(selected = selected, enabled = enabled, onClick = onClick)
 - **SAF happy path 仍未经任何验证**（见上一节）
 
 
+
+
+---
+
+## ✅ Phase 29 —— 课程编辑体验对标滴答清单 + 滴答清单导入 + 应用图标（2026-11-11）
+
+> 计划文档：`.cyrene/docs/plan-20261111-011700.md`
+> 决策（伙伴拍板）：周次放**课时级** / 教师与地点**沿用现有模式** / 周数**按现有推算**
+
+### 完成项
+
+- **周次下沉到课时**（数据层）
+  - `course_sessions` 加**可空** `weeks` 列（null = 沿用课程级），Room **21 → 22** 迁移（`Migration_21_22`）
+  - 刻意**不带 DEFAULT、不回填** —— 存量行天然是 NULL = 沿用课程级，渲染结果与迁移前逐字节一致
+  - 周次判定下沉到**课时粒度**：课表渲染（`toCourseSlots`）、日历投影（`projectToDay`）、提醒调度（逐课时过滤）全部按每个课时自己的周次判
+  - 备份格式 **v4 → v5**（新增字段，老备份解出来是 null = 沿用课程级）
+  - `WeeksRule` 提到 `domain.model`（Course / CourseSession 都要用它），encode / decode / appliesToWeek 收敛成唯一实现
+
+- **课程编辑页对标滴答清单**
+  - 名称卡片（颜色圆点 + 名称），颜色紧挨名称
+  - 「上课时间 N」块常驻展开（不再折叠）：周数 / 节数 / 教室 / 老师 四行
+  - 新增「节数」选择器（7 行 × N 列网格，锚点扩展成连续区间）与「周数」选择器（数字网格 + 全选 / 单周 / 双周）
+  - 顶栏 🗑 删除挪到**页面底部**红色文字按钮（顶栏那个紧挨「保存」，太容易误触）
+  - 课程级「默认周次」保留，作为课时没单独设置时的兜底
+
+- **滴答清单导入**
+  - 解析器 `TickTickCourseParser`：**多路兜底**（顶层 rrule / repeatOption 三种形态 / repeatFlag 兜底取 startDate 的星期）
+  - 时区**不做换算** —— 导出时写进去的就是用户看到的本地墙上时间
+  - 预览页（勾选课程 + 展示跳过原因）+ 逐门写入 + 冲突弹「仍然导入」
+  - 写入时教师 / 地点写课程级、课时级留空串（沿用现有回落模式）
+
+- **应用图标重绘**
+  - 粉紫渐变背景 + 白色「课表卡片」前景（替换原来的纯色底 + 占位心形）
+  - 圆形遮罩专用前景（缩到 0.8，避开裁切）+ Android 13+ `monochrome` 单色层
+
+### 关键变更文件
+
+- 新增：`core/database/Migration_21_22.kt` + 同名测试、`feature/timetable/domain/model/WeeksRule.kt`、`presentation/edit/components/{WeekPeriodPickerDialog,WeekRangePickerDialog}.kt`、`domain/ticktick/{TickTickImportModels,TickTickCourseParser}.kt`、`domain/usecase/ImportTickTickCoursesUseCase.kt`、`presentation/ticktick/{TickTickImportViewModel,TickTickImportScreen}.kt`、`res/drawable/ic_launcher_{bg_gradient,foreground_round,monochrome}.xml`
+- 改动：`AppDatabase.kt`（v22）、`CourseSessionEntity.kt`、`CourseWithSessionRow.kt`、`CourseDao.kt`、`CourseSession.kt`、`Course.kt`、`CourseMappers.kt`、`CourseSlot.kt`、`CourseDayProjection.kt`、`CalendarCourseMappers.kt`、`CalendarRepositoryImpl.kt`、`CourseReminderScheduler.kt`、`BackupFormatVersion.kt`（v5）、`CourseEdit{Screen,ViewModel,UiState}.kt`、`Screen.kt` / `AppNavHost.kt` / `TimetableScreen.kt`
+
+### 踩坑
+
+- **KDoc 里的 `*/*` 会提前闭合块注释** —— 滴答清单的 mime 通配符写进注释，编译器报了一串「Expecting a top level declaration」且位置指向**下一行**，真正原因在上百行外。注释里写通配符改成文字描述。
+- **Kotlin 的 `$` 模板不能紧跟中文** —— `"第$weeks周"` 里的 `weeks周` 被当成**一个标识符**（中文是合法的 Kotlin 标识符字符），报「Unresolved reference 'weeks周'」。一律写 `"第${weeks}周"`。全项目已扫过，仅此一处。
+- **Git Bash 在这台机器上不可用** —— 删指定行号区间改用 PowerShell。
+
+### 验证
+
+- `gradlew :app:compileDebugKotlin` ✅
+- `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
+- **1354 个 JVM 单测 / 0 失败**（基线 1345 + 新增 `Migration_21_22Test` 9 个）
+- Room schema `app/schemas/.../22.json` 已生成
+
+### 遗留
+
+- **装机验证**：编辑页新交互、滴答清单导入（需要一份**真实**的滴答清单导出文件）、图标在各种启动器上的样子
+- **git 提交**：按约定走「功能 commit → 再单独 `chore(dev_log)` 提交台账」
+
+
+---
+
+## 🔧 Phase 29 补充 —— 「节数」滚轮化 + 修「节数用不了」（2026-11-11 下午）
+
+> 伙伴反馈：课程编辑里的「节数」交互要改成滚轮式，结构为「（周几）/ 第 X 节 - 第 Y 节」；
+> 而且「节数」用不了。
+
+### 「节数用不了」的三条根因
+
+1. **两套入口互相打架**
+   「节数」行点开是新的网格弹窗；折叠区里却还留着一套旧的 chip 选择器（`PeriodPicker`）。
+   在旧入口把开始节改成第 5 节，结束节还停在第 1 节 → 时间反了 → 行内报错 →
+   「保存」按钮直接变灰。用户的体感就是「节数用不了」。
+
+2. **弹窗初始值和显示对不上**
+   弹窗初值用 `session.startPeriodIndex`（index），而编辑页上的显示是**按分钟反查**的。
+   用户手动改过精确时间后，外面写着「周一 09:00-10:00」，弹窗里却停在别的节次上。
+
+3. **回填时把错误清空了**
+   `updateSessionDayPeriod` 结尾写的是 `errorMessage = null` ——
+   时间反了这种错误要到保存时才炸出来，用户根本不知道哪里错了。
+
+### 改了什么
+
+- **`WeekPeriodPickerDialog` 重写成滚轮式**
+  - 三根竖向滚轮：`（周几）` / `第 X 节` / `第 Y 节`，各自上下滑动、松手吸附
+  - 滚动中实时高亮「最靠近中心的那一项」（高亮跟着手指走，不是松手才跳）
+  - 点某一项 = 直接选中（不用滑）
+  - **联动**：结束节永远不早于开始节 —— 推开始节，结束节跟着推；反过来也一样
+  - 吸附自己算，没用 `rememberSnapFlingBehavior`（那是 Compose 1.7 的 API，
+    这个项目锁在 BOM 2024.02.02 / 1.6.3）
+  - 滚轮按**位置**索引、回传时翻回 `period.index` —— 用户自定义的节次不连续（1,2,5）也不会错位
+
+- **删掉旧的双入口**
+  - 删掉 `PeriodPicker` / `PeriodRow` 两个组件，以及折叠区里的「时段 / 选第 N 节」切换
+  - 删掉 `updateSessionMode` / `updateSessionStartPeriod` / `updateSessionEndPeriod`
+  - 折叠区现在只剩「精确到分钟」（临时调课用）
+
+- **数据源统一 + 修校验**
+  - 弹窗初值改为**按分钟反查**（分钟数才是权威值），反查不到才回落 index
+  - `updateSessionDayPeriod` 里结束节早于开始节时**交换**（最后一道防线）
+  - 回填后**重新跑一遍 `validateTimes`**，不再无脑清空错误
+
+### 验证
+
+- `gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin` ✅
+- `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
+- **1354 个 JVM 单测 / 0 失败**（`CourseEditViewModelTest` 的「选第N节会把分钟数同步写回」
+  改成走新的 `updateSessionDayPeriod` 入口）
+- `app-debug.apk` 已产出
+
+### 遗留
+
+- **装机验证**：滚轮的手感（吸附力度、滑动惯性）、弹窗在窄屏上的排布
