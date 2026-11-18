@@ -91,6 +91,15 @@ sealed class Screen(val route: String) {
     data object TimetableSettings : Screen("timetable/settings")
 
     /**
+     * Phase 29：滴答清单导入
+     *
+     *  - 入口：TimetableScreen 右上角 ⬆（导入课表）图标
+     *  - 行为：选滴答清单导出的 JSON → 预览 → 勾选课程 + 选学期 → 导入
+     *  - 二级页，无 BottomBar
+     */
+    data object TickTickImport : Screen("timetable/import")
+
+    /**
      * Phase 12 GPA 规则：自定义学校绩点换算表
      *
      *  - 入口：「我」Tab 右上角 🎚（Tune）图标

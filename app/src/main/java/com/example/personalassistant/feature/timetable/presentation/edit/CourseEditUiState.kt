@@ -46,6 +46,19 @@ data class CourseEditUiState(
      */
     val conflict: CourseTimeConflict? = null,
 
+    /**
+     * 正在选**节次**的课时（[SessionEditState.localKey]）；null = 弹窗没开
+     *
+     * 放在状态里而不是 Compose 的本地 state，是因为弹窗的初始值要跟着课时走 ——
+     * 课时被删了 / 换了一门课，弹窗得跟着关掉。
+     */
+    val periodPickerFor: Long? = null,
+
+    /**
+     * 正在选**周次**的课时（[SessionEditState.localKey]）；null = 弹窗没开
+     */
+    val weeksPickerFor: Long? = null,
+
     // ===== 课程本体 =====
     val id: Long = 0L,
     val name: String = "",
@@ -65,6 +78,13 @@ data class CourseEditUiState(
 
     val colorIndex: Int = 0,
     val semester: String = "",
+
+    /**
+     * 课程级的**默认**周次规则
+     *
+     * Phase 29 起，周次主要挂在**课时**上（[SessionEditState.weeks]）；
+     * 这一栏是「课时没单独设置时用它」的兜底值。
+     */
     val weeks: String = "",            // 空表示全学期
     val reminderMinutes: Int = 15,
     val note: String = "",
@@ -76,7 +96,21 @@ data class CourseEditUiState(
     val gradePointText: String = "",
 
     val availableSemesters: List<String> = emptyList(),
+
+    /**
+     * 当前学期的总周数（周数选择器的上限）
+     *
+     * 学期是「起止日期」而不是「几周」，总周数要自己算
+     * （见 [com.example.personalassistant.feature.timetable.domain.util.semesterTotalWeeks]）。
+     *
+     * 拿不到学期时兜底 [DEFAULT_TOTAL_WEEKS] 周 —— 绝大多数学期是 16-20 周。
+     */
+    val totalWeeks: Int = DEFAULT_TOTAL_WEEKS,
 ) {
+    companion object {
+        /** 拿不到学期时的兜底周数 */
+        const val DEFAULT_TOTAL_WEEKS = 20
+    }
     /**
      * 这门课现在能不能保存
      *
@@ -120,6 +154,8 @@ data class CourseEditUiState(
                 sortOrder = index,
                 teacher = session.teacher.trim(),
                 location = session.location.trim(),
+                // Phase 29：课时自己的周次（null = 沿用课程级）
+                weeks = session.weeks,
             )
         }
         val first = domainSessions.firstOrNull()
@@ -251,6 +287,16 @@ data class SessionEditState(
      * 空串 = 沿用课程级的（见 [CourseEditUiState.location]）。
      */
     val location: String = "",
+
+    /**
+     * Phase 29：这个课时**自己**的周次规则
+     *
+     * **null = 沿用课程级的**（见 [CourseEditUiState.weeks]）。
+     *
+     * 为什么用 null 而不是空串：迁移时这一列**刻意没回填** ——
+     * 存量课时全是 null，直接就是「沿用课程级」，渲染结果与迁移前逐字节一致。
+     */
+    val weeks: String? = null,
 ) {
     /** 落库用的分钟区间（见类注释：分钟数是权威值） */
     val effectiveMinutes: Pair<Int, Int> get() = startMinutes to endMinutes
@@ -290,6 +336,19 @@ fun SessionEditState.resolvedTeacher(courseTeacher: String): String =
  */
 fun SessionEditState.resolvedLocation(courseLocation: String): String =
     resolveSessionMeta(location, courseLocation)
+
+/**
+ * 这个课时**生效**的周次规则（自己的优先，null → 回落课程级）
+ *
+ * Phase 29：周次下沉到课时了 —— 同一门课的不同上课时段可能不是每周都上
+ * （「高数」每周一连上 16 周，但「实验课」只在单周上）。
+ *
+ * 编辑页「周数」行显示的就是这个值：
+ * 课时自己没设（null）时显示课程级那份，用户改课程级时它跟着变。
+ *
+ * @param courseWeeks 课程级的周次规则（课时的值为 null 时用它）
+ */
+fun SessionEditState.resolvedWeeks(courseWeeks: String?): String? = weeks ?: courseWeeks
 
 /**
  * 课时表里「第 index 节」的起止分钟

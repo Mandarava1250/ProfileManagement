@@ -163,10 +163,10 @@ class CalendarRepositoryImpl @Inject constructor(
             semesterFlow,
         ) { joined, mirrored, semester ->
             val weekNumber = semester?.let { WeekCalculator.weekNumber(date, it.startDate, it.endDate) }
-            buildDayCourses(joined, mirrored, dayOfWeek)
-                .filter { course ->
-                    weekNumber == null || course.appliesToWeek(weekNumber)
-                }
+            // Phase 29：周次过滤**在投影里按课时做**（课时的 weeks 优先，空的回落课程级）——
+            // 整门课一起过滤的话，「周一 1-4 周 + 周三 5-16 周」这种课在第 5 周会整门都不显示，
+            // 而周三那节其实是要上的。
+            buildDayCourses(joined, mirrored, dayOfWeek, weekNumber)
         }
 
         // Phase 24B：习惯打卡 —— 当天所有（未归档）习惯的次数

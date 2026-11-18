@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    自适应图标（方形 / 圆角遮罩）—— Android 8.0+ 用。
+
+    三层：
+    - background  粉紫渐变
+    - foreground  白色课表卡片
+    - monochrome  单色轮廓（Android 13+ 的「主题图标」，系统按壁纸取色重着色）
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background" />
+    <background android:drawable="@drawable/ic_launcher_bg_gradient" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

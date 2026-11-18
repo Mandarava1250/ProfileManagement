@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +61,6 @@ import com.example.personalassistant.feature.timetable.presentation.components.T
 import com.example.personalassistant.feature.timetable.presentation.components.TimetableTimelineView
 import com.example.personalassistant.feature.timetable.presentation.components.WeekHeaderRow
 import com.example.personalassistant.navigation.Screen
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -96,8 +94,6 @@ fun TimetableScreen(
     val viewType by viewModel.viewType.collectAsStateWithLifecycle()
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
-    val importHint = stringResource(R.string.timetable_action_import_coming_soon)
 
     // 学期创建对话框状态。无学期时"点 +"会进这里；有学期时 SemesterSelector 菜单底部也能触发新学期。
     var showCreateSemester by remember { mutableStateOf(false) }
@@ -169,13 +165,8 @@ fun TimetableScreen(
                         }
                     },
                     actions = {
-                        // 导入入口：点一下弹 Snackbar 提示「开发中」，
-                        // 未来接 ICS / 教务抓取时在这里替换 onClick 即可，UI 入口形状不变。
-                        IconButton(onClick = {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(importHint)
-                            }
-                        }) {
+                        // 导入入口：进「从滴答清单导入」页（选文件 → 预览 → 勾选 → 写库）
+                        IconButton(onClick = { navController.navigate(Screen.TickTickImport.route) }) {
                             Icon(
                                 imageVector = Icons.Rounded.FileUpload,
                                 contentDescription = stringResource(R.string.timetable_action_import),

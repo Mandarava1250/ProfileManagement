@@ -6,6 +6,8 @@ import com.example.personalassistant.core.ui.theme.CoursePalette
 import com.example.personalassistant.feature.timetable.domain.model.CourseConflict
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
+import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
+import com.example.personalassistant.feature.timetable.domain.util.semesterTotalWeeks
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import com.example.personalassistant.feature.timetable.domain.usecase.CourseConflictException
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveTimeSlotScheduleUseCase
@@ -91,6 +93,9 @@ class CourseEditViewModel @Inject constructor(
                         availableTimeSlots = timeSlots,
                         sessions = listOf(defaultSession(timeSlots, expanded = true)),
                         colorIndex = 0,
+                        // 周数选择器的上限 = 当前学期的总周数
+                        totalWeeks = currentSem?.let { sem -> semesterTotalWeeks(sem) }
+                            ?: CourseEditUiState.DEFAULT_TOTAL_WEEKS,
                     )
                 }
             } else {
@@ -126,6 +131,9 @@ class CourseEditViewModel @Inject constructor(
                         colorIndex = CoursePalette.indexOfFirst { c ->
                             c.value.toLong() == course.color.toLong()
                         }.takeIf { idx -> idx >= 0 } ?: 0,
+                        // 周数选择器的上限 = 当前学期的总周数
+                        totalWeeks = currentSem?.let { sem -> semesterTotalWeeks(sem) }
+                            ?: CourseEditUiState.DEFAULT_TOTAL_WEEKS,
                     )
                 }
             }
@@ -207,6 +215,8 @@ class CourseEditViewModel @Inject constructor(
                 expanded = true,
                 teacher = previous?.teacher ?: state.teacher,
                 location = previous?.location ?: state.location,
+                // Phase 29：周次也跟着上一个课时 —— 同一门课的各段通常同一批周次
+                weeks = previous?.weeks,
             )
             state.copy(
                 sessions = state.sessions + session,
@@ -235,6 +245,9 @@ class CourseEditViewModel @Inject constructor(
                 errorMessage = null,
                 // 排课变了 → 上一次冲突的结论作废
                 conflict = null,
+                // 被删的课时可能正开着选择器 → 一起关掉（弹窗的初值来自那个课时）
+                periodPickerFor = state.periodPickerFor?.takeIf { it != localKey },
+                weeksPickerFor = state.weeksPickerFor?.takeIf { it != localKey },
             )
         }
     }
@@ -263,31 +276,6 @@ class CourseEditViewModel @Inject constructor(
         session.copy(dayOfWeek = dayOfWeek.coerceIn(1, 7))
     }
 
-    /**
-     * 改时间模式（时段 / 选第 N 节）
-     *
-     * 切到 PERIOD 时按当前分钟数反推一下「第几节」，让 chip 尽量对得上；
-     * 切到 CLOCK 时分钟数原样保留（用户填的 HH:mm 不该被改）。
-     */
-    fun updateSessionMode(localKey: Long, mode: TimeMode) = mutateSession(localKey) { session, schedule ->
-        if (mode == session.mode) return@mutateSession session
-        if (mode == TimeMode.CLOCK) {
-            session.copy(mode = TimeMode.CLOCK)
-        } else {
-            val startIndex = schedule.periods.firstOrNull { it.startMinutes == session.startMinutes }?.index
-                ?: schedule.periods.firstOrNull()?.index
-                ?: session.startPeriodIndex
-            val endIndex = schedule.periods.firstOrNull { it.endMinutes == session.endMinutes }?.index
-                ?: schedule.periods.getOrNull(schedule.periods.indexOfFirst { it.index == startIndex } + 1)?.index
-                ?: startIndex
-            session.copy(
-                mode = TimeMode.PERIOD,
-                startPeriodIndex = startIndex,
-                endPeriodIndex = endIndex,
-            )
-        }
-    }
-
     /** 改开始时间（时段模式，分钟数） */
     fun updateSessionStartMinutes(localKey: Long, minutes: Int) = mutateSession(localKey) { session, _ ->
         session.copy(
@@ -305,35 +293,114 @@ class CourseEditViewModel @Inject constructor(
         )
     }
 
-    /**
-     * 改开始节（选第 N 节）
-     *
-     * 按课时表把「第 N 节」翻成分钟**并写回** —— 分钟数是权威值（见 [SessionEditState]）。
-     */
-    fun updateSessionStartPeriod(localKey: Long, periodIndex: Int) =
-        mutateSession(localKey) { session, schedule ->
-            val period = schedule.periods.firstOrNull { it.index == periodIndex }
-                ?: return@mutateSession session
-            session.copy(
-                mode = TimeMode.PERIOD,
-                startPeriodIndex = periodIndex,
-                startMinutes = period.startMinutes,
-                errorMessage = validateTimes(period.startMinutes, session.endMinutes),
-            )
-        }
+    // ===== Phase 29：节次 / 周次选择器 =====
 
-    /** 改结束节（选第 N 节） */
-    fun updateSessionEndPeriod(localKey: Long, periodIndex: Int) =
-        mutateSession(localKey) { session, schedule ->
-            val period = schedule.periods.firstOrNull { it.index == periodIndex }
-                ?: return@mutateSession session
-            session.copy(
-                mode = TimeMode.PERIOD,
-                endPeriodIndex = periodIndex,
-                endMinutes = period.endMinutes,
-                errorMessage = validateTimes(session.startMinutes, period.endMinutes),
-            )
+    /**
+     * 打开「节数」选择器（针对某个课时）
+     *
+     * 课时不存在时**什么都不做** —— 弹窗的初值要从那个课时取，
+     * 课时没了还开着弹窗，回填会落到一个不存在的行上。
+     */
+    fun openPeriodPicker(localKey: Long) = _uiState.update { state ->
+        if (state.sessions.none { it.localKey == localKey }) {
+            state
+        } else {
+            state.copy(periodPickerFor = localKey, weeksPickerFor = null)
         }
+    }
+
+    /** 关掉「节数」选择器（不改任何数据） */
+    fun closePeriodPicker() = _uiState.update { it.copy(periodPickerFor = null) }
+
+    /**
+     * 「节数」选择器回填：星期 + 起止节
+     *
+     * 分钟数由课时表翻出来 —— **分钟数仍是权威值**，节次只是它的另一种问法。
+     */
+    fun confirmPeriodPicker(dayOfWeek: Int, startIndex: Int, endIndex: Int) {
+        val target = _uiState.value.periodPickerFor ?: return
+        _uiState.update { it.copy(periodPickerFor = null) }
+        updateSessionDayPeriod(target, dayOfWeek, startIndex, endIndex)
+    }
+
+    /**
+     * 一次性改星期 + 起止节（选择器回填的落点）
+     *
+     * 时段表里查不到那一节时**保留原来的分钟数** —— 宁可显示得不准，
+     * 也不能把用户填的时间悄悄改掉。
+     *
+     * 结束节早于开始节时**交换**（弹窗里已经拦过一道，这里是最后一道防线）——
+     * 反着的区间会让「开始 > 结束」，保存按钮直接变灰。
+     */
+    fun updateSessionDayPeriod(
+        localKey: Long,
+        dayOfWeek: Int,
+        startIndex: Int,
+        endIndex: Int,
+    ) = mutateSession(localKey) { session, schedule ->
+        val (from, to) = if (startIndex <= endIndex) startIndex to endIndex else endIndex to startIndex
+        val start = schedule.periods.firstOrNull { it.index == from }
+        val end = schedule.periods.firstOrNull { it.index == to }
+        val newStart = start?.startMinutes ?: session.startMinutes
+        val newEnd = end?.endMinutes ?: session.endMinutes
+        session.copy(
+            dayOfWeek = dayOfWeek.coerceIn(1, 7),
+            mode = TimeMode.PERIOD,
+            startPeriodIndex = from,
+            endPeriodIndex = to,
+            startMinutes = newStart,
+            endMinutes = newEnd,
+            // 重新算一遍校验：之前这里直接清空错误，
+            // 于是「开始 > 结束」要到保存时才炸出来，用户看着就是「节数用不了」
+            errorMessage = validateTimes(newStart, newEnd),
+        )
+    }
+
+    /**
+     * 打开「周数」选择器（针对某个课时）
+     */
+    fun openWeeksPicker(localKey: Long) = _uiState.update { state ->
+        if (state.sessions.none { it.localKey == localKey }) {
+            state
+        } else {
+            state.copy(weeksPickerFor = localKey, periodPickerFor = null)
+        }
+    }
+
+    /** 关掉「周数」选择器（不改任何数据） */
+    fun closeWeeksPicker() = _uiState.update { it.copy(weeksPickerFor = null) }
+
+    /**
+     * 「周数」选择器回填
+     *
+     * @param weeks 选中的周次集合；空集合 = 全学期
+     */
+    fun confirmWeeksPicker(weeks: Set<Int>) {
+        val target = _uiState.value.weeksPickerFor ?: return
+        _uiState.update { it.copy(weeksPickerFor = null) }
+        updateSessionWeeks(target, weeks)
+    }
+
+    /**
+     * 改某个课时的**周次**（课时级）
+     *
+     * @param weeks 选中的周次集合；**空集合 = 全学期** → 存成 null（沿用课程级）
+     */
+    fun updateSessionWeeks(localKey: Long, weeks: Set<Int>?) = mutateSession(localKey) { session, _ ->
+        session.copy(
+            weeks = weeks?.takeIf { it.isNotEmpty() }?.let { WeeksRule.encode(it) },
+            errorMessage = null,
+        )
+    }
+
+    /**
+     * 清掉这个课时自己的周次 → 回到「跟随课程级」
+     *
+     * 课时自己设过周次时，编辑页的「周数」行会多一个清除按钮，点它走这里。
+     */
+    fun clearSessionWeeks(localKey: Long) = mutateSession(localKey) { session, _ ->
+        session.copy(weeks = null, errorMessage = null)
+    }
 
     // ===== 保存 / 删除 =====
 
@@ -459,6 +526,7 @@ class CourseEditViewModel @Inject constructor(
         expanded: Boolean,
         teacher: String = "",
         location: String = "",
+        weeks: String? = null,
     ): SessionEditState {
         val first = schedule.periods.firstOrNull()
         val second = schedule.periods.getOrNull(1) ?: first
@@ -474,6 +542,7 @@ class CourseEditViewModel @Inject constructor(
             expanded = expanded,
             teacher = teacher,
             location = location,
+            weeks = weeks,
         )
     }
 
@@ -511,6 +580,8 @@ class CourseEditViewModel @Inject constructor(
             expanded = false,
             teacher = session.teacher.normalizedAgainst(courseTeacher),
             location = session.location.normalizedAgainst(courseLocation),
+            // Phase 29：课时自己的周次（null = 沿用课程级，原样带过来）
+            weeks = session.weeks,
         )
     }
 

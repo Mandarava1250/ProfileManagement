@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.AlertDialog
@@ -33,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +69,9 @@ import com.example.personalassistant.core.ui.theme.CoursePalette
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.timetable.domain.model.Period
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
+import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
+import com.example.personalassistant.feature.timetable.presentation.edit.components.WeekPeriodPickerDialog
+import com.example.personalassistant.feature.timetable.presentation.edit.components.WeekRangePickerDialog
 
 /**
  * 课程编辑页：新增或编辑**整门课**（Phase 28：一门课 = 课程本体 + N 个课时）
@@ -106,11 +113,8 @@ fun CourseEditScreen(
                     }
                 },
                 actions = {
-                    if (state.isEdit) {
-                        IconButton(onClick = viewModel::delete) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "删除")
-                        }
-                    }
+                    // 删除挪到页面**底部**（滴答清单的惯例）——
+                    // 顶栏的 🗑 紧挨着「保存」，太容易误触。
                     IconButton(onClick = { viewModel.save() }, enabled = state.isValid && !state.isSaving) {
                         Icon(Icons.Rounded.Done, contentDescription = "保存")
                     }
@@ -125,13 +129,12 @@ fun CourseEditScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            OutlinedTextField(
-                value = state.name,
-                onValueChange = viewModel::updateName,
-                label = { Text("课程名称*") },
-                singleLine = true,
+            // 课程名卡片（滴答清单式）：左边一个颜色圆点，右边是名称
+            CourseNameCard(
+                name = state.name,
+                accent = accent,
                 isError = state.nameError != null,
-                modifier = Modifier.fillMaxWidth(),
+                onNameChange = viewModel::updateName,
             )
 
             // 名称的错误就近显示（不在页面底部堆）
@@ -140,60 +143,55 @@ fun CourseEditScreen(
                 InlineError(it)
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // ====== 上课时间（= 课时列表）======
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "上课时间",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = viewModel::addSession) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("添加课时")
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            // Phase 28 P9：按 **localKey** 定位，不按下标 —— 下标会随删除而错位
-            state.sessions.forEach { session ->
-                val key = session.localKey
-                SessionRow(
-                    session = session,
-                    schedule = state.availableTimeSlots,
-                    accent = accent,
-                    canDelete = state.sessions.size > 1,
-                    // Phase 28 P10：课程级的教师 / 地点 —— 课时没单独设置时回落用
-                    courseTeacher = state.teacher,
-                    courseLocation = state.location,
-                    onToggle = { viewModel.toggleSessionExpanded(key) },
-                    onDelete = { viewModel.removeSession(key) },
-                    onDayChange = { viewModel.updateSessionDay(key, it) },
-                    onModeChange = { viewModel.updateSessionMode(key, it) },
-                    onStartChange = { viewModel.updateSessionStartMinutes(key, it) },
-                    onEndChange = { viewModel.updateSessionEndMinutes(key, it) },
-                    onStartPeriod = { viewModel.updateSessionStartPeriod(key, it) },
-                    onEndPeriod = { viewModel.updateSessionEndPeriod(key, it) },
-                    onTeacherChange = { viewModel.updateSessionTeacher(key, it) },
-                    onLocationChange = { viewModel.updateSessionLocation(key, it) },
-                )
-                Spacer(Modifier.height(6.dp))
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Text("颜色", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
+            // 颜色紧挨着名称 —— 名字和颜色本来就是同一件事
             ColorPaletteRow(
                 selected = state.colorIndex,
                 onSelect = viewModel::updateColorIndex,
             )
+
+            Spacer(Modifier.height(16.dp))
+
+            // ====== 上课时间（= 课时列表）======
+            Text("上课时间", style = MaterialTheme.typography.titleSmall)
+
+            Spacer(Modifier.height(6.dp))
+
+            // Phase 28 P9：按 **localKey** 定位，不按下标 —— 下标会随删除而错位
+            state.sessions.forEachIndexed { index, session ->
+                val key = session.localKey
+                SessionBlock(
+                    index = index,
+                    session = session,
+                    schedule = state.availableTimeSlots,
+                    accent = accent,
+                    courseWeeks = state.weeks,
+                    courseTeacher = state.teacher,
+                    courseLocation = state.location,
+                    canDelete = state.sessions.size > 1,
+                    onPickPeriod = { viewModel.openPeriodPicker(key) },
+                    onPickWeeks = { viewModel.openWeeksPicker(key) },
+                    onClearWeeks = { viewModel.clearSessionWeeks(key) },
+                    onTeacherChange = { viewModel.updateSessionTeacher(key, it) },
+                    onLocationChange = { viewModel.updateSessionLocation(key, it) },
+                    onStartChange = { viewModel.updateSessionStartMinutes(key, it) },
+                    onEndChange = { viewModel.updateSessionEndMinutes(key, it) },
+                    onToggleAdvanced = { viewModel.toggleSessionExpanded(key) },
+                    onDelete = { viewModel.removeSession(key) },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            // ＋ 添加其他时间（放**底部** —— 滴答清单就是这个位置）
+            TextButton(
+                onClick = viewModel::addSession,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("添加其他时间")
+            }
 
             Spacer(Modifier.height(12.dp))
             Text("学期", style = MaterialTheme.typography.titleSmall)
@@ -229,7 +227,8 @@ fun CourseEditScreen(
             OutlinedTextField(
                 value = state.weeks,
                 onValueChange = viewModel::updateWeeks,
-                label = { Text("周次（如 1-16，留空=全学期）") },
+                label = { Text("默认周次（如 1-16，留空=全学期）") },
+                supportingText = { Text("课时没单独设置周次时用它；每个上课时间也能单独设") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -293,7 +292,63 @@ fun CourseEditScreen(
             ) {
                 Text(if (state.isEdit) "保存修改" else "添加课程")
             }
+
+            // 删除放**底部** —— 顶栏那个 🗑 跟「保存」挨着，太容易误触
+            if (state.isEdit) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = viewModel::delete,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    // ====== 「节数」选择器 ======
+    //
+    // 课时可能在这一瞬间被删掉（弹窗开着的时候用户按了删除）——
+    // 那就直接关掉弹窗，别回填到一个不存在的行上。
+    state.periodPickerFor?.let { key ->
+        val session = state.sessions.firstOrNull { it.localKey == key }
+        if (session == null) {
+            viewModel.closePeriodPicker()
+        } else {
+            WeekPeriodPickerDialog(
+                periods = state.availableTimeSlots.periods,
+                initialDayOfWeek = session.dayOfWeek,
+                // 初始值按**分钟反查** —— 分钟数才是权威值。
+                // 直接拿 index 会出现「外面显示第1-2节、滚轮却停在别处」的对不上。
+                initialStartIndex = state.availableTimeSlots.periods
+                    .firstOrNull { it.startMinutes == session.startMinutes }
+                    ?.index ?: session.startPeriodIndex,
+                initialEndIndex = state.availableTimeSlots.periods
+                    .firstOrNull { it.endMinutes == session.endMinutes }
+                    ?.index ?: session.endPeriodIndex,
+                onDismiss = viewModel::closePeriodPicker,
+                onConfirm = { day, startIndex, endIndex ->
+                    viewModel.confirmPeriodPicker(day, startIndex, endIndex)
+                },
+            )
+        }
+    }
+
+    // ====== 「周数」选择器 ======
+    state.weeksPickerFor?.let { key ->
+        val session = state.sessions.firstOrNull { it.localKey == key }
+        if (session == null) {
+            viewModel.closeWeeksPicker()
+        } else {
+            WeekRangePickerDialog(
+                maxWeek = state.totalWeeks,
+                // 初始值用**回落后**的那份 —— 课时没单独设置时显示的就是课程级的那份
+                initialWeeks = WeeksRule.decode(session.resolvedWeeks(state.weeks)),
+                onDismiss = viewModel::closeWeeksPicker,
+                onConfirm = { weeks -> viewModel.confirmWeeksPicker(weeks) },
+            )
         }
     }
 
@@ -334,214 +389,159 @@ fun CourseEditScreen(
 }
 
 /**
- * 一个课时的行
+ * 一个「上课时间」块（滴答清单式）
  *
- * - 折叠态：一行摘要（点一下展开）—— 含时间 + 教师 / 地点
- * - 展开态：星期 chip + 时段模式切换 + 起止输入 + **教师 / 地点** + 这一行自己的错误
+ * 结构：
+ * - 标题栏：「上课时间 N」+ 右侧删除按钮
+ * - 四行：周数 / 节数 / 教室 / 老师
+ *   - 周数、节数 → 整行可点，弹选择器（改的是**这个课时**的）
+ *   - 教室、老师 → 内联输入框（没有选择器，直接打字最快）
+ * - 底部一段可折叠的「精确时间」：精确到分钟的起止时间
+ *
+ * ## 为什么不再折叠 / 展开
+ *
+ * 原来是一行摘要 + 点「编辑」才展开 —— 改一门课要点两次、还要横向拖 chip。
+ * 滴答清单的做法是**常驻展开**，一屏看全所有字段。
+ *
+ * 精确时间仍然留着（折叠在底部），因为节次表覆盖不到「临时调课」这种场景。
+ *
+ * @param index 这个块的序号（0 起）—— 显示成「上课时间 N」
+ * @param courseWeeks 课程级的周次（课时没单独设置时回落用）
+ * @param courseTeacher 课程级的教师（课时没单独设置时回落用）
+ * @param courseLocation 课程级的地点（课时没单独设置时回落用）
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionRow(
+private fun SessionBlock(
+    index: Int,
     session: SessionEditState,
     schedule: TimeSlotSchedule,
     accent: Color,
-    canDelete: Boolean,
+    courseWeeks: String,
     courseTeacher: String,
     courseLocation: String,
-    onToggle: () -> Unit,
-    onDelete: () -> Unit,
-    onDayChange: (Int) -> Unit,
-    onModeChange: (TimeMode) -> Unit,
-    onStartChange: (Int) -> Unit,
-    onEndChange: (Int) -> Unit,
-    onStartPeriod: (Int) -> Unit,
-    onEndPeriod: (Int) -> Unit,
+    canDelete: Boolean,
+    onPickPeriod: () -> Unit,
+    onPickWeeks: () -> Unit,
+    onClearWeeks: () -> Unit,
     onTeacherChange: (String) -> Unit,
     onLocationChange: (String) -> Unit,
+    onStartChange: (Int) -> Unit,
+    onEndChange: (Int) -> Unit,
+    onToggleAdvanced: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val dayLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     val dayLabel = dayLabels.getOrElse(session.dayOfWeek - 1) { "周一" }
-    // 折叠摘要里的「第 N 节」：开始时刻命中某一节时才显示
-    val periodLabel = schedule.periods.firstOrNull { it.startMinutes == session.startMinutes }
-        ?.let { "第${it.index}节" }
-    // Phase 28 P10：摘要里显示**生效**的教师 / 地点（课时的值优先，空的回落课程级）
-    val metaText = listOf(
-        session.resolvedTeacher(courseTeacher),
-        session.resolvedLocation(courseLocation),
-    ).filter { it.isNotBlank() }.joinToString(" · ")
+
+    // 「节数」行的显示：命中节次就写「第1-2节」，没命中就退回纯时间
+    val startPeriod = schedule.periods.firstOrNull { it.startMinutes == session.startMinutes }
+    val endPeriod = schedule.periods.firstOrNull { it.endMinutes == session.endMinutes }
+    val periodText = when {
+        startPeriod != null && endPeriod != null && startPeriod.index != endPeriod.index ->
+            "$dayLabel 第${startPeriod.index}-${endPeriod.index}节"
+        startPeriod != null -> "$dayLabel 第${startPeriod.index}节"
+        else -> "$dayLabel ${DateUtils.formatMinutesOfDay(session.startMinutes)}-" +
+            DateUtils.formatMinutesOfDay(session.endMinutes)
+    }
+
+    // 「周数」行的显示：回落后的那份（课时自己的 → 课程级的）
+    val effectiveWeeks = session.resolvedWeeks(courseWeeks)
+    val weeksText = effectiveWeeks?.takeIf { it.isNotBlank() } ?: "全学期"
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            .padding(8.dp),
+            .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 左边 3dp 的课程色竖条
+            // 课程色圆点
             Box(
                 modifier = Modifier
-                    .width(3.dp)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accent),
-            )
-            Spacer(Modifier.width(8.dp))
-            // 圆点 + 摘要
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
                     .background(accent),
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = buildString {
-                    append(dayLabel)
-                    append(' ')
-                    append(DateUtils.formatMinutesOfDay(session.startMinutes))
-                    append('-')
-                    append(DateUtils.formatMinutesOfDay(session.endMinutes))
-                    if (periodLabel != null) {
-                        append(' ')
-                        append(periodLabel)
-                    }
-                    // Phase 28 P10：教师 / 地点跟在时间后面（两个空格分隔）
-                    if (metaText.isNotBlank()) {
-                        append("  ")
-                        append(metaText)
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onToggle() },
+                text = "上课时间 ${index + 1}",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onToggle) {
-                Text(
-                    text = if (session.expanded) "收起" else "编辑",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             IconButton(onClick = onDelete, enabled = canDelete) {
-                Icon(Icons.Rounded.Delete, contentDescription = "删除这个课时")
+                Icon(Icons.Rounded.Delete, contentDescription = "删除这个上课时间")
             }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+        // ====== 周数（课时级；没单独设就跟着课程默认）======
+        SettingRow(
+            label = "周数",
+            value = weeksText,
+            onClick = onPickWeeks,
+            // 课时自己设过周次 → 给一个「回到课程默认」的小按钮
+            onClear = if (session.weeks != null) onClearWeeks else null,
+        )
+
+        // ====== 节数（星期 + 第几节）======
+        SettingRow(
+            label = "节数",
+            value = periodText,
+            onClick = onPickPeriod,
+        )
+
+        // ====== 教室 ======
+        SettingInputRow(
+            label = "教室",
+            value = session.location,
+            placeholder = courseLocation.ifBlank { "留空 = 用课程默认" },
+            onValueChange = onLocationChange,
+        )
+
+        // ====== 老师 ======
+        SettingInputRow(
+            label = "老师",
+            value = session.teacher,
+            placeholder = courseTeacher.ifBlank { "留空 = 用课程默认" },
+            onValueChange = onTeacherChange,
+        )
+
+        // ====== 精确时间（折叠）======
+        // 节次表覆盖不到「临时调课」这类场景，留一个精确到分钟的入口
+        Spacer(Modifier.height(4.dp))
+        TextButton(
+            onClick = onToggleAdvanced,
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            Text(
+                text = if (session.expanded) "收起精确时间" else "精确时间",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         if (session.expanded) {
-            Spacer(Modifier.height(8.dp))
-
-            // ====== 星期 ======
-            Text(
-                text = "星期",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.height(4.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(dayLabels) { idx, label ->
-                    val active = session.dayOfWeek == idx + 1
-                    FilterChip(
-                        selected = active,
-                        onClick = { onDayChange(idx + 1) },
-                        label = { Text(label) },
-                        leadingIcon = if (active) {
-                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    )
-                }
-            }
 
-            Spacer(Modifier.height(8.dp))
+            // 只剩「精确到分钟」这一种入口。
+            //
+            // 选节次统一走上面的「节数」弹窗（滚轮式）—— 两处入口曾经互相打架：
+            // 在这里改开始节、结束节还停在旧值 → 时间反了 → 保存按钮直接变灰，
+            // 用户看着就是「节数用不了」。
+            TimeRow(label = "开始", minutes = session.startMinutes, onMinutesChange = onStartChange)
+            TimeRow(label = "结束", minutes = session.endMinutes, onMinutesChange = onEndChange)
+        }
 
-            // ====== 时段模式 ======
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = session.mode == TimeMode.CLOCK,
-                    onClick = { onModeChange(TimeMode.CLOCK) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                ) { Text("时段（HH:mm）") }
-                SegmentedButton(
-                    selected = session.mode == TimeMode.PERIOD,
-                    onClick = { onModeChange(TimeMode.PERIOD) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                ) { Text("选第 N 节") }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            when (session.mode) {
-                TimeMode.CLOCK -> {
-                    TimeRow(
-                        label = "开始",
-                        minutes = session.startMinutes,
-                        onMinutesChange = onStartChange,
-                    )
-                    TimeRow(
-                        label = "结束",
-                        minutes = session.endMinutes,
-                        onMinutesChange = onEndChange,
-                    )
-                }
-                TimeMode.PERIOD -> PeriodPicker(
-                    periods = schedule.periods,
-                    startIndex = session.startPeriodIndex,
-                    endIndex = session.endPeriodIndex,
-                    onStartChange = onStartPeriod,
-                    onEndChange = onEndPeriod,
-                )
-            }
-
-            // ====== 教师 / 地点（Phase 28 P10：每个课时可单独设置）======
-            // 留空 = 沿用课程级的（课程级那两栏在页面下方）
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = session.teacher,
-                onValueChange = onTeacherChange,
-                label = { Text("授课教师") },
-                placeholder = {
-                    Text(if (courseTeacher.isBlank()) "留空 = 不单独指定" else courseTeacher)
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = session.location,
-                onValueChange = onLocationChange,
-                label = { Text("上课地点") },
-                placeholder = {
-                    Text(if (courseLocation.isBlank()) "留空 = 不单独指定" else courseLocation)
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            // 这一行自己的错误（冲突 / 时间非法）—— 就近显示在行内
-            session.errorMessage?.let {
-                Spacer(Modifier.height(6.dp))
-                InlineError(it)
-            }
-        } else {
-            // 折叠时也把错误露出来（不然用户看不到这一行出了问题）
-            session.errorMessage?.let {
-                Spacer(Modifier.height(4.dp))
-                InlineError(it)
-            }
+        // 这一行自己的错误（冲突 / 时间非法）—— 就近显示在行内
+        session.errorMessage?.let {
+            Spacer(Modifier.height(4.dp))
+            InlineError(it)
         }
     }
 }
+
 
 /** 行内错误提示 */
 @Composable
@@ -575,82 +575,124 @@ private fun TimeRow(label: String, minutes: Int, onMinutesChange: (Int) -> Unit)
 }
 
 /**
- * 选第 N 节：两个 chip 行（开始节、结束节）。
+ * 课程名卡片（滴答清单式）
  *
- * 视觉上明显：每个 chip 标"第 N 节 HH:mm-HH:mm"，用 [FilterChip] 让"已选"实心 + check 图标。
+ * 左边一个颜色圆点，右边是名称 —— 名字和颜色本来就是同一件事。
+ * 原来分成两块（名称在最上、颜色在页面中部），改个颜色要滚半屏。
+ *
+ * @param accent 当前课程色（画成圆点）
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodPicker(
-    periods: List<Period>,
-    startIndex: Int,
-    endIndex: Int,
-    onStartChange: (Int) -> Unit,
-    onEndChange: (Int) -> Unit,
+private fun CourseNameCard(
+    name: String,
+    accent: Color,
+    isError: Boolean,
+    onNameChange: (String) -> Unit,
 ) {
-    if (periods.isEmpty()) {
+    OutlinedTextField(
+        value = name,
+        onValueChange = onNameChange,
+        placeholder = { Text("课程名称") },
+        singleLine = true,
+        isError = isError,
+        leadingIcon = {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/**
+ * 一行「标签 + 值 + 右箭头」—— 点整行触发动作
+ *
+ * 用在「周数」「节数」这种**有选择器**的字段上。
+ *
+ * @param onClear 行尾的「清除」按钮（可选）——
+ *   用来把课时自己的设置退回课程默认（不是每行都要有）
+ */
+@Composable
+private fun SettingRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    onClear: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            text = "暂无课时表，请先到设置页配置",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.width(56.dp),
         )
-        return
-    }
-    Column {
-        PeriodRow(
-            label = "开始节",
-            periods = periods,
-            selected = startIndex,
-            onSelect = onStartChange,
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.height(4.dp))
-        PeriodRow(
-            label = "结束节",
-            periods = periods,
-            selected = endIndex,
-            onSelect = onEndChange,
+        if (onClear != null) {
+            IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "回到课程默认",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 一行「标签 + 输入框」—— 用来直接改文本的字段（教室 / 老师）
+ *
+ * 没有选择器的字段用这个：直接打字比「点开一个弹窗再打字」快。
+ *
+ * @param placeholder 提示语 —— 一般写成「留空 = 用课程默认」，
+ *   告诉用户**留空**意味着什么（回落课程级的值）
+ */
 @Composable
-private fun PeriodRow(
+private fun SettingInputRow(
     label: String,
-    periods: List<Period>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
 ) {
-    Column {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.width(56.dp),
         )
-        Spacer(Modifier.height(4.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(periods, key = { it.index }) { period ->
-                val active = period.index == selected
-                FilterChip(
-                    selected = active,
-                    onClick = { onSelect(period.index) },
-                    label = {
-                        Text(
-                            "第${period.index}节  ${DateUtils.formatMinutesOfDay(period.startMinutes)}-${DateUtils.formatMinutesOfDay(period.endMinutes)}",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    },
-                    leadingIcon = if (active) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                )
-            }
-        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(placeholder) },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

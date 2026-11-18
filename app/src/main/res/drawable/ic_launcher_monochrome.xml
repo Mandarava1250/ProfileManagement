@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    App Icon 的**单色层**（monochrome）—— Android 13+ 的「主题图标」用。
+
+    系统会把这张图当作 alpha 遮罩，按用户壁纸的取色重新着色，
+    所以它**不能有颜色**，只能是「实心 + 镂空」的清晰轮廓。
+
+    所以这里跟彩色版（ic_launcher_foreground.xml）是两套画法：
+    彩色版用「实心白卡片 + 玫红内容」，单色版没法叠颜色，
+    改成「描边卡片 + 实心横线」—— 描边本身就是镂空，单色下更清楚。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 课表外框（描边） -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:pathData="M36,26 H72 A10,10 0 0 1 82,36 V72 A10,10 0 0 1 72,82 H36 A10,10 0 0 1 26,72 V36 A10,10 0 0 1 36,26 Z" />
+
+    <!-- 标题栏圆点 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37,37 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+
+    <!-- 课表格子（三行） -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,44.5 H73 A2.5,2.5 0 0 1 73,49.5 H44 A2.5,2.5 0 0 1 44,44.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,56 H73 A2.5,2.5 0 0 1 73,61 H36 A2.5,2.5 0 0 1 36,56 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,68 H58 A2.5,2.5 0 0 1 58,73 H36 A2.5,2.5 0 0 1 36,68 Z" />
+</vector>

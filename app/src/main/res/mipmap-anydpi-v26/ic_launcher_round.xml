@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    自适应图标（圆形遮罩）—— 圆形裁切会把四个角切掉，
+    所以前景换成缩到 0.8 的版本（见 ic_launcher_foreground_round.xml）。
+
+    改之前 ic_launcher_round.xml 跟 ic_launcher.xml 内容完全一样，
+    圆形图标看起来四角被切，属于「看起来不一样但没人知道为什么」的小瑕疵。
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@drawable/ic_launcher_bg_gradient" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground_round" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

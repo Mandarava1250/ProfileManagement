@@ -99,6 +99,8 @@ fun CourseSessionEntity.toDomain(): CourseSession = CourseSession(
     // Phase 28 P10：课时自己的教师 / 地点（空串 = 沿用课程级）
     teacher = teacher,
     location = location,
+    // Phase 29：课时自己的周次（null = 沿用课程级）
+    weeks = weeks,
 )
 
 /**
@@ -116,6 +118,8 @@ fun CourseWithSessionRow.toDomainSession(): CourseSession = CourseSession(
     // Phase 28 P10：JOIN 出来的课时自带教师 / 地点
     teacher = sessionTeacher,
     location = sessionLocation,
+    // Phase 29：JOIN 出来的课时自带周次（null = 沿用课程级）
+    weeks = sessionWeeks,
 )
 
 fun CourseSession.toEntity(): CourseSessionEntity = CourseSessionEntity(
@@ -127,6 +131,7 @@ fun CourseSession.toEntity(): CourseSessionEntity = CourseSessionEntity(
     sortOrder = sortOrder,
     teacher = teacher,
     location = location,
+    weeks = weeks,
 )
 
 fun SemesterEntity.toDomain(): Semester = Semester(

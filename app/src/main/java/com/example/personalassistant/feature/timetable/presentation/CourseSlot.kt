@@ -2,6 +2,8 @@ package com.example.personalassistant.feature.timetable.presentation
 
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
+import com.example.personalassistant.feature.timetable.domain.model.resolvedWeeks
 
 /**
  * 课表上要画的一个块 = 一门课的一个课时
@@ -33,17 +35,26 @@ data class CourseSlot(
 /**
  * 把课程列表摊平成课时块（Phase 28 P5）
  *
- * - 先按周次规则过滤课程（[Course.appliesToWeek]）—— 这一周不上课的课不占格子
  * - 再把每门课摊平成它的各个课时（[Course.effectiveSessions]）
  *   —— 没有课时记录的老数据由 `effectiveSessions` 用主时段镜像兜底出一个课时，
  *   所以**一门课至少占一块**，不会从课表上凭空消失
  * - 排序：先按星期的星期几，再按开始时间
  *
+ * ## Phase 29：周次过滤落到**课时**粒度
+ *
+ * 同一门课的不同上课时段可能不是每周都上 ——
+ * 课时的 `weeks` 优先，没有自己的周次才回落课程级的。
+ *
+ * 所以这里是「先摊平成课时，再按每个课时自己的周次过滤」——
+ * 整门课一起过滤的话，「周一 1-4 周 + 周三 5-16 周」这种课在第 5 周会整门都不显示，
+ * 而周三那节其实是要上的。
+ *
  * 抽成顶层函数是为了能直接写 JVM 单测（渲染层的 Compose 代码测不了）。
  */
 fun List<Course>.toCourseSlots(weekNumber: Int): List<CourseSlot> =
-    filter { it.appliesToWeek(weekNumber) }
-        .flatMap { course ->
-            course.effectiveSessions.map { session -> CourseSlot(course, session) }
-        }
+    flatMap { course ->
+        course.effectiveSessions
+            .filter { WeeksRule.appliesToWeek(weekNumber, it.resolvedWeeks(course.weeks)) }
+            .map { session -> CourseSlot(course, session) }
+    }
         .sortedWith(compareBy({ it.session.dayOfWeek }, { it.session.startTime }))

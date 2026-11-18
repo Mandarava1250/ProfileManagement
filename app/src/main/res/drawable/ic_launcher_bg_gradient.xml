@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    App Icon 的**背景层**：粉 → 紫的线性渐变。
+
+    原来是纯色 #FFD81B60（values/colors.xml 里的 ic_launcher_background），
+    在启动器的小图标里显得又平又闷。
+
+    这层改成渐变之后：
+    - 主色取自 CoursePalette 里的浅粉 #FFF06292，跟课表色卡是同一套色
+    - 顶部亮、底部深，小尺寸下也有体积感，不会糊成一个色块
+
+    ⚠️ 名字跟 @color/ic_launcher_background **故意错开**（这里叫 ic_launcher_bg_gradient）：
+    同名不同类型虽然合法，但引用时很容易写错类型，查起来更头疼。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="270"
+        android:startColor="#FFF8A7C4"
+        android:centerColor="#FFF06292"
+        android:endColor="#FFBA68C8" />
+</shape>

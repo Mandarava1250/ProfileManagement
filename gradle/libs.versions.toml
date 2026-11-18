@@ -1,6 +1,6 @@
 [versions]
 # Build Tools
-agp = "8.7.3"
+agp = "8.13.2"
 kotlin = "2.0.21"
 # Baseline Profile（AndroidX ProfileInstaller 运行时；用于接收并安装 ART baseline profile）
 profileinstaller = "1.3.1"

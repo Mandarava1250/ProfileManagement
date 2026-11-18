@@ -51,7 +51,7 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 21
+const val APP_DATABASE_VERSION = 22
 
 /**
  * App 主数据库
@@ -135,6 +135,8 @@ const val APP_DATABASE_VERSION = 21
     // courses 表**结构不动** —— 它的 dayOfWeek/startTime/endTime 变成「主时段镜像」。
     // v21（Phase 28 P10 教师/地点下沉到课时）：course_sessions 加 teacher / location 两列
     // （空串 = 沿用课程级），并把课程级的值回填进存量课时。
+    // v22（Phase 29 周次下沉到课时）：course_sessions 加 weeks 一列（**可空**，null = 沿用课程级）。
+    // 刻意不设 NOT NULL：存量行天然是 NULL = 沿用课程级，**不需要回填**，渲染结果与迁移前一致。
     version = APP_DATABASE_VERSION,
     exportSchema = true
 )
@@ -186,6 +188,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_18_19,
                 MIGRATION_19_20,
                 MIGRATION_20_21,
+                MIGRATION_21_22,
             )
     }
 }

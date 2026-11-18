@@ -99,4 +99,31 @@ data class CourseSessionEntity(
      */
     @ColumnInfo(name = "location", defaultValue = "''")
     val location: String = "",
+
+    /**
+     * 这个课时自己的**周次规则**；**null = 沿用课程级的**（Phase 29）
+     *
+     * 规则串格式跟 [CourseEntity.weeks] 一致：
+     * - `null` → 沿用课程级的周次
+     * - `"1-16"` → 第 1 到 16 周都上课
+     * - `"1,3,5"` → 第 1、3、5 周上课
+     * - `"1-8,10-16"` → 第 1-8 周以及第 10-16 周上课
+     *
+     * ## 为什么是**可空**而不是空串
+     *
+     * 跟 `teacher` / `location` 的「空串 = 沿用课程级」是同一个心智模型，
+     * 但这里用 **null** 而不是空串，因为：
+     *
+     * - 迁移**不需要回填** —— 存量课时全是 NULL，直接就是「沿用课程级」，
+     *   渲染结果与迁移前逐字节一致。
+     * - 若是 `NOT NULL DEFAULT ''`，就得跑一条 UPDATE 把课程级的值抄进每条课时；
+     *   抄完之后每个课时都「看起来有自己的周次」，用户改课程级周次时它们又不跟着变。
+     *
+     * ## ⚠️ 没有 defaultValue
+     *
+     * 可空列不需要 defaultValue —— 迁移语句里那一列也**不带 DEFAULT**，
+     * 两侧天然一致（见 [com.example.personalassistant.core.database.Migration_21_22]）。
+     */
+    @ColumnInfo(name = "weeks")
+    val weeks: String? = null,
 )

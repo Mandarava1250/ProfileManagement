@@ -1,16 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    App Icon 的**前景层**：一张白色课表卡片。
+
+    为什么是「课表」而不是心形：
+    - 这个 App 的主身份是课表（还有任务 / 记账 / 日历），课表是最直观的那个
+    - 心形跟别的贴纸类 App 撞脸，放到桌面上一眼看不出是谁
+    - 白色卡片 + 玫红内容，在粉紫渐变底上对比度足够，小尺寸也认得出
+
+    画法（108dp 画布，安全区 = 中间 72dp，也就是 18..90）：
+    - 白色圆角卡片：24..84
+    - 玫红内容：左上角一颗圆点（课程色）+ 标题栏横线 + 分隔线 + 三行「课表格子」
+    - 卡片本身是实心的，玫红部分压在卡片上 —— 这样不用做镂空，缩到 48dp 也不糊
+
+    ⚠️ 圆角图标（mipmap-anydpi-v26/ic_launcher_round.xml）用同一张图，
+       但会整体缩到 0.8 —— 圆形遮罩会把四个角裁掉，不缩的话内容会被切。
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 居中的粉色圆点 + 白色"心"形（最简占位图标，Phase 7 替换为正式设计稿）-->
+
+    <!-- 白色课表卡片 -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,72 C54,72 30,58 30,42 C30,33 37,27 45,27 C50,27 53,30 54,32 C55,30 58,27 63,27 C71,27 78,33 78,42 C78,58 54,72 54,72 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,24 H72 A12,12 0 0 1 84,36 V72 A12,12 0 0 1 72,84 H36 A12,12 0 0 1 24,72 V36 A12,12 0 0 1 36,24 Z" />
+
+    <!-- 标题栏：课程色圆点 -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M44,46 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+        android:fillColor="#FFE91E63"
+        android:pathData="M36,36 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+
+    <!-- 标题栏：课程名横线 -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M64,46 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+        android:fillColor="#FFE91E63"
+        android:pathData="M48,33.5 H76 A2.5,2.5 0 0 1 76,38.5 H48 A2.5,2.5 0 0 1 48,33.5 Z" />
+
+    <!-- 分隔线 -->
+    <path
+        android:fillColor="#FFE91E63"
+        android:pathData="M32,46 H76 A1.5,1.5 0 0 1 76,49 H32 A1.5,1.5 0 0 1 32,46 Z" />
+
+    <!-- 课表格子（第一行） -->
+    <path
+        android:fillColor="#FFE91E63"
+        android:pathData="M32,55 H76 A2,2 0 0 1 76,59 H32 A2,2 0 0 1 32,55 Z" />
+
+    <!-- 课表格子（第二行） -->
+    <path
+        android:fillColor="#FFE91E63"
+        android:pathData="M32,65 H76 A2,2 0 0 1 76,69 H32 A2,2 0 0 1 32,65 Z" />
+
+    <!-- 课表格子（第三行，短一些） -->
+    <path
+        android:fillColor="#FFE91E63"
+        android:pathData="M32,75 H60 A2,2 0 0 1 60,79 H32 A2,2 0 0 1 32,75 Z" />
 </vector>

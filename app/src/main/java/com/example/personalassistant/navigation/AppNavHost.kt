@@ -69,6 +69,7 @@ import com.example.personalassistant.feature.task.presentation.edit.TaskEditScre
 import com.example.personalassistant.feature.timetable.TimetableScreen
 import com.example.personalassistant.feature.timetable.presentation.edit.CourseEditScreen
 import com.example.personalassistant.feature.timetable.presentation.settings.TimetableSettingsScreen
+import com.example.personalassistant.feature.timetable.presentation.ticktick.TickTickImportScreen
 
 /**
  * 全局导航图（Phase 14：底栏 4 Tab + 「更多」面板）
@@ -259,6 +260,15 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
             // === Phase 11：课表设置（学期编辑 + 课时表编辑）===
             composable(Screen.TimetableSettings.route) {
                 TimetableSettingsScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            // === Phase 29：滴答清单导入 ===
+            //
+            // 入口在课表页右上角的「导入课表」按钮 —— 选了 JSON、预览、勾选都在本页完成。
+            composable(Screen.TickTickImport.route) {
+                TickTickImportScreen(
                     onBack = { navController.popBackStack() },
                 )
             }

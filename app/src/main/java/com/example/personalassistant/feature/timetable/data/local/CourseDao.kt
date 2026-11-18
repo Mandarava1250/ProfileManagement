@@ -85,7 +85,8 @@ interface CourseDao {
                s.endTime AS sessionEndTime,
                s.sortOrder AS sessionSortOrder,
                s.teacher AS sessionTeacher,
-               s.location AS sessionLocation
+               s.location AS sessionLocation,
+               s.weeks AS sessionWeeks
         FROM courses c
         INNER JOIN course_sessions s ON s.courseId = c.id
         WHERE s.dayOfWeek = :dayOfWeek
@@ -110,7 +111,8 @@ interface CourseDao {
                s.endTime AS sessionEndTime,
                s.sortOrder AS sessionSortOrder,
                s.teacher AS sessionTeacher,
-               s.location AS sessionLocation
+               s.location AS sessionLocation,
+               s.weeks AS sessionWeeks
         FROM courses c
         INNER JOIN course_sessions s ON s.courseId = c.id
         WHERE s.dayOfWeek IN (:days)

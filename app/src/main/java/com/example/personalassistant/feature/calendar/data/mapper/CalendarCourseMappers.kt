@@ -30,11 +30,13 @@ import com.example.personalassistant.feature.timetable.domain.model.Course
  * @param joinedRows 按天 JOIN 出来的「课程 × 课时」行
  * @param mirroredCourses 按主时段镜像查出来的课程（老数据兜底）
  * @param dayOfWeek 1=周一 … 7=周日
+ * @param weekNumber 第几周；null = 不按周次过滤（Phase 29 —— 周次在课时级，过滤在投影里做）
  */
 fun buildDayCourses(
     joinedRows: List<CourseWithSessionRow>,
     mirroredCourses: List<CourseEntity>,
     dayOfWeek: Int,
+    weekNumber: Int? = null,
 ): List<Course> {
     // JOIN 出来的：一门课一个课时一行 → 按课程 id 分组成「这门课当天的课时」
     val rowsByCourse = joinedRows.groupBy { it.course.id }
@@ -50,7 +52,7 @@ fun buildDayCourses(
         .map { it.toDomain() }
 
     return (fromJoin + fromMirror)
-        .mapNotNull { it.projectToDay(dayOfWeek) }
+        .mapNotNull { it.projectToDay(dayOfWeek, weekNumber) }
         .sortedBy { it.startTime }
 }
 

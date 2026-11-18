@@ -9,8 +9,10 @@ import android.util.Log
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.domain.model.resolvedLocation
 import com.example.personalassistant.feature.timetable.domain.model.resolvedTeacher
+import com.example.personalassistant.feature.timetable.domain.model.resolvedWeeks
 import com.example.personalassistant.navigation.DeepLinks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.runBlocking
@@ -95,10 +97,21 @@ class CourseReminderScheduler @Inject constructor(
         val daysBetween = java.time.temporal.ChronoUnit.DAYS.between(semesterStart, targetDate)
         if (daysBetween < 0) return
         val weekNumber = (daysBetween / 7).toInt() + 1
-        if (!course.appliesToWeek(weekNumber)) return
+
+        // Phase 29：周次过滤**按课时做**（课时的 weeks 优先，空的回落课程级）
+        //
+        // 同一门课的不同上课时段可能不是每周都上 —— 整门课一刀切的话，
+        // 「周一 1-4 周 + 周三 5-16 周」这种课，第 5 周连周三那节的提醒都不会排。
+        val daySessions = course.sessionsOnDate(targetDate)
+            .filter {
+                WeeksRule.appliesToWeek(
+                    weekNumber = weekNumber,
+                    rule = it.resolvedWeeks(course.weeks),
+                )
+            }
+        if (daySessions.isEmpty()) return
 
         // Phase 28 P6：这门课在这一天的**所有课时**逐个排提醒
-        val daySessions = course.sessionsOnDate(targetDate)
         daySessions.forEachIndexed { index, session ->
             scheduleSession(course, session, index, targetDate)
         }

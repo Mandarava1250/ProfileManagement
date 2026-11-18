@@ -32,7 +32,7 @@ class BackupFormatVersionTest {
     }
 
     @Test
-    fun `FORMAT_VERSION 应为 4`() {
+    fun `FORMAT_VERSION 应为 5`() {
         // Phase 16（v15）：备份格式升 v2 —— 表集合变了（新增 task_lists、
         // 废弃 sub_tasks / sub_task_tag_cross_ref），旧备份需要区分处理。
         // Phase 28 P2：**升到 v3** —— courses 表的 dayOfWeek/startTime/endTime
@@ -40,8 +40,10 @@ class BackupFormatVersionTest {
         // 旧备份里这三列存的还是老语义，导入端必须能识别。
         // Phase 28 P10：**升到 v4** —— course_sessions 表新增 teacher / location 两列
         // （课时的教师与地点），老备份里没有这两列，解出来是空串 = 沿用课程级。
-        // 未来如果升 v5，本测试提醒修改。
-        assertEquals(4, BackupFormatVersion.FORMAT_VERSION)
+        // Phase 29：**升到 v5** —— course_sessions 表新增 weeks 一列（课时的周次），
+        // 老备份里没有这一列，解出来是 null = 沿用课程级，行为与改造前完全一致。
+        // 未来如果升 v6，本测试提醒修改。
+        assertEquals(5, BackupFormatVersion.FORMAT_VERSION)
     }
 
     @Test

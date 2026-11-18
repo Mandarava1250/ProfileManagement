@@ -39,6 +39,7 @@ package com.example.personalassistant.feature.timetable.domain.model
  * @param sortOrder 课程内的显示顺序（0 起）；同一门课的课时按它排序
  * @param teacher 这个课时自己的授课教师；空串 = 沿用 [Course.teacher]
  * @param location 这个课时自己的上课地点；空串 = 沿用 [Course.location]
+ * @param weeks 这个课时自己的周次规则；**null = 沿用 [Course.weeks]**（Phase 29）
  */
 data class CourseSession(
     val id: Long = 0L,
@@ -51,6 +52,12 @@ data class CourseSession(
     val teacher: String = "",
     /** 这个课时自己的上课地点；空串 = 沿用课程级 */
     val location: String = "",
+    /**
+     * 这个课时自己的周次规则；**null = 沿用课程级**（Phase 29）
+     *
+     * 规则串格式跟 [Course.weeks] 一致（`"1-16"` / `"1,3,5"` / `"1-8,10-16"`）。
+     */
+    val weeks: String? = null,
 ) {
     init {
         require(dayOfWeek in 1..7) { "dayOfWeek 必须在 1..7" }
@@ -108,3 +115,19 @@ fun CourseSession.resolvedTeacher(courseTeacher: String): String = resolveSessio
  * @param courseLocation 课程级的地点（课时的值为空时用它）
  */
 fun CourseSession.resolvedLocation(courseLocation: String): String = resolveSessionMeta(location, courseLocation)
+
+/**
+ * 这个课时的**周次规则**（null → 回落课程级）
+ *
+ * Phase 29：周次也下沉到课时了 —— 同一门课的不同上课时段可能不是每周都上
+ * （比如「高数」每周一连上 16 周，但「实验课」只在单周上）。
+ *
+ * 口径跟 [resolvedTeacher] / [resolvedLocation] 一致：**课时自己的值优先，空的回落课程级**。
+ *
+ * ⚠️ 这里用 **null** 而不是空串表示「没单独设置」——
+ * 跟教师 / 地点用空串不同，是因为周次在迁移时**刻意没回填**（见 [com.example.personalassistant.core.database.Migration_21_22]）：
+ * 存量课时全是 NULL，直接就是「沿用课程级」，不需要一条 UPDATE 去抄。
+ *
+ * @param courseWeeks 课程级的周次规则（课时的值为 null 时用它）
+ */
+fun CourseSession.resolvedWeeks(courseWeeks: String?): String? = weeks ?: courseWeeks

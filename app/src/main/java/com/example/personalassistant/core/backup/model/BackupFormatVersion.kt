@@ -100,9 +100,20 @@ object BackupFormatVersion {
      * （`CourseSessionEntity.teacher/location` 有 `@Serializable` 默认值 `""`），
      * 正好等于「沿用课程级」—— 渲染时回落课程级那份，行为与改造前完全一致。
      *
-     * ⚠️ 什么时候才需要升 v5：删字段 / 改字段语义 / 改表集合的**既有**表结构时。
+     * Phase 29：**升到 5**。理由与 Phase 28 P10 一致 —— `course_sessions` 表**新增了一列**
+     * （`weeks`）—— 课时的周次规则。
+     *
+     * 按 [BackupManifest] 的增量规则「字段变更：FORMAT_VERSION + 1」：
+     * 老备份（formatVersion = 4）里课时没有这一列，解出来是 `null`
+     * （`CourseSessionEntity.weeks` 有 `@Serializable` 默认值 `null`），
+     * 正好等于「沿用课程级」—— 渲染时回落课程级那份，行为与改造前完全一致。
+     *
+     * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
+     * 所以升到 5 之后 **formatVersion ≤ 5 的老备份依然能读**。
+     *
+     * ⚠️ 什么时候才需要升 v6：删字段 / 改字段语义 / 改表集合的**既有**表结构时。
      */
-    const val FORMAT_VERSION: Int = 4
+    const val FORMAT_VERSION: Int = 5
 
     /**
      * App 数据库 schema version（备份时的 schema 版本）

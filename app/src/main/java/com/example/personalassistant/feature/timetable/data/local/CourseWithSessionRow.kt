@@ -30,4 +30,6 @@ data class CourseWithSessionRow(
     val sessionTeacher: String,
     /** 课时的上课地点（空串 = 沿用课程级；Phase 28 P10） */
     val sessionLocation: String,
+    /** 课时的周次规则（null = 沿用课程级；Phase 29） */
+    val sessionWeeks: String?,
 )

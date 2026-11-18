@@ -210,8 +210,13 @@ class CourseEditViewModelTest {
         vm.initialize(0L)
         advanceUntilIdle()
 
-        vm.updateSessionStartPeriod(vm.keyAt(0), 3)
-        vm.updateSessionEndPeriod(vm.keyAt(0), 3)
+        // Phase 29：选节次只剩「节数」弹窗这一个入口了（updateSessionDayPeriod）
+        vm.updateSessionDayPeriod(
+            localKey = vm.keyAt(0),
+            dayOfWeek = vm.uiState.value.sessions[0].dayOfWeek,
+            startIndex = 3,
+            endIndex = 3,
+        )
         advanceUntilIdle()
 
         val session = vm.uiState.value.sessions[0]

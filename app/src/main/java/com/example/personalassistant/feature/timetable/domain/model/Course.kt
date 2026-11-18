@@ -103,21 +103,24 @@ data class Course(
      *   - "1-16"              1 到 16 周都上课
      *   - "1,3,5"             第 1、3、5 周上课
      *   - "1-8,10-16"         1-8 周以及 10-16 周上课
+     *
+     * ## Phase 29：判定落到**课时**粒度
+     *
+     * 同一门课的不同上课时段可能不是每周都上 —— 课时的 `weeks` 优先，
+     * 没有自己的周次才回落课程级的（见 [resolvedWeeks]）。
+     *
+     * 所以这里是「**任一课时**在这一周上课」就算整门课在这一周有课。
+     *
+     * 对**没有课时级周次**的老数据（课时的 weeks 全是 null），
+     * 每个课时都回落成课程级的 weeks，判定结果与改造前**完全一致**。
      */
-    fun appliesToWeek(weekNumber: Int): Boolean {
-        if (weeks.isNullOrBlank()) return true
-        val rule = weeks.trim()
-        if (rule.isEmpty()) return true
-        return rule.split(',').any { part ->
-                val token = part.trim()
-                if (token.contains('-')) {
-                    val (from, to) = token.split('-').map { it.trim().toIntOrNull() ?: return@any false }
-                    weekNumber in from..to
-                } else {
-                    token.toIntOrNull() == weekNumber
-                }
-            }
-    }
+    fun appliesToWeek(weekNumber: Int): Boolean =
+        effectiveSessions.any { session ->
+            WeeksRule.appliesToWeek(
+                weekNumber = weekNumber,
+                rule = session.resolvedWeeks(weeks),
+            )
+        }
 
     /**
      * 判断与另一门课在同一学期内是否时间冲突（Phase 28：改成按课时判断）

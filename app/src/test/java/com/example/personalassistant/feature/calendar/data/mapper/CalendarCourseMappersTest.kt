@@ -148,5 +148,7 @@ class CalendarCourseMappersTest {
         // Phase 28 P10：课时自己的教师 / 地点（这里跟课程级一致，等价于迁移后的回填结果）
         sessionTeacher = course.teacher,
         sessionLocation = course.location,
+        // Phase 29：课时自己的周次（null = 沿用课程级）
+        sessionWeeks = null,
     )
 }
