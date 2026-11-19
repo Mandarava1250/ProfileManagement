@@ -124,15 +124,51 @@ interface CourseDao {
     /**
      * 检测同一学期、同一星期的时间冲突
      * 返回与给定时间段重叠的课程
+     *
+     * ## Phase 28 P6：改成按**课时**判定
+     *
+     * Phase 28 之前 `courses` 表一行 = 一个上课时段（星期几 + 起止时间都在这一行里），
+     * 直接查那三列就够了。
+     * 之后一门课 = 课程本体 + N 个课时（`course_sessions` 表），
+     * `courses.dayOfWeek / startTime / endTime` 退化成**第一个课时的冗余镜像**，
+     * 真实排课在 `course_sessions` 里。
+     *
+     * 继续按镜像查的后果：一门课「周一 + 周三」两个课时时，
+     * **周三那节撞了也检测不到** —— 事件冲突检测
+     * （`DetectEventLiveConflictsUseCase` / `DetectEventSavedConflictsUseCase`）
+     * 和课程冲突检测（`TimetableRepositoryImpl.findConflicts`）全部漏判。
+     *
+     * ## 为什么是 LEFT JOIN + COALESCE
+     *
+     * - `LEFT JOIN course_sessions`：把课时表 JOIN 进来，才能按**课时**判定。
+     *   用 LEFT 而不是 INNER，是为了**没有课时记录的老课程**
+     *   （Phase 28 之前建的 / 旧备份导入的）不被整门丢掉 —— 它们课时表里没有行，
+     *   INNER JOIN 会直接消失。
+     * - `COALESCE(s.xxx, c.xxx)`：JOIN 不到课时时（`s.xxx` 为 NULL）回落到**主时段镜像**，
+     *   老课程仍按它唯一的那一个时段参与判定 —— 与 Phase 28 改造前**逐字一致**。
+     *
+     * ## 为什么是 DISTINCT
+     *
+     * 一门课有多个课时时，JOIN 会出多行；只要**任意一个**课时撞上就整门命中。
+     * `DISTINCT c.*` 把这几行合并成一行 —— 返回类型是 `List<CourseEntity>`，
+     * 一门课只能出现一次（调用方拿它去数冲突门数，重复计数就是错的）。
+     *
+     * ## 返回的仍然是「课程本体」
+     *
+     * 命中的是哪一个课时不会体现在返回值里（类型不变，调用方不用改）。
+     * 需要知道具体撞的是哪个课时的场景，由调用方按
+     * `Course.sessions` 自己判定 —— `CourseEntity.toDomain()` 不带课时，
+     * 课程级 `weeks` 过滤仍走 `Course.appliesToWeek`。
      */
     @Query(
         """
-        SELECT * FROM courses
-        WHERE semester = :semester
-          AND dayOfWeek = :dayOfWeek
-          AND id != :excludeId
-          AND startTime < :endTime
-          AND endTime > :startTime
+        SELECT DISTINCT c.* FROM courses c
+        LEFT JOIN course_sessions s ON s.courseId = c.id
+        WHERE c.semester = :semester
+          AND c.id != :excludeId
+          AND COALESCE(s.dayOfWeek, c.dayOfWeek) = :dayOfWeek
+          AND COALESCE(s.startTime, c.startTime) < :endTime
+          AND COALESCE(s.endTime, c.endTime) > :startTime
         """
     )
     suspend fun findConflicts(

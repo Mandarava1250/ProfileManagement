@@ -68,10 +68,12 @@ import javax.inject.Singleton
  *
  * 关键不变量：
  * - 整个写入过程是原子的（要么全成功，要么全回滚）
- * - 外键依赖顺序（Phase 23 起 17 张表，与 BackupManifest.DEFAULT_TABLES 一致）：
- *   user_profiles → semesters → courses → tags → task_lists → tasks → task_tag_cross_ref
- *   → events → event_categories → categories → monthly_budgets → daily_pools → transactions
- *   → holidays → student_profile → habits → habit_checkins
+ * - 外键依赖顺序（Phase 23 起 17 张表；批次 C/D 与 Phase 28 P2 后为当前 20 张表，
+ *   与 BackupManifest.DEFAULT_TABLES 一致）：
+ *   user_profiles → semesters → courses → course_sessions → tags → task_lists → tasks
+ *   → task_tag_cross_ref → events → event_categories → categories → monthly_budgets
+ *   → daily_pools → transactions → holidays → student_profile → habits → habit_checkins
+ *   → coin_pools → coin_pool_settlements
  *
  * ## Phase 3：账户表与「当前账户」的一致性
  * - 新备份带 user_profiles.json → 整表替换，账户清单随备份走。
@@ -268,7 +270,7 @@ class BackupImporter @Inject constructor(
                     // 10 万次读 + 10 万次 DELETE。整表删除与「读回全表再逐行删」语义完全一致
                     // （都是把该表清空），但 IO 往返从 O(N) 降到 O(1)。
                     //
-                    // Phase 23：17 张表，清空顺序 = DEFAULT_TABLES 的**反序**（先删子表、再删父表）。
+                    // 当前 20 张表，清空顺序 = DEFAULT_TABLES 的**反序**（先删子表、再删父表）。
                     // ⚠️ task_lists 排在 tasks 之后清 —— tasks.listId → task_lists.id 是 CASCADE，
                     //    反过来清会把清单下的任务一起带走。
                     // ⚠️ habits 排在 habit_checkins 之后清 —— habit_checkins.habitId → habits.id 是 CASCADE，
@@ -714,7 +716,7 @@ class BackupImporter @Inject constructor(
         return true
     }
 
-    // ---------- 15 张表的合并写入（per-strategy） ----------
+    // ---------- 20 张表的合并写入（per-strategy） ----------
 
     private suspend fun mergeUserProfiles(
         dao: UserProfileDao,

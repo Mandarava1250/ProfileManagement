@@ -157,6 +157,10 @@ class CalendarRepositoryImpl @Inject constructor(
         // 两路数据合并：
         // - JOIN：这一天有课时的课程（带真实课时）
         // - 镜像：没有课时记录的老课程兜底（用主时段镜像顶一个课时）
+        //
+        // Phase 30：**加学期过滤** —— 这两条 DAO 查询都只按 dayOfWeek 过滤，
+        // 没有学期条件 → 上学期和这学期都有「周三 8 点」时，日历上会同时出现两门课。
+        // 过滤放在**内存层**做（见 [isInCurrentSemester]），JOIN 路和镜像路用同一套口径。
         val coursesFlow = combine(
             courseDao.observeBySessionDay(dayOfWeek),
             courseDao.observeByDayOfWeek(dayOfWeek),
@@ -166,7 +170,10 @@ class CalendarRepositoryImpl @Inject constructor(
             // Phase 29：周次过滤**在投影里按课时做**（课时的 weeks 优先，空的回落课程级）——
             // 整门课一起过滤的话，「周一 1-4 周 + 周三 5-16 周」这种课在第 5 周会整门都不显示，
             // 而周三那节其实是要上的。
-            buildDayCourses(joined, mirrored, dayOfWeek, weekNumber)
+            val scope = semester?.name
+            val scopedJoined = joined.filter { it.course.isInCurrentSemester(scope) }
+            val scopedMirrored = mirrored.filter { it.isInCurrentSemester(scope) }
+            buildDayCourses(scopedJoined, scopedMirrored, dayOfWeek, weekNumber)
         }
 
         // Phase 24B：习惯打卡 —— 当天所有（未归档）习惯的次数
@@ -244,20 +251,34 @@ class CalendarRepositoryImpl @Inject constructor(
         }
 
         // 课表：先按 dayOfWeek 分桶（DAO 拿所有 dayOfWeek 一次性拿）
+        //
+        // 当前学期（学期名 + 周次判定都靠它）
+        val semesterFlow = semesterDao.observeCurrent()
+
         // 简化策略：单次拉所有 Course，客户端按 dayOfWeek + weekNumber 分组
-        val coursesFlow = semesterDao.observeCurrent().map { semester ->
+        val coursesFlow = semesterFlow.map { semester ->
             semester?.let { WeekCalculator.weekNumber(today, it.startDate, it.endDate) }
         }
 
-        // 因为 CourseDao.observeByDayOfWeek 需要 dayOfWeek 参数，
-        // 单次拿所有 dayOfWeek（1..7）的课程成本太高。
-        // 简化策略：直接读所有课程（observe 暂不支持）—— 这里用 monthStart..monthEnd 时间窗关联到课程当周
-        // 涟宝备注：Course 表没有 date 字段，只有 dayOfWeek + weeks 字符串。
-        // 为了月汇总，**改为对每个 dayOfWeek 单独观察**：
-        //   - 7 次 observe + combine → 性能一般但实现简单
-        //   - 后续 Phase 8 可扩展为 Room @Query 返回 List<CourseWithDayCount>
-
-        // 先简化为：读所有 dayOfWeek 的 courses（combine 7 个 Flow）
+        // ## ⚠️ 已知的简化策略（Phase 30 复核后保留，未改成「按周次范围查」）
+        //
+        // 现状是：**一次查 1..7 全部天**（单条 `IN` 查询），再在内存里
+        // ① 按学期过滤 → ② 按 dayOfWeek 分桶 → ③ 按「今天所在的周次」判定是否开课。
+        //
+        // 代价（都是已知的不精确点，不是 bug）：
+        //
+        // 1. **SQL 不按学期过滤**：会把其它学期的课程也拉进来，靠内存层过滤掉
+        //    （见 [isInCurrentSemester]）。课程规模只有几十条，多拉几行的代价可忽略；
+        //    改成 SQL 过滤就得改 DAO 签名，而镜像兜底用的 `observeByDayOfWeek`
+        //    没有学期参数（且它还被 `TimetableRepositoryImpl` 用着），两路口径会不一致。
+        // 2. **周次判定用「今天所在的周次」一个值**摊到整月：`courses` 表没有 date 列，
+        //    周次是字符串规则（`"1-16"` / `"1,3,5"`），SQL 层没法直接表达
+        //    「只查这个月涉及的那几个周次」。所以月初在第 3 周、月末在第 8 周时，
+        //    当月所有日期用的是**同一个**周次判定 —— 跨周月份的课程角标会不准。
+        // 3. 要精确到「每周各自判定」，得按日期逐个算周次再逐个判 `appliesToWeek`，
+        //    收益（角标更准）远小于改动面（重写月汇总的课程分布逻辑 + 补测试）。
+        //
+        // 所以这里**只更新注释、不硬改**：等月汇总的课程角标真的被用户报不准时再动。
         //
         // Phase 28 P6：改 JOIN `course_sessions` ——
         // 之前按 `courses.dayOfWeek`（主时段镜像）分桶，主时段在周一的课
@@ -265,7 +286,8 @@ class CalendarRepositoryImpl @Inject constructor(
         val coursesByDayFlow = combine(
             courseDao.observeBySessionDays((1..7).toList()),
             courseDao.observeByDayOfWeekIn((1..7).toList()),
-        ) { joined, mirrored ->
+            semesterFlow,
+        ) { joined, mirrored, semester ->
             // 性能优化：原来对 1..7 各 observe 一次（7 条独立 Room 查询），
             // 现在改成单条 `IN (1..7)` 查询 —— 查询次数 7 → 1。
             //
@@ -275,7 +297,12 @@ class CalendarRepositoryImpl @Inject constructor(
             // 从而给 summary 补出当月每一天的 entry（哪怕那天没课）——
             // 若这里漏掉空 dow，那些日期就不会进 summary，
             // 「今天」的 isToday 标记也会跟着丢。补齐后结果与原来逐字相同。
-            buildCoursesByDay(joined, mirrored)
+            //
+            // Phase 30：加学期过滤（JOIN 路和镜像路同一套口径）
+            val scope = semester?.name
+            val scopedJoined = joined.filter { it.course.isInCurrentSemester(scope) }
+            val scopedMirrored = mirrored.filter { it.isInCurrentSemester(scope) }
+            buildCoursesByDay(scopedJoined, scopedMirrored)
         }
 
         // Phase 24B：当月每天「有打卡记录的习惯数」
@@ -385,6 +412,37 @@ class CalendarRepositoryImpl @Inject constructor(
     }
 
     // ===== 工具方法 =====
+
+    /**
+     * 这门课在「当前学期视图」里要不要显示
+     *
+     * ## 口径
+     *
+     * - **有当前学期** → 只显示 `semester` **精确等于**当前学期名的课。
+     *   「精确匹配」而不是「包含」，跟课表页一致
+     *   （`TimetableRepository.observeCoursesWithSessions(semesterName)` 按名字精确查），
+     *   也跟 DAO 层既有约定一致（`observeBySemester` / `getBySemester` 都是精确匹配）。
+     *   同一门课在课表页和日历页不会出现「这边有那边没有」的分歧。
+     *
+     * - **没有当前学期** → **不过滤**（全部显示）。
+     *   此时 weekNumber 也是 null（见 `WeekCalculator.weekNumber`：学期外返回 null），
+     *   本来就没有学期/周次维度；而且这是本次改造**之前**的行为，
+     *   保持不变以免引入额外的行为变更。
+     *
+     * ## 「未归学期」的课程（`semester == null`）怎么办
+     *
+     * 有当前学期时它们**不显示**。理由：
+     * - 课表页同样不显示它们（课表页按学期名精确查），两边口径一致；
+     * - 课程编辑页新建课程时学期是**必填**（`CourseEditUiState.isValid` 里
+     *   `!isEdit && semester.isBlank()` 直接判非法），编辑页也会把空学期回填成当前学期，
+     *   所以 `semester == null` 只可能来自「删掉了学期行」（外键 `ON DELETE SET NULL`）
+     *   或旧备份导入 —— 这类数据本来就「不属于任何学期」，
+     *   把它算进当前学期反而会造出「上学期删了但课还赖在日历上」的幽灵课程。
+     *
+     * @param currentSemesterName 当前学期名；null = 没有当前学期 → 不过滤
+     */
+    private fun CourseEntity.isInCurrentSemester(currentSemesterName: String?): Boolean =
+        currentSemesterName == null || semester == currentSemesterName
 
     /**
      * 毫秒时间戳 → ISO dayOfWeek（1=周一, 7=周日）

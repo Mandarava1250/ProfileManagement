@@ -23,14 +23,14 @@ import com.example.personalassistant.feature.timetable.data.local.CourseSessionE
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 
 /**
- * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 15 张表的内存快照
+ * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 20 张表的内存快照
  *
  * 给 [BackupDiffCalculator] 提供「现在库里有什么」——
  * 由 [com.example.personalassistant.core.backup.snapshot.BackupCurrentSnapshotProvider] 在
  * [com.example.personalassistant.feature.settings.backup.BackupPreviewViewModel.load]
  * 阶段一次性从各 DAO 拉出来打包。
  *
- * 为什么不让 [BackupDiffCalculator] 直接注入 13 个 DAO？
+ * 为什么不让 [BackupDiffCalculator] 直接注入全部 DAO？
  * - 让 calculator 保持纯函数（无副作用、易测、不依赖 Hilt）
  * - 让 ViewModel/SnapshotProvider 是「唯一与 DB 交互的入口」——测试里用 FakeProvider 即可
  *
@@ -39,6 +39,8 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * Phase 16：15 张表（原 13 张 - sub_tasks + task_lists + event_categories + student_profile）。
  * Phase 23：17 张表（+ habits + habit_checkins）。
+ * 批次 C：18 张表（+ coin_pools）；批次 D：19 张表（+ coin_pool_settlements）。
+ * Phase 28 P2：20 张表（+ course_sessions）—— 当前。
  */
 data class CurrentDbSnapshot(
     val userProfiles: List<UserProfileEntity> = emptyList(),

@@ -28,9 +28,10 @@ import kotlinx.serialization.Serializable
  * [BackupSerializer] 从 Room 拉出全表数据，组装成 [BackupPayload]，
  * 再序列化为 JSON 写入 ZIP 各文件。
  *
- * - 17 张表，全部以 List<*Entity> 形式承载
+ * - 20 张表，全部以 List<*Entity> 形式承载
  *   （Phase 3 新增 user_profiles；Phase 16 删 sub_tasks、加 task_lists / event_categories / student_profile；
- *   Phase 23 加 habits / habit_checkins）
+ *   Phase 23 加 habits / habit_checkins；批次 C 加 coin_pools；批次 D 加 coin_pool_settlements；
+ *   Phase 28 P2 加 course_sessions）
  * - 空表也写空 JSON `[]`，让导入端知道表清单完整没遗漏
  * - 所有 List 字段默认空 list，不会出现 null
  *

@@ -19,6 +19,8 @@ import com.example.personalassistant.core.holiday.model.HolidayEntity
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
+import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
+import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
@@ -63,7 +65,7 @@ import javax.inject.Inject
  *
  * ## 设计取舍
  * - **解码与差异分离**：[load] 不进入 Room 事务；[confirmImport] 才写入。预览不污染数据。
- * - **手动解码 17 张表**：本类不复用 [BackupImporter.import] 的内部解码，
+ * - **手动解码 20 张表**：本类不复用 [BackupImporter.import] 的内部解码，
  *   是因为 [BackupImporter] 把校验 + 解码 + 写库 串成一个函数，不能单独调解码。
  *   复制一份到此处是 plan 8f' 已认可的设计取舍；用同一份 [Json] 实例（DI 注入）
  *   保证反序列化行为对齐。
@@ -138,7 +140,7 @@ class BackupPreviewViewModel @Inject constructor(
     }
 
     /**
-     * 打开 SAF → ZipInputStream → 校验 → 解码 15 张表 → 返回 [BackupPayload]
+     * 打开 SAF → ZipInputStream → 校验 → 解码 20 张表 → 返回 [BackupPayload]
      */
     private fun openValidateAndDecode(
         uri: Uri?,
@@ -160,7 +162,7 @@ class BackupPreviewViewModel @Inject constructor(
     }
 
     /**
-     * 把 [ValidationBundle] 中的 17 张表 JSON 字节解码成 [BackupPayload]
+     * 把 [ValidationBundle] 中的 20 张表 JSON 字节解码成 [BackupPayload]
      *
      * 顺序与 [BackupManifest.DEFAULT_TABLES] 完全对应；与 [BackupImporter] 中的
      * 内部 `importValidatedBundle` 等价实现，但走自己的代码路径避免耦合。
@@ -169,8 +171,13 @@ class BackupPreviewViewModel @Inject constructor(
      * 删除 sub_tasks（子任务已并入 tasks，父任务 id 由 tasks.parentTaskId 表达）。
      *
      * Phase 23：新增 habits / habit_checkins（习惯打卡）。
+     * 批次 C/D：新增 coin_pools / coin_pool_settlements；Phase 28 P2：新增 course_sessions。
      * ⚠️ 本类是备份模块的**唯一外部解码入口**，少解一张表 = 预览里该表恒为 0 行，
      *    用户在预览屏上选策略也没用（payload 里根本没有数据）——新增表时必须同步这里。
+     *
+     * ✅ Phase 30 已补：coin_pools / coin_pool_settlements 此前漏解（字段默认空列表，
+     *    （清单 20 张表，本类只解了 18 张）—— 走「预览后导入」这条路径时，
+     *    备份里的零钱池余额与结算流水会静默丢失（整表替换路径 [BackupImporter.import] 不受影响）。
      */
     private fun decodePayload(bundle: ValidationBundle): BackupPayload {
         fun <T> bytes(table: String, ser: kotlinx.serialization.KSerializer<List<T>>): List<T> {
@@ -210,6 +217,17 @@ class BackupPreviewViewModel @Inject constructor(
             ),
             habits = bytes("habits", ListSerializer(HabitEntity.serializer())),
             habitCheckIns = bytes("habit_checkins", ListSerializer(HabitCheckInEntity.serializer())),
+            // 批次 C/D：零钱池 + 日切结算流水
+            //
+            // Phase 30 补：这两张表此前**漏解** —— 字段有 `= emptyList()` 默认值，
+            // 所以编译得过、运行时静默变成空列表。后果是「恢复备份 → 预览后导入」
+            // 这条路径会把备份里的零钱池余额与结算流水整个丢掉
+            // （整表替换路径没事，它自己解全部 20 张）。
+            coinPools = bytes("coin_pools", ListSerializer(CoinPoolEntity.serializer())),
+            coinPoolSettlements = bytes(
+                "coin_pool_settlements",
+                ListSerializer(CoinPoolSettlementEntity.serializer()),
+            ),
         )
     }
 

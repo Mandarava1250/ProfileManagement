@@ -31,7 +31,7 @@ import javax.inject.Singleton
  * Phase 8 Sub-step 4'（plan 8f'）：备份 vs 当前数据库差异计算器（纯函数）
  *
  * 给一份 [BackupPayload] + [CurrentDbSnapshot]，产出 [BackupPreview]：
- * - 17 张表各自的 toAdd / toOverwrite 列表
+ * - 20 张表各自的 toAdd / toOverwrite 列表
  * - 默认策略 = [ImportStrategy.ADD]（最保守：只增不覆盖）
  * - 外键级联 SKIP：上游表 SKIP → 下游表自动 SKIP，写入器无法违反 FK 约束
  *
@@ -57,7 +57,7 @@ import javax.inject.Singleton
  * categories ────── (parentId 自引用，可选)
  * habits ─────────── (habitId) ── habit_checkins
  * ```
- * 拓扑用「硬编码 adjacency list」写死，17 个节点很小，不值得跑真正的图算法。
+ * 拓扑用「硬编码 adjacency list」写死，20 个节点很小，不值得跑真正的图算法。
  *
  * ⚠️ Phase 16：`events → event_categories` 是**语义依赖**（DB 层没有这条 FK，
  * `events.categoryId` 只是引用），而 DEFAULT_TABLES 里 events 排在 event_categories 之前。
@@ -77,7 +77,7 @@ class BackupDiffCalculator @Inject constructor() {
      *
      * @param payload 解析后的备份内容（来自 [com.example.personalassistant.core.backup.importer.BackupImporter] 的中间产物）
      * @param manifest 备份清单（仅读 manifest 头信息；payload 已 contains 完整清单）
-     * @param current 当前 DB 的 17 张表全量快照
+     * @param current 当前 DB 的 20 张表全量快照
      */
     fun compute(
         payload: BackupPayload,

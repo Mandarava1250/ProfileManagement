@@ -43,6 +43,8 @@ import javax.inject.Singleton
  *
  * Phase 16：15 张表（原 13 张 - `sub_tasks` + `task_lists` + `event_categories` + `student_profile`）。
  * Phase 23：17 张表（+ `habits` + `habit_checkins`）。
+ * 批次 C：18 张表（+ `coin_pools`）；批次 D：19 张表（+ `coin_pool_settlements`）。
+ * Phase 28 P2：20 张表（+ `course_sessions`）—— 当前。
  * 写出顺序与 [BackupManifest.DEFAULT_TABLES] 保持一致 —— 父表先写，导入侧读回来时顺序才对得上。
  */
 @Singleton
@@ -115,7 +117,7 @@ class BackupExporter @Inject constructor(
         }
     }
 
-    // 17 张表分别 dispatch（用唯一方法名避免 JVM signature clash）
+    // 20 张表分别 dispatch（用唯一方法名避免 JVM signature clash）
     private fun writeUserProfiles(zipOut: ZipOutputStream, data: List<UserProfileEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "user_profiles",
             json.encodeToString(ListSerializer(UserProfileEntity.serializer()), data).toByteArray(Charsets.UTF_8),

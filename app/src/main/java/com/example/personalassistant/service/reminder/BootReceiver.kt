@@ -40,6 +40,11 @@ import javax.inject.Inject
  * 但 AlarmManager 的闹钟在重启后被系统清空了 —— **用户不打开 App，提醒就永远不响**。
  *
  * 现在改成：BootReceiver 启动后扫全表重建（[RebuildTaskRemindersUseCase]）。
+ * ## Phase 30：开机也重建**课程**提醒
+ *
+ * 任务提醒从 Phase 22.7 起就在开机时扫表重建了，课程提醒却一直没有 ——
+ * 结果就是**重启手机后课程闹钟全部消失**，用户不打开 App 就再也收不到上课提醒。
+ * 现在跟任务提醒一样，开机即重排当前学期的课程闹钟。
  */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
@@ -49,6 +54,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var holidayReminderScheduler: HolidayReminderScheduler
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var rebuildTaskReminders: RebuildTaskRemindersUseCase
+    @Inject lateinit var courseReminderRescheduler: CourseReminderRescheduler
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -64,6 +70,8 @@ class BootReceiver : BroadcastReceiver() {
                         // Phase 22.7：扫全表重建任务提醒 —— 不再依赖用户打开 App
                         val rebuilt = rebuildTaskReminders()
                         Log.i(TAG, "Rebuilt $rebuilt task reminder(s) after boot")
+                        // Phase 30：课程闹钟同样在重启后被系统清空了 —— 一并重排
+                        courseReminderRescheduler.rescheduleAll()
                         dailyPoolScheduler.scheduleNext(System.currentTimeMillis())
                         // Phase 8 Sub-step 8：从 Settings 读取开关 + 时间，再重设节假日提前通知 Worker
                         val eveningEnabled = settingsRepository.holidayEveningReminderEnabled.first()
