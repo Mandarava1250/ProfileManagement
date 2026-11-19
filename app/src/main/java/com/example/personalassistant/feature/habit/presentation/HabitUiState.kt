@@ -50,18 +50,26 @@ data class HabitUiState(
     val todayTotalCount: Int get() = todayItems.size
 
     /**
-     * 大标题下的副标题（「今日完成 3 / 5 · 连续 12 天」）。
+     * 大标题下的副标题（「今日完成 3 / 5 · 连续打卡 12 天」）。
      *
      * 连续天数取的是**当前选中习惯**的（没选就是列表第一个），
      * 所以下面那行统计会把这个习惯的名字也带出来 —— 否则用户分不清
-     * 「连续 12 天」说的是哪一个习惯。
+     * 「连续打卡 12 天」说的是哪一个习惯。
+     *
+     * ## 为什么 [streakText] 由调用方传进来
+     *
+     * 「连续」的口径在 Phase 30 改成了**打卡口径**（不是「连续达标」），
+     * 而「连续达标 / 连续打卡」在中文里长得几乎一样 —— 光看「连续 12 天」
+     * 用户会以为这 12 天每天都达标了。所以文案必须能区分，
+     * 而文案要走 `strings.xml`（[androidx.compose.ui.res.stringResource] 只能在
+     * Composable 里调用），所以这一层只负责拼装，不负责造词。
+     *
+     * @param streakText UI 层用 string resource 拼好的连续文案（null = 没有统计）
      */
-    val subtitleText: String
-        get() {
-            val base = "今日完成 $todayDoneCount / $todayTotalCount"
-            val streak = stats?.streakText ?: return base
-            return "$base · $streak"
-        }
+    fun subtitleText(streakText: String?): String {
+        val base = "今日完成 $todayDoneCount / $todayTotalCount"
+        return if (streakText == null) base else "$base · $streakText"
+    }
 
     /**
      * 本周达成率（0f..1f）。

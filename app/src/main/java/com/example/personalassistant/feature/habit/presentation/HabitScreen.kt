@@ -51,6 +51,7 @@ import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.SectionLabel
 import com.example.personalassistant.core.ui.components.ThinDivider
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.feature.habit.domain.model.StreakUnit
 import com.example.personalassistant.feature.habit.domain.util.HabitDates
 import com.example.personalassistant.feature.habit.presentation.components.HabitEditorDialog
 import com.example.personalassistant.feature.habit.presentation.components.HabitHeatmap
@@ -82,6 +83,21 @@ fun HabitScreen(
     // 「本周」要用到今天；它是墙上时钟不是状态，所以在这里取一次传进去
     val today = remember { HabitDates.todayStartMillis() }
 
+    // 顶栏副标题里的「连续」文案。
+    //
+    // Phase 30：连续天数改成「打卡口径」后，「连续 12 天」很容易被读成
+    // 「连续达标 12 天」—— 尤其「每日 8 杯」这种目标高的习惯，
+    // 副标题里紧挨着的「今日完成 3 / 5」会强化这种联想。
+    // 所以文案改成能区分的措辞：天数说「连续打卡 N 天」，
+    // 周数说「连续 N 周有打卡」（每周至少一天打卡就算一周连续，
+    // 说「连续打卡 N 周」会让人以为每天都打卡了）。
+    val streakText = state.stats?.let { stats ->
+        when (stats.streakUnit) {
+            StreakUnit.DAY -> stringResource(R.string.habit_streak_checkin_days, stats.streak)
+            StreakUnit.WEEK -> stringResource(R.string.habit_streak_checkin_weeks, stats.streak)
+        }
+    }
+
     // 热力图默认收起：首屏只留一行统计 + 今日列表，详细的月表 / 热力图按需展开
     var statsExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -97,7 +113,7 @@ fun HabitScreen(
         topBar = {
             BigTitleHeader(
                 title = "习惯",
-                subtitle = state.subtitleText,
+                subtitle = state.subtitleText(streakText),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(

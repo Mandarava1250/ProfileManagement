@@ -72,8 +72,11 @@
     <string name="calendar_view_day">日视图</string>
 
     <!-- 习惯 -->
+    <!-- Phase 30：连续天数统一为「打卡口径」后，文案要能跟「连续达标」区分开 -->
+    <string name="habit_streak_checkin_days">连续打卡 %1$d 天</string>
+    <string name="habit_streak_checkin_weeks">连续 %1$d 周有打卡</string>
     <!-- Phase 30：习惯页统计区的「历史最长连续纪录」 -->
-    <string name="habit_longest_streak">最长连续 %1$d 天</string>
+    <string name="habit_longest_streak">最长连续打卡 %1$d 天</string>
 
     <!-- Notification Channels -->
     <string name="channel_course_name">课程提醒</string>

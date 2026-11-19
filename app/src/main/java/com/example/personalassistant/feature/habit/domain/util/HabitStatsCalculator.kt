@@ -23,7 +23,14 @@ import java.time.LocalDate
  */
 
 /**
- * 目标达成判定。
+ * 目标达成判定（**达标口径**）。
+ *
+ * ⚠️ Phase 30：连续天数已经统一改成「打卡口径」（见 [computeDailyStreak]），
+ * 这里**只**用来回答「够不够目标」—— 今日是否完成（[isTargetMet]）、
+ * 月度打卡表的达成色、热力图色阶、每周目标习惯「这周够不够」都走它。
+ *
+ * 想算「连续多少天没断过」请用 [computeDailyStreak] / [computeLongestStreak]，
+ * 别再拿 targetCount 去判连续 —— 那两个函数已经不接 targetCount 了。
  *
  * @param count 该周期内累计次数
  * @param targetCount 目标次数
@@ -31,106 +38,83 @@ import java.time.LocalDate
 fun isTargetMet(count: Int, targetCount: Int): Boolean = count >= targetCount
 
 /**
- * 连续达成天数（每日 N 次的目标）。
+ * 连续打卡天数（当前连续，每日目标习惯用）。
  *
- * ## 语义
+ * ## 口径：打卡（当天有打卡记录且 count > 0 就算一天）
  *
- * - **今天还没打卡不算断**：今天尚未达标时，从**昨天**开始往前数 ——
- *   今天还有机会，提前判「断了」会让用户晚上打卡前一直看着 0。
- * - 中间任意一天没达标 → 立刻归零（再往前也不续）。
- * - 补卡把中间某天补上后，连续天数会自然重新连起来。
+ * Phase 30 之前这里数的是「连续**达成目标**的天数」（count ≥ targetCount）。
+ * 用户拍板统一改成**打卡口径** —— 现在它跟 [computeLongestStreak] 完全同口径，
+ * 「连续 N 天」和「最长连续 N 天」说的是同一件事，不会再各说各的。
  *
- * @param dayCounts 日期（当天 00:00 毫秒）→ 当天累计次数
- * @param today 今天 00:00 的毫秒时间戳
- * @param targetCount 每日目标次数
- */
-fun computeDailyStreak(
-    dayCounts: Map<Long, Int>,
-    today: Long,
-    targetCount: Int,
-): Int {
-    // 目标次数非法（<= 0）时永远「达成」，会让下面 while 死循环 —— 直接判 0 兜底
-    if (targetCount <= 0) return 0
-    val byDate = dayCounts.toLocalDateCounts()
-    val todayDate = HabitDates.toLocalDate(today)
-    var cursor = if (isTargetMet(byDate[todayDate] ?: 0, targetCount)) {
-        todayDate
-    } else {
-        todayDate.minusDays(1)
-    }
-    var streak = 0
-    while (isTargetMet(byDate[cursor] ?: 0, targetCount)) {
-        streak++
-        cursor = cursor.minusDays(1)
-    }
-    return streak
-}
-
-/**
- * 连续达成周数（每周 N 次的目标）。
+ * ## 为什么不再看 targetCount
  *
- * 语义与 [computeDailyStreak] 一致：本周还没达标时从**上周**开始数。
- *
- * @param weekCounts 周一 00:00 毫秒 → 该周累计次数
- * @param currentWeekStart 本周周一 00:00 的毫秒时间戳
- * @param targetCount 每周目标次数
- */
-fun computeWeeklyStreak(
-    weekCounts: Map<Long, Int>,
-    currentWeekStart: Long,
-    targetCount: Int,
-): Int {
-    if (targetCount <= 0) return 0
-    val byWeek = weekCounts.toLocalDateCounts()
-    val thisWeek = HabitDates.toLocalDate(currentWeekStart)
-    var cursor = if (isTargetMet(byWeek[thisWeek] ?: 0, targetCount)) {
-        thisWeek
-    } else {
-        thisWeek.minusWeeks(1)
-    }
-    var streak = 0
-    while (isTargetMet(byWeek[cursor] ?: 0, targetCount)) {
-        streak++
-        cursor = cursor.minusWeeks(1)
-    }
-    return streak
-}
-
-/**
- * 连续**打卡**天数（打卡口径：当天有打卡记录且 count > 0 就算一天）。
- *
- * ## 与 [computeDailyStreak] 的口径差别
- *
- * - [computeDailyStreak] 数的是「连续**达成目标**的天数」（count ≥ targetCount）——
- *   这是习惯页顶栏那句「连续 N 天」用的口径。
- * - 这里数的是「连续**打卡**的天数」（count > 0）—— 打了卡但没凑够目标，也算一天。
- *
- * 「历史最长连续纪录」用后者：用户对「我连着多少天没断过」的直觉是
- * 「每天都来了」，而不是「每天都达标」—— 没达标的日子毕竟还是打了卡。
+ * 「连续」回答的是「**有没有断过**」，而「断没断」的判据是「这一天来没来」，
+ * 不是「这一天够不够努力」。
+ * 「每日 8 杯」的习惯每天打 1 次卡连着 30 天，用户心里的「连续」就是 30 天；
+ * 按达标口径去数会显示 0 天 —— 那其实是另一个指标（够不够目标），
+ * 由「今日完成 X / Y」和月度打卡表的达成率承载（见 [isTargetMet]）。
  *
  * ## 语义
  *
  * - **今天还没打卡不算断**：从**昨天**开始往前数 —— 今天还有机会，
  *   提前判「断了」会让用户晚上打卡前一直看着 0。
- * - 相邻两天日期差 1 天才接得上；差 2 天（隔一天）就断成两段。
+ * - 中间任意一天没打卡 → 立刻归零（再往前也不续）。
+ * - 补卡把中间某天补上后，连续天数会自然重新连起来。
  *
  * @param dayCounts 日期（当天 00:00 毫秒）→ 当天累计次数
  * @param today 今天 00:00 的毫秒时间戳
  */
-fun computeCheckInStreak(
+fun computeDailyStreak(
     dayCounts: Map<Long, Int>,
     today: Long,
 ): Int {
     val checkInDates = dayCounts.toCheckInDates()
-    if (checkInDates.isEmpty()) return 0
     val todayDate = HabitDates.toLocalDate(today)
     // 今天还没打卡 → 以昨天为终点（今天还有机会）
-    val end = if (todayDate in checkInDates) todayDate else todayDate.minusDays(1)
+    var cursor = if (todayDate in checkInDates) todayDate else todayDate.minusDays(1)
     var streak = 0
-    var cursor = end
     while (cursor in checkInDates) {
         streak++
         cursor = cursor.minusDays(1)
+    }
+    return streak
+}
+
+/**
+ * 连续打卡周数（每周目标习惯的当前连续）。
+ *
+ * ## 口径：连续 N 周，每周至少有一天打过卡
+ *
+ * Phase 30 之前是「连续 N 周**达成周目标**」（周累计次数 ≥ targetCount）。
+ * 改成打卡口径后，每周目标习惯的连续 = 「每一周里都至少来过一次」——
+ * 每周 3 次的目标，连续的门槛降成「每周至少 1 次」，跟每日目标习惯
+ * 「当天来一次」的心智一致（打卡粒度本来就是一天一条）。
+ *
+ * ## 判定为什么从「周累计次数」换成「打卡日」
+ *
+ * 「这一周有没有打卡」直接看「这一周里有没有打卡日」，
+ * 而不是看「周累计次数够不够目标」—— 后者是达标口径（[isTargetMet]），
+ * 跟「连续没断」不是一个概念。两者混用正是这次要消灭的歧义。
+ *
+ * ## 语义
+ *
+ * 本周还没打卡不算断 —— 从**上周**开始数（与 [computeDailyStreak] 的今天宽限同理）。
+ *
+ * @param dayCounts 日期（当天 00:00 毫秒）→ 当天累计次数
+ * @param currentWeekStart 本周周一 00:00 的毫秒时间戳
+ */
+fun computeWeeklyStreak(
+    dayCounts: Map<Long, Int>,
+    currentWeekStart: Long,
+): Int {
+    val checkInWeeks = dayCounts.weeksWithCheckIn()
+    val thisWeek = HabitDates.toLocalDate(currentWeekStart)
+    // 本周还没打卡 → 以上周为终点（本周还有机会）
+    var cursor = if (thisWeek in checkInWeeks) thisWeek else thisWeek.minusWeeks(1)
+    var streak = 0
+    while (cursor in checkInWeeks) {
+        streak++
+        cursor = cursor.minusWeeks(1)
     }
     return streak
 }
@@ -141,17 +125,26 @@ fun computeCheckInStreak(
  * 把所有打卡日按日期升序排掉空日，切成若干「连续段」
  * （相邻两天日期差恰好 1 天的区间），取最长的一段的长度。
  *
+ * ## 口径跟 [computeDailyStreak] 完全一致
+ *
+ * Phase 30 之前这里（打卡口径）和「当前连续」（达标口径）是两套算法，
+ * 用户会看到「连续 1 天」和「最长连续 30 天」这种互相打架的数字。
+ * 现在「当前连续」也改成打卡口径了 —— 两者判据相同（当天 count > 0），
+ * 所以当前那段同时也就是最长纪录的一段。
+ *
  * ## 为什么「当前连续」本身也算一段
  *
  * 用户今天正在连着第 30 天时，这一段就是当前连续 —— 它必须能刷新纪录，
  * 否则用户明明正在创造纪录却看不到数字变大。
- * 实现上把当前段一起取 max（[computeCheckInStreak] 算出来的那段），
+ * 实现上把当前段一起取 max（[computeDailyStreak] 算出来的那段），
  * 把这条口径明明白白写进代码，而不是靠「它碰巧也在历史各段里」这种隐式保证。
  *
  * ## 为什么按「天」而不是按「周」
  *
  * 每周 N 次的习惯，打卡粒度仍然是「天」—— 记录本来就是一天一条，
  * 不因为目标是每周的就改成按周算（否则「每周 3 次」的习惯没法说「连着多少天」）。
+ * 所以每周目标习惯的 [HabitStats.streak] 是周数（每周至少一天打卡），
+ * 而这里的纪录是天数 —— 判据相同，单位不同。
  *
  * @param dayCounts **全部历史**的 日期 → 当天累计次数
  *   （不能只给一年的时间窗 —— 纪录被窗口截断就变成了「今年的最长」）
@@ -171,8 +164,8 @@ fun computeLongestStreak(
         if (run > longest) longest = run
         previous = date
     }
-    // 当前连续本身也算一段
-    return maxOf(longest, computeCheckInStreak(dayCounts, today))
+    // 当前连续本身也算一段（当前连续 = 打卡口径，跟这里同判据）
+    return maxOf(longest, computeDailyStreak(dayCounts, today))
 }
 
 /**
@@ -288,14 +281,16 @@ fun buildHabitStats(
     val dayCounts = checkIns.associate { it.date to it.count }
     val allDayCounts = allCheckIns.associate { it.date to it.count }
     val weekly = habit.targetType == HabitTargetType.WEEKLY
+    // streak 一律是「打卡口径」：
+    // - 每日目标习惯 → 连续打卡的天数
+    // - 每周目标习惯 → 连续「每周至少有一天打卡」的周数
     val streak = if (weekly) {
         computeWeeklyStreak(
-            weekCounts = aggregateByWeek(dayCounts),
+            dayCounts = dayCounts,
             currentWeekStart = HabitDates.startOfWeekMillis(HabitDates.toLocalDate(today)),
-            targetCount = habit.targetCount,
         )
     } else {
-        computeDailyStreak(dayCounts, today, habit.targetCount)
+        computeDailyStreak(dayCounts, today)
     }
     val todayCount = dayCounts[today] ?: 0
     return HabitStats(
@@ -343,3 +338,12 @@ private fun Map<Long, Int>.toCheckInDates(): Set<LocalDate> =
         .filter { it.value > 0 }
         .map { HabitDates.toLocalDate(it.key) }
         .toSet()
+
+/**
+ * 至少有一天打过卡的周（用该周的周一表示）。
+ *
+ * 每周目标习惯的连续判据：「这一周里有没有打卡日」——
+ * 直接从打卡日推周，而不是看周累计次数（那是达标口径）。
+ */
+private fun Map<Long, Int>.weeksWithCheckIn(): Set<LocalDate> =
+    toCheckInDates().map { HabitDates.mondayOf(it) }.toSet()
