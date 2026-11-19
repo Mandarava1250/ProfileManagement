@@ -267,7 +267,7 @@ fun ProfileSection(
                 }
                 Spacer8()
                 Text(
-                    text = "清除全部数据：14 张表 + 所有偏好 + 附件 + 头像，" +
+                    text = "清除全部数据：20 张表 + 所有偏好 + 附件 + 头像，" +
                         "以及已调度的 Work 与提醒闹钟（闹钟需重启 App 才彻底清）。" +
                         "操作不可恢复，请先备份。",
                     style = MaterialTheme.typography.bodySmall,

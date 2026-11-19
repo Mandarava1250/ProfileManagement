@@ -45,7 +45,7 @@ data class Course(
     val note: String? = null,
     /** 学分（Phase 12 新增；null = 未填） */
     val credit: Double? = null,
-    /** 绩点（0.0-4.0；Phase 12 新增；null = 未填） */
+    /** 绩点（0.0 ~ 学校制式上限；Phase 12 新增，Phase 30 起随 GpaRule.scaleMax 浮动；null = 未填） */
     val gradePoint: Double? = null,
     /**
      * 这门课的**全部课时**（Phase 28 新增）

@@ -84,7 +84,7 @@ data class CourseEntity(
     @ColumnInfo(name = "credit")
     val credit: Double? = null,
 
-    /** 绩点 0.0-4.0（Phase 12 新增；null = 未填） */
+    /** 绩点（0.0 ~ 学校制式上限；Phase 12 新增，Phase 30 起随 GpaRule.scaleMax 浮动；null = 未填） */
     @ColumnInfo(name = "gradePoint")
     val gradePoint: Double? = null,
 
