@@ -9,6 +9,7 @@ import com.example.personalassistant.feature.calendar.data.local.EventCategoryDa
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
@@ -53,12 +54,12 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 23
+const val APP_DATABASE_VERSION = 24
 
 /**
  * App 主数据库
  *
- * 21 张表：
+ * 22 张表：
  * 1. courses          - 课程
  * 2. semesters        - 学期
  * 3. tasks            - 任务（Phase 16：加清单归属 / 父任务 / 金额 / 时间段 / 完成时间 / 置顶 7 列）
@@ -80,6 +81,7 @@ const val APP_DATABASE_VERSION = 23
  * 19. coin_pool_settlements - 零钱池日切结算流水（批次 D：每天一行；accountId+date 唯一 + 外键 → user_profiles）
  * 20. course_sessions - 课时（Phase 28 P1：一门课的多个上课时段；courseId 外键 → courses，删课连带删）
  * 21. course_records  - 成绩记录（Phase 30：一门课的多次成绩；courseId 外键 → courses，删课连带删）
+ * 22. category_budgets - 分类预算（Phase 30 记账改造：某分类某月的额度；复合外键 → categories，删分类连带删）
  *
  * ⚠️ schema 变更必须按以下流程：
  *   1. 修改对应 Entity
@@ -122,6 +124,8 @@ const val APP_DATABASE_VERSION = 23
         CoinPoolEntity::class,
         // 记账（批次 D：零钱池日切结算流水）
         CoinPoolSettlementEntity::class,
+        // 记账（Phase 30 记账改造：分类预算）
+        CategoryBudgetEntity::class,
     ],
     // v10（Phase 5）：transactions.transferAccountId + user_profiles.initialBalance
     // v11（Phase 12）：courses.credit + courses.gradePoint + student_profile 表
@@ -144,6 +148,8 @@ const val APP_DATABASE_VERSION = 23
     // 刻意不设 NOT NULL：存量行天然是 NULL = 沿用课程级，**不需要回填**，渲染结果与迁移前一致。
     // v23（Phase 30 学业链数据层）：新建 course_records（成绩记录，一门课多成绩；
     // courseId 外键 → courses，删课连带删）。并把存量 courses 的成绩搬成 INITIAL 记录。
+    // v24（Phase 30 记账改造）：新建 category_budgets（分类预算，某分类某月的额度；
+    // 复合外键 → categories(accountId, id)，删分类连带删）。不搬老数据（新表 + 开关默认关）。
     version = APP_DATABASE_VERSION,
     exportSchema = true
 )
@@ -198,6 +204,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_20_21,
                 MIGRATION_21_22,
                 MIGRATION_22_23,
+                MIGRATION_23_24,
             )
     }
 }

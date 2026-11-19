@@ -10,6 +10,7 @@ import com.example.personalassistant.core.backup.model.BackupResult
 import com.example.personalassistant.core.holiday.model.HolidayEntity
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
@@ -79,6 +80,8 @@ class BackupExporter @Inject constructor(
                 // Phase 16：日历事件分类 —— events.categoryId 指向它
                 writeEventCategories(zipOut, payload.eventCategories, checksums)
                 writeCategories(zipOut, payload.categories, checksums)
+                // Phase 30 记账改造：分类预算表 —— categories 的子表，必须在 categories 之后写
+                writeCategoryBudgets(zipOut, payload.categoryBudgets, checksums)
                 writeMonthlyBudgets(zipOut, payload.monthlyBudgets, checksums)
                 writeDailyPools(zipOut, payload.dailyPools, checksums)
                 writeTransactions(zipOut, payload.transactions, checksums)
@@ -202,6 +205,17 @@ class BackupExporter @Inject constructor(
     private fun writeCategories(zipOut: ZipOutputStream, data: List<CategoryEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "categories",
             json.encodeToString(ListSerializer(CategoryEntity.serializer()), data).toByteArray(Charsets.UTF_8),
+            checksums)
+
+    /**
+     * Phase 30 记账改造：分类预算表（`categories` 的子表）
+     *
+     * 写出去的顺序必须与 [com.example.personalassistant.core.backup.model.BackupManifest.DEFAULT_TABLES]
+     * 一致 —— `category_budgets` 排在 `categories` 之后（父表先写）。
+     */
+    private fun writeCategoryBudgets(zipOut: ZipOutputStream, data: List<CategoryBudgetEntity>, checksums: MutableMap<String, String>) =
+        writeBytes(zipOut, "category_budgets",
+            json.encodeToString(ListSerializer(CategoryBudgetEntity.serializer()), data).toByteArray(Charsets.UTF_8),
             checksums)
 
     private fun writeMonthlyBudgets(zipOut: ZipOutputStream, data: List<MonthlyBudgetEntity>, checksums: MutableMap<String, String>) =

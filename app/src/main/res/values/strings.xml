@@ -64,6 +64,13 @@
     <string name="finance_expense">支出</string>
     <string name="finance_income">收入</string>
 
+    <!-- Phase 30 记账改造：分类预算 + 总开关（默认关） -->
+    <string name="finance_category_budget_enable">按分类设预算</string>
+    <string name="finance_category_budget_enable_desc">打开后可给餐饮、交通等分类单独设额度；关闭时不影响月度总额度</string>
+    <string name="finance_category_budget_section">分类预算</string>
+    <string name="finance_category_budget_amount_hint">预算额</string>
+    <string name="finance_category_budget_spent">已花 %1$s</string>
+
     <!-- 日历 -->
     <string name="calendar_title">日历</string>
     <string name="calendar_add_event">添加事件</string>

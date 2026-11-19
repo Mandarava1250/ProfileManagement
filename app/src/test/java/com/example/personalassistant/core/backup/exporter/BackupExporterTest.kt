@@ -56,7 +56,7 @@ class BackupExporterTest {
     }
 
     @Test
-    fun `export 21 张表 JSON 都写入`() {
+    fun `export 22 张表 JSON 都写入`() {
         val exporter = BackupExporter(json())
         val outputStream = ByteArrayOutputStream()
         val result = exporter.export(BackupPayload(), outputStream)
@@ -73,17 +73,19 @@ class BackupExporterTest {
             }
         }
 
-        // 验证 21 张表的 JSON 都存在
+        // 验证 22 张表的 JSON 都存在
         // （Phase 16：-sub_tasks +task_lists +event_categories +student_profile；
         //   Phase 23：+habits +habit_checkins；
         //   批次 C：+coin_pools；
         //   批次 D：+coin_pool_settlements；
         //   Phase 28 P2：+course_sessions；
-        //   Phase 30：+course_records）
+        //   Phase 30：+course_records；
+        //   Phase 30 记账改造：+category_budgets）
         val expectedTables = listOf(
             "user_profiles", "semesters", "courses", "course_sessions", "course_records", "tags",
             "task_lists", "tasks",
             "task_tag_cross_ref", "events", "event_categories", "categories",
+            "category_budgets",
             "monthly_budgets", "daily_pools", "transactions", "holidays",
             "student_profile", "habits", "habit_checkins", "coin_pools",
             "coin_pool_settlements",

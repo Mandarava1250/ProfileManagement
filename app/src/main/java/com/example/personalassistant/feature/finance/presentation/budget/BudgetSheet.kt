@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,12 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.personalassistant.R
+import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
+import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
 
 /**
  * C 重构阶段 3：月度预算 Sheet
@@ -84,6 +89,10 @@ fun BudgetForm(
     var showYearMonthPicker by remember { mutableStateOf(false) }
     // 批次 C：「今日剩余」显示口径
     val todayRemainingMode by viewModel.todayRemainingMode.collectAsStateWithLifecycle()
+    // Phase 30 记账改造：分类预算总开关（默认关）
+    val categoryBudgetEnabled by viewModel.categoryBudgetEnabled.collectAsStateWithLifecycle()
+    // Phase 30 记账改造：分类预算行（开关关时是空列表 → UI 整块不渲染）
+    val categoryBudgetRows by viewModel.categoryBudgetRows.collectAsStateWithLifecycle()
 
     // B 修复：只在**首次**有 persisted 时加载；后续 persisted 流更新不再覆盖 _editing
     var loaded by remember { mutableStateOf(false) }
@@ -201,6 +210,48 @@ fun BudgetForm(
             )
         }
 
+        // ===== Phase 30 记账改造：分类预算总开关 =====
+        //
+        // 放在预算表单里而不是「设置」页：它跟「本月可用金额」是同一件事的两个口径
+        // （总额度 vs 分类额度），放一起用户才想得到「我也能按分类设」。
+        //
+        // ⚠️ 默认**关** —— 关着时下面整块分类预算 UI 不渲染，
+        // 且总额度的行为与本功能上线前逐字一致。
+        Text(
+            text = stringResource(R.string.finance_category_budget_enable),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.finance_category_budget_enable_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = categoryBudgetEnabled,
+                onCheckedChange = viewModel::setCategoryBudgetEnabled,
+            )
+        }
+
+        // 开关打开后才渲染分类预算区 —— 关着时这段 UI **完全不存在**
+        if (categoryBudgetEnabled) {
+            Text(
+                text = stringResource(R.string.finance_category_budget_section),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            categoryBudgetRows.forEach { row ->
+                CategoryBudgetRowItem(
+                    row = row,
+                    onAmountChange = { viewModel.setCategoryBudgetAmount(row.categoryId, it) },
+                )
+            }
+        }
+
         Button(
             onClick = { viewModel.save(onSaveDone) },
             enabled = editing.canSave,
@@ -218,6 +269,63 @@ fun BudgetForm(
                 showYearMonthPicker = false
             },
             onDismiss = { showYearMonthPicker = false },
+        )
+    }
+}
+
+/**
+ * 分类预算的一行（Phase 30 记账改造）
+ *
+ * 左边分类名 + 右边额度输入框，下面一行「已花 / 预算」。
+ *
+ * 为什么不用带 label 的 [OutlinedTextField]：一行一个 label 会把整个列表撑得很高，
+ * 而分类名已经在左边了 —— 输入框只需要一个轻量的占位提示（「预算额」）。
+ */
+@Composable
+private fun CategoryBudgetRowItem(
+    row: BudgetViewModel.CategoryBudgetRow,
+    onAmountChange: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = row.categoryName,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = row.amountText,
+                onValueChange = onAmountChange,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.finance_category_budget_amount_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.width(120.dp),
+            )
+        }
+        // 「已花」只统计支出（收入与转账都不算）—— 口径由数据层锁死
+        Text(
+            text = stringResource(
+                R.string.finance_category_budget_spent,
+                MoneyFormat.formatPlain(row.spentAmount),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (row.isOverBudget) {
+                LocalAppColors.current.expenseInk
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         )
     }
 }

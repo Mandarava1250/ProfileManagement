@@ -73,6 +73,8 @@ class BackupSerializer @Inject constructor(
             // Phase 16：日历事件分类 —— events.categoryId 的父表
             eventCategories = database.eventCategoryDao().getAll(),
             categories = financeDao.getAllCategories(),
+            // Phase 30 记账改造：分类预算 —— 备份不带它，导入后分类额度就整个清零
+            categoryBudgets = financeDao.getAllCategoryBudgets(),
             monthlyBudgets = financeDao.getAllMonthlyBudgets(),
             dailyPools = financeDao.getAllDailyPools(),
             transactions = financeDao.getAllTransactions(),

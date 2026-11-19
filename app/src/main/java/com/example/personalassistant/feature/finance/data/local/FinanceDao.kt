@@ -201,6 +201,67 @@ interface FinanceDao {
     )
     fun observeAllBudgets(accountId: Long): Flow<List<MonthlyBudgetEntity>>
 
+    // ==================== 分类预算（Phase 30 记账改造）====================
+
+    /**
+     * 写入分类预算（**覆盖**语义）
+     *
+     * `category_budgets` 上有 `UNIQUE(accountId, categoryId, yearMonth)`，
+     * 所以调用方必须把已有行的 id 带过来（见 `FinanceRepositoryImpl.setCategoryBudget`）——
+     * 否则 REPLACE 会「删旧行 + 插新行」，id 变了、行数还是 1，看起来能跑，
+     * 但依赖 id 的东西（比如备份 diff）会把它当成「删了一行 + 加了一行」。
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun setCategoryBudget(budget: CategoryBudgetEntity)
+
+    /** 批量写入（备份导入用） */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategoryBudgets(budgets: List<CategoryBudgetEntity>)
+
+    /** 批量更新（备份导入的 OVERWRITE 策略用） */
+    @Update
+    suspend fun updateCategoryBudget(budget: CategoryBudgetEntity)
+
+    /** 本账户本月的全部分类预算 */
+    @Query(
+        """
+        SELECT * FROM category_budgets
+        WHERE accountId = :accountId AND yearMonth = :yearMonth
+        ORDER BY categoryId
+        """
+    )
+    fun observeCategoryBudgets(accountId: Long, yearMonth: String): Flow<List<CategoryBudgetEntity>>
+
+    /** 单个分类的分类预算（写入前查已有行用） */
+    @Query(
+        """
+        SELECT * FROM category_budgets
+        WHERE accountId = :accountId AND yearMonth = :yearMonth AND categoryId = :categoryId
+        """
+    )
+    suspend fun getCategoryBudget(
+        accountId: Long,
+        yearMonth: String,
+        categoryId: Long,
+    ): CategoryBudgetEntity?
+
+    /** 清除某个分类的分类预算（用户把输入框清空 = 不设这个分类的预算） */
+    @Query(
+        """
+        DELETE FROM category_budgets
+        WHERE accountId = :accountId AND yearMonth = :yearMonth AND categoryId = :categoryId
+        """
+    )
+    suspend fun deleteCategoryBudget(accountId: Long, yearMonth: String, categoryId: Long)
+
+    /** 备份快照专用：跨账户全量 */
+    @Query("SELECT * FROM category_budgets")
+    suspend fun getAllCategoryBudgets(): List<CategoryBudgetEntity>
+
+    /** 备份导入专用：清空全表 */
+    @Query("DELETE FROM category_budgets")
+    suspend fun clearCategoryBudgets()
+
     // ==================== 每日零钱池 ====================
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

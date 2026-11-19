@@ -18,6 +18,7 @@ import com.example.personalassistant.core.backup.validator.ValidationBundle
 import com.example.personalassistant.core.holiday.model.HolidayEntity
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
@@ -213,6 +214,13 @@ class BackupPreviewViewModel @Inject constructor(
                 ListSerializer(EventCategoryEntity.serializer()),
             ),
             categories = bytes("categories", ListSerializer(CategoryEntity.serializer())),
+            // Phase 30 记账改造：分类预算表 —— 漏解这张表 = 预览里它恒为 0 行，
+            // 用户在预览屏上选策略也没用（payload 里根本没有数据），
+            // 「恢复备份 → 预览后导入」这条路径会把备份里的分类额度整个丢掉。
+            categoryBudgets = bytes(
+                "category_budgets",
+                ListSerializer(CategoryBudgetEntity.serializer()),
+            ),
             monthlyBudgets = bytes(
                 "monthly_budgets",
                 ListSerializer(MonthlyBudgetEntity.serializer()),

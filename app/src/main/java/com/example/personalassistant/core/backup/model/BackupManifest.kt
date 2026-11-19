@@ -57,6 +57,11 @@ data class BackupManifest(
          *   父行 `courses` 必须先落库；排在课时表之后是为了与「先课程、再课时、最后成绩」
          *   的阅读顺序一致
          *
+         * Phase 30 记账改造：**22 张表**（+ `category_budgets`）
+         * - 加 `category_budgets`：分类预算（某分类某月的额度，
+         *   复合外键 → `categories(accountId, id)`，CASCADE）
+         * - 排在 `categories` **之后** —— 它是 `categories` 的子表，导入时父行必须先落库
+         *
          * 排序规则：**父表在前、子表在后** —— 本顺序同时决定三件事：
          * ① **导出顺序** —— [com.example.personalassistant.core.backup.exporter.BackupExporter]
          *    按本顺序逐张写 ZIP，父表先写，读回来时顺序才对得上；
@@ -94,6 +99,10 @@ data class BackupManifest(
             // Phase 16：日历事件分类 —— events.categoryId 指向它
             "event_categories",
             "categories",
+            // Phase 30 记账改造：分类预算 —— category_budgets.categoryId → categories.id（CASCADE）
+            // 排在 `categories` **之后** —— 它是 `categories` 的子表，导入时父行必须先落库；
+            // 清表时按反序（先清子表、再清父表）才不会出现外键冲突。
+            "category_budgets",
             "monthly_budgets",
             "daily_pools",
             "transactions",

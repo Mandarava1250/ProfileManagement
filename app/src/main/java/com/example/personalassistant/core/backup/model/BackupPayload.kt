@@ -3,6 +3,7 @@ package com.example.personalassistant.core.backup.model
 import com.example.personalassistant.core.holiday.model.HolidayEntity
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
@@ -29,10 +30,11 @@ import kotlinx.serialization.Serializable
  * [BackupSerializer] 从 Room 拉出全表数据，组装成 [BackupPayload]，
  * 再序列化为 JSON 写入 ZIP 各文件。
  *
- * - 21 张表，全部以 List<*Entity> 形式承载
+ * - 22 张表，全部以 List<*Entity> 形式承载
  *   （Phase 3 新增 user_profiles；Phase 16 删 sub_tasks、加 task_lists / event_categories / student_profile；
  *   Phase 23 加 habits / habit_checkins；批次 C 加 coin_pools；批次 D 加 coin_pool_settlements；
- *   Phase 28 P2 加 course_sessions；Phase 30 加 course_records）
+ *   Phase 28 P2 加 course_sessions；Phase 30 加 course_records；
+ *   Phase 30 记账改造加 category_budgets）
  * - 空表也写空 JSON `[]`，让导入端知道表清单完整没遗漏
  * - 所有 List 字段默认空 list，不会出现 null
  *
@@ -80,6 +82,10 @@ data class BackupPayload(
     // Phase 16：日历事件分类（events.categoryId 的父表）
     val eventCategories: List<EventCategoryEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
+    // Phase 30 记账改造：分类预算（categories 的子表，复合外键 → categories(accountId, id)）
+    // 默认 emptyList()：旧备份（formatVersion ≤ 5）里根本没有这个条目 → 解出空列表 →
+    // 导入端据此判断「备份没带分类预算」→ 不清空用户现有的分类预算。
+    val categoryBudgets: List<CategoryBudgetEntity> = emptyList(),
     val monthlyBudgets: List<MonthlyBudgetEntity> = emptyList(),
     val dailyPools: List<DailyPoolEntity> = emptyList(),
     val transactions: List<TransactionEntity> = emptyList(),
@@ -108,7 +114,8 @@ data class BackupPayload(
                 courseRecords.size +
                 tags.size +
                 taskLists.size + tasks.size + taskTagCrossRefs.size +
-                events.size + eventCategories.size + categories.size + monthlyBudgets.size +
+                events.size + eventCategories.size + categories.size + categoryBudgets.size +
+                monthlyBudgets.size +
                 dailyPools.size + transactions.size + holidays.size + studentProfile.size +
                 habits.size + habitCheckIns.size + coinPools.size + coinPoolSettlements.size
 }

@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.finance.domain.repository
 
 import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettlement
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
@@ -232,6 +233,47 @@ interface FinanceRepository {
         carryOverEnabled: Boolean,
         warningThreshold: Double?,
     ): Long
+
+    // ===== 分类预算（Phase 30 记账改造）=====
+
+    /**
+     * 本账户某月的全部分类预算
+     *
+     * 账户隔离同其它 observe* 方法：内部 flatMapLatest 到当前账户流，切账户自动换账本。
+     */
+    fun observeCategoryBudgets(yearMonth: String): Flow<List<CategoryBudget>>
+
+    /**
+     * 本账户某月**按分类**的支出合计（只算支出）
+     *
+     * key = categoryId，value = 该分类的支出合计。
+     *
+     * ⚠️ 口径：**只统计支出**（`transactions.type = 0`）。
+     * 收入（type=1）不算，转账（type=2/3）不算 —— 转账只是钱在账户间搬家。
+     *
+     * 区间是**记账账期**（受「月截止日」设置影响），与 [MonthlyBudget.yearMonth] 同口径 ——
+     * 否则预算额度和花的钱会对不上账期。
+     */
+    fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Double>>
+
+    /**
+     * 设置某个分类在某月的预算额度（**覆盖**语义）
+     *
+     * 同一个 `(accountId, categoryId, yearMonth)` 重复设置是覆盖而不是新增一行 ——
+     * 表上有 UNIQUE 约束，写入时会把已有行的 id 带过去。
+     *
+     * @return 落库后的 id
+     */
+    suspend fun setCategoryBudget(
+        categoryId: Long,
+        yearMonth: String,
+        amount: Double,
+    ): Long
+
+    /**
+     * 清除某个分类在某月的分类预算（用户把输入框清空 = 不设这个分类的预算）
+     */
+    suspend fun clearCategoryBudget(categoryId: Long, yearMonth: String)
 
     // ===== 零钱池 =====
 

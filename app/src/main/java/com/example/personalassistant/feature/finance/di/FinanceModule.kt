@@ -1,7 +1,9 @@
 package com.example.personalassistant.feature.finance.di
 
+import com.example.personalassistant.feature.finance.data.preferences.CategoryBudgetSettingsImpl
 import com.example.personalassistant.feature.finance.data.preferences.FinanceDisplayRepositoryImpl
 import com.example.personalassistant.feature.finance.data.repository.FinanceRepositoryImpl
+import com.example.personalassistant.feature.finance.domain.repository.CategoryBudgetSettings
 import com.example.personalassistant.feature.finance.domain.repository.FinanceDisplayRepository
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import dagger.Binds
@@ -33,4 +35,13 @@ abstract class FinanceModule {
     @Binds
     @Singleton
     abstract fun bindFinanceDisplayRepository(impl: FinanceDisplayRepositoryImpl): FinanceDisplayRepository
+
+    /**
+     * Phase 30 记账改造：分类预算总开关（DataStore 实现）
+     *
+     * DataStore 实例由 `core/di/CoreModule.providePreferencesDataStore` 提供，全 App 共用一个。
+     */
+    @Binds
+    @Singleton
+    abstract fun bindCategoryBudgetSettings(impl: CategoryBudgetSettingsImpl): CategoryBudgetSettings
 }

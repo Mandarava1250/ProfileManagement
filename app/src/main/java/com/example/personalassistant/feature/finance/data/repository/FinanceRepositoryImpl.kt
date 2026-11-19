@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.finance.data.repository
 
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementPlan
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
@@ -14,6 +15,7 @@ import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.AccountBalanceSum
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
 import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettlement
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
@@ -430,6 +432,65 @@ class FinanceRepositoryImpl @Inject constructor(
         }
         entity.id.takeIf { it > 0 } ?: now  // insert 后 id 不会变（Room 用 rowId）
     }
+
+    // ===================== 分类预算（Phase 30 记账改造）====================
+
+    override fun observeCategoryBudgets(yearMonth: String): Flow<List<CategoryBudget>> =
+        accountIdFlow.flatMapLatest { accountId ->
+            financeDao.observeCategoryBudgets(accountId, yearMonth)
+        }.map { list -> list.map { it.toDomain() } }
+
+    /**
+     * 按分类的支出合计（**只算支出**）
+     *
+     * 区间用**记账账期**（[BillingCycle.rangeOf]），与 [MonthlyBudget.yearMonth] 同口径 ——
+     * 截止日不是 1 号时，自然月区间会让「预算的月」和「花钱的月」错位半个月。
+     *
+     * 口径由 SQL 保证：`FinanceDao.getExpenseByCategory` 写死了 `type = 0`，
+     * 所以收入（type=1）与转账（type=2/3）天然不进来。
+     */
+    override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Double>> =
+        cutoffPolicyFlow.flatMapLatest { policy ->
+            val (monthStart, monthEndExclusive) = BillingCycle.rangeOf(yearMonth, policy)
+            accountIdFlow.flatMapLatest { accountId ->
+                financeDao.getExpenseByCategory(accountId, monthStart, monthEndExclusive)
+            }
+        }.map { list -> list.associate { it.categoryId to it.total } }
+
+    /**
+     * 设置分类预算（**覆盖**语义）
+     *
+     * 「覆盖」怎么实现的：先查同 `(accountId, categoryId, yearMonth)` 的已有行，
+     * 有就把它的 **id** 带过去写 —— Room 的 REPLACE 于是变成「原地更新」，
+     * 行数恒为 1、id 也不变。
+     *
+     * ⚠️ 不这么做的话（直接 id=0 插新行），REPLACE 会「删旧行 + 插新行」：
+     * 行数看着还是 1，但 id 变了 —— 备份 diff 会把它当成「删了一行 + 加了一行」，
+     * 用户在预览屏上会看到一条莫名其妙的「删除」。
+     */
+    override suspend fun setCategoryBudget(
+        categoryId: Long,
+        yearMonth: String,
+        amount: Double,
+    ): Long = withContext(dispatcher) {
+        val accountId = awaitAccountId()
+        val existing = financeDao.getCategoryBudget(accountId, yearMonth, categoryId)
+        val entity = CategoryBudgetEntity(
+            id = existing?.id ?: 0L,
+            accountId = accountId,
+            categoryId = categoryId,
+            yearMonth = yearMonth,
+            amount = amount,
+        )
+        financeDao.setCategoryBudget(entity)
+        entity.id
+    }
+
+    override suspend fun clearCategoryBudget(categoryId: Long, yearMonth: String) =
+        withContext(dispatcher) {
+            val accountId = awaitAccountId()
+            financeDao.deleteCategoryBudget(accountId, yearMonth, categoryId)
+        }
 
     // ===================== 零钱池 =====================
 

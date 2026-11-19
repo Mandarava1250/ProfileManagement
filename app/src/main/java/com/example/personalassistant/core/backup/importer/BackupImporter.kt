@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.calendar.data.local.EventCategoryDa
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
@@ -180,11 +181,15 @@ class BackupImporter @Inject constructor(
                     bundle.tableBytes["categories"],
                     ListSerializer(CategoryEntity.serializer()),
                 ),
+                // Phase 30 记账改造：分类预算表（旧备份缺这个条目 → decodeTable 返回空列表）
+                categoryBudgets = decodeTable(
+                    bundle.tableBytes["category_budgets"],
+                    ListSerializer(CategoryBudgetEntity.serializer()),
+                ),
                 monthlyBudgets = decodeTable(
                     bundle.tableBytes["monthly_budgets"],
                     ListSerializer(MonthlyBudgetEntity.serializer()),
-                ),
-                dailyPools = decodeTable(
+                ),                dailyPools = decodeTable(
                     bundle.tableBytes["daily_pools"],
                     ListSerializer(DailyPoolEntity.serializer()),
                 ),
@@ -315,6 +320,16 @@ class BackupImporter @Inject constructor(
                     clearTable { financeDao.clearTransactions() }
                     clearTable { financeDao.clearDailyPools() }
                     clearTable { financeDao.clearMonthlyBudgets() }
+                    // Phase 30 记账改造：分类预算是 `categories` 的子表 —— **先清子表、再清父表**
+                    //
+                    // ⚠️ 这里**无条件清**（与 course_sessions / course_records 同一口径）：
+                    // `categories` 在下面是无条件整表替换的，若留着旧分类预算，
+                    // 残留的行会指向已经不存在的分类（孤儿行），
+                    // 甚至挂到 id 相同但内容已换掉的新分类上 —— 那是「静默错数据」。
+                    //
+                    // ⚠️ 另外注意：本事务开头关掉了外键检查（PRAGMA foreign_keys = OFF），
+                    // 所以 `ON DELETE CASCADE` 不会兜底删掉这些子表行 —— 必须显式清。
+                    clearTable { financeDao.clearCategoryBudgets() }
                     clearTable { financeDao.clearCategories() }
                     if (hasEventCategories) {
                         clearTable { eventCategoryDao.clearAll() }
@@ -404,6 +419,10 @@ class BackupImporter @Inject constructor(
                     }
                     if (payload.categories.isNotEmpty()) {
                         financeDao.insertCategories(payload.categories)
+                    }
+                    // Phase 30 记账改造：分类预算 —— categories 的子表，父行已就位
+                    if (payload.categoryBudgets.isNotEmpty()) {
+                        financeDao.insertCategoryBudgets(payload.categoryBudgets)
                     }
                     if (payload.monthlyBudgets.isNotEmpty()) {
                         financeDao.insertMonthlyBudgets(payload.monthlyBudgets)
@@ -661,6 +680,13 @@ class BackupImporter @Inject constructor(
                     strategyByTable["categories"]?.let { diff ->
                         if (shouldWrite(diff)) {
                             mergeCategories(financeDao, diff as TableDiff<CategoryEntity>)
+                        }
+                    }
+
+                    // ===== category_budgets =====（Phase 30 记账改造：categories 的子表，必须排在 categories 后）
+                    strategyByTable["category_budgets"]?.let { diff ->
+                        if (shouldWrite(diff)) {
+                            mergeCategoryBudgets(financeDao, diff as TableDiff<CategoryBudgetEntity>)
                         }
                     }
 
@@ -933,6 +959,27 @@ class BackupImporter @Inject constructor(
             ImportStrategy.OVERWRITE -> {
                 dao.insertCategories(diff.toAdd)
                 diff.toOverwrite.forEach { dao.updateCategory(it) }
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /**
+     * 合并写入分类预算（Phase 30 记账改造）
+     *
+     * ⚠️ 合并模式**不清**分类预算表：这是「合并」而不是「替换」，
+     * 用户没勾选覆盖的行要原样留着 —— 分类额度是用户自己定的规划，
+     * 静默删掉比「多了一行重复额度」更不可接受。
+     *
+     * （整表替换路径的 `import` 里则是**无条件清**的 —— 那里 `categories`
+     * 本身就被无条件替换，留着旧的分类预算会挂到已经不存在的分类上。）
+     */
+    private suspend fun mergeCategoryBudgets(dao: FinanceDao, diff: TableDiff<CategoryBudgetEntity>) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> dao.insertCategoryBudgets(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                dao.insertCategoryBudgets(diff.toAdd)
+                diff.toOverwrite.forEach { dao.updateCategoryBudget(it) }
             }
             ImportStrategy.SKIP -> Unit
         }

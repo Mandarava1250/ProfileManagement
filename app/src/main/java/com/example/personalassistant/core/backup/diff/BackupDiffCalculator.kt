@@ -177,6 +177,18 @@ class BackupDiffCalculator @Inject constructor() {
             currentIds = current.categories.map { it.id }.toSet(),
             idOf = { it.id },
         )
+        // Phase 30 记账改造：分类预算表（categories 的子表）
+        //
+        // ⚠️ 按 **id** 判等 —— 与其它表同口径。
+        // 业务唯一键是 `(accountId, categoryId, yearMonth)`，但那不是 id：
+        // 「同一个分类同一月的额度」在库里只有一行，id 才是这张表的行标识，
+        // 备份往返时 id 稳定（见 `FinanceRepositoryImpl.setCategoryBudget` 的覆盖实现）。
+        val categoryBudgetsDiff = diffById(
+            tableName = "category_budgets",
+            backup = payload.categoryBudgets,
+            currentIds = current.categoryBudgets.map { it.id }.toSet(),
+            idOf = { it.id },
+        )
         val monthlyBudgetsDiff = diffById(
             tableName = "monthly_budgets",
             backup = payload.monthlyBudgets,
@@ -264,6 +276,8 @@ class BackupDiffCalculator @Inject constructor() {
             eventsDiff,
             eventCategoriesDiff,
             categoriesDiff,
+            // Phase 30 记账改造：分类预算 —— 位置必须与 DEFAULT_TABLES 一致（categories 之后）
+            categoryBudgetsDiff,
             monthlyBudgetsDiff,
             dailyPoolsDiff,
             transactionsDiff,
@@ -469,6 +483,10 @@ class BackupDiffCalculator @Inject constructor() {
             "events" to setOf("event_categories"),               // events.categoryId → event_categories.id
             "event_categories" to emptySet(),                    // 分类表自身无父表
             "categories" to setOf("user_profiles"),              // categories.accountId
+            // Phase 30 记账改造：分类预算 —— category_budgets.(accountId, categoryId) → categories.(accountId, id)（CASCADE）
+            // `categories` 排在 `category_budgets` **之前**，所以 categories 被 SKIP 时
+            // 分类预算会被级联标成 skippedByForeignKey（不会写进指向不存在分类的额度）。
+            "category_budgets" to setOf("user_profiles", "categories"),
             "monthly_budgets" to setOf("user_profiles"),         // monthly_budgets.accountId
             "daily_pools" to setOf("user_profiles"),             // daily_pools.accountId
             "transactions" to setOf("user_profiles", "categories"), // transactions.accountId + categoryId

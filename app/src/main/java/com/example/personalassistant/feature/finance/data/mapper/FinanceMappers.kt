@@ -1,11 +1,13 @@
 package com.example.personalassistant.feature.finance.data.mapper
 
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CategoryExpenseSum
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
@@ -99,6 +101,24 @@ internal fun MonthlyBudget.toEntity(): MonthlyBudgetEntity = MonthlyBudgetEntity
     warningThreshold = warningThreshold,
     createdAt = createdAt,
     updatedAt = updatedAt,
+)
+
+// ===== CategoryBudget =====
+
+internal fun CategoryBudgetEntity.toDomain(): CategoryBudget = CategoryBudget(
+    id = id,
+    accountId = accountId,
+    categoryId = categoryId,
+    yearMonth = yearMonth,
+    amount = amount,
+)
+
+internal fun CategoryBudget.toEntity(): CategoryBudgetEntity = CategoryBudgetEntity(
+    id = id,
+    accountId = accountId,
+    categoryId = categoryId,
+    yearMonth = yearMonth,
+    amount = amount,
 )
 
 // ===== DailyPool =====

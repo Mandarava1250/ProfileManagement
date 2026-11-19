@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.finance.data.repository
 import com.example.personalassistant.feature.finance.domain.model.AccountBalanceSum
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
 import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettlement
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
@@ -37,6 +38,9 @@ class FakeFinanceRepository : FinanceRepository {
     private val categoriesState = MutableStateFlow<List<Category>>(emptyList())
     private val transactionsState = MutableStateFlow<List<Transaction>>(emptyList())
     private val budgetsState = MutableStateFlow<List<MonthlyBudget>>(emptyList())
+    // Phase 30 记账改造：分类预算
+    private val categoryBudgetsState = MutableStateFlow<List<CategoryBudget>>(emptyList())
+    private var nextCategoryBudgetId = 1L
     private val dailyPoolsState = MutableStateFlow<List<DailyPool>>(emptyList())
     private val coinPoolsState = MutableStateFlow<List<CoinPool>>(emptyList())
     private var nextCoinPoolId = 1L
@@ -323,6 +327,66 @@ class FakeFinanceRepository : FinanceRepository {
         }
     }
 
+    // ===== Phase 30 记账改造：分类预算 =====
+
+    override fun observeCategoryBudgets(yearMonth: String): Flow<List<CategoryBudget>> =
+        categoryBudgetsState.map { list -> list.filter { it.yearMonth == yearMonth } }
+
+    /**
+     * 按分类的支出合计（**只算支出**）
+     *
+     * ⚠️ Fake 用**自然月**区间（真库按记账账期，见 `FinanceRepositoryImpl`）。
+     * 默认截止日 = 1 号时两者一致；只有测试专门改了截止日才会差 ——
+     * 而那种测试本来就不走 Fake（走真库的 RepositoryImpl）。
+     */
+    override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Double>> =
+        transactionsState.map { list ->
+            list.asSequence()
+                .filter { it.type == TransactionType.EXPENSE }
+                .filter { yearMonthOf(it.date) == yearMonth }
+                .groupBy { it.categoryId }
+                .mapValues { (_, tx) -> tx.sumOf { it.amount } }
+        }
+
+    override suspend fun setCategoryBudget(
+        categoryId: Long,
+        yearMonth: String,
+        amount: Double,
+    ): Long {
+        val list = categoryBudgetsState.value
+        val existing = list.firstOrNull { it.categoryId == categoryId && it.yearMonth == yearMonth }
+        return if (existing == null) {
+            val id = nextCategoryBudgetId++
+            categoryBudgetsState.value = list + CategoryBudget(
+                id = id,
+                accountId = CURRENT_ACCOUNT_ID,
+                categoryId = categoryId,
+                yearMonth = yearMonth,
+                amount = amount,
+            )
+            id
+        } else {
+            // 覆盖：id 不变（与真库 RepositoryImpl 一致 —— 备份 diff 靠 id 判等）
+            categoryBudgetsState.value = list.map {
+                if (it.id == existing.id) it.copy(amount = amount) else it
+            }
+            existing.id
+        }
+    }
+
+    override suspend fun clearCategoryBudget(categoryId: Long, yearMonth: String) {
+        categoryBudgetsState.value = categoryBudgetsState.value.filter {
+            !(it.categoryId == categoryId && it.yearMonth == yearMonth)
+        }
+    }
+
+    /** 造一条分类预算（测试直接塞行用） */
+    suspend fun seedCategoryBudget(
+        categoryId: Long,
+        yearMonth: String,
+        amount: Double,
+    ): Long = setCategoryBudget(categoryId, yearMonth, amount)
+
     // ===== Daily Pool =====
 
     override fun observeTodayPool(): Flow<DailyPool?> {
@@ -448,6 +512,8 @@ class FakeFinanceRepository : FinanceRepository {
         categoriesState.value = emptyList()
         transactionsState.value = emptyList()
         budgetsState.value = emptyList()
+        categoryBudgetsState.value = emptyList()
+        nextCategoryBudgetId = 1L
         dailyPoolsState.value = emptyList()
         coinPoolsState.value = emptyList()
         nextCoinPoolId = 1L
@@ -467,6 +533,13 @@ class FakeFinanceRepository : FinanceRepository {
 
     private fun currentYearMonth(): String =
         java.time.LocalDate.now().let { "%04d-%02d".format(it.year, it.monthValue) }
+
+    /** 时间戳 → 自然月 "yyyy-MM"（Fake 的账期区间用自然月，见 observeExpenseByCategory） */
+    private fun yearMonthOf(epochMillis: Long): String {
+        val zone = java.time.ZoneId.systemDefault()
+        val date = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+        return "%04d-%02d".format(date.year, date.monthValue)
+    }
 
     private fun todayStartMillis(): Long = startOfDay(System.currentTimeMillis())
 

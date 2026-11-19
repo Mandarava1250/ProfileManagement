@@ -6,8 +6,13 @@ import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
+import com.example.personalassistant.feature.finance.domain.model.TransactionType
+import com.example.personalassistant.feature.finance.domain.repository.CategoryBudgetSettings
 import com.example.personalassistant.feature.finance.domain.repository.FinanceDisplayRepository
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveAllBudgetsUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoryBudgetProgressUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.SetCategoryBudgetUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.SetMonthlyBudgetUseCase
 import com.example.personalassistant.feature.finance.presentation.util.Feedback
 import com.example.personalassistant.feature.settings.FinanceCutoffSettings
@@ -17,7 +22,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -39,6 +46,14 @@ import javax.inject.Inject
  *
  * C：当前选中 [yearMonth] 是 StateFlow；[persistedBudget] 用 [observeAllBudgets] + combine
  * 过滤出该月预算（**不扩 Repository**）。
+ *
+ * ## Phase 30 记账改造：分类预算 + 总开关
+ *
+ * - [categoryBudgetEnabled] 是**总开关**，**默认关**（见 [CategoryBudgetSettings]）。
+ * - 开关关时：[categoryBudgetRows] 是**空列表**（分类预算 UI 不出现），
+ *   且总额度的保存路径与本功能上线前**逐字一致** ——
+ *   库里即使残留了分类预算行，也不参与任何计算。
+ * - 开关开时：每一行支出分类都能单独填额度，保存时**一并写入**。
  */
 @HiltViewModel
 class BudgetViewModel @Inject constructor(
@@ -47,6 +62,11 @@ class BudgetViewModel @Inject constructor(
     private val settingsRepository: FinanceCutoffSettings,
     // 批次 C：「今日剩余」显示口径
     private val financeDisplayRepository: FinanceDisplayRepository,
+    // Phase 30 记账改造：分类预算
+    private val observeCategoryBudgetProgress: ObserveCategoryBudgetProgressUseCase,
+    private val observeCategories: ObserveCategoriesUseCase,
+    private val setCategoryBudget: SetCategoryBudgetUseCase,
+    private val categoryBudgetSettings: CategoryBudgetSettings,
 ) : ViewModel() {
 
     /** 时区（账期按本地时区切；集中一处，避免各处各自 ZoneId.systemDefault()） */
@@ -131,6 +151,59 @@ class BudgetViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // ============ Phase 30 记账改造：分类预算 ============
+
+    /**
+     * 分类预算**总开关**（默认**关**）
+     *
+     * 初值 false = 与 DataStore 里没有这一项时读到的值一致 ——
+     * 也就是说「还没读过偏好」和「读到了默认关」在 UI 上表现一致，
+     * 不会出现「先闪一下分类预算 UI 再消失」。
+     */
+    val categoryBudgetEnabled: StateFlow<Boolean> = categoryBudgetSettings.categoryBudgetEnabled
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false,
+        )
+
+    /**
+     * 分类预算**草稿**：categoryId → 输入框文本
+     *
+     * `null`（key 不存在）= 用户**没动过**这一行 → 界面显示已存的值；
+     * `""` = 用户把输入框清空了 → 界面显示空白，保存时 = 清除该分类的预算。
+     */
+    private val _categoryBudgetDrafts = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /**
+     * 分类预算行（开关关时是**空列表**）
+     *
+     * 每一行 = 一个**支出**分类（收入/转账分类不给设预算 —— 那不叫「花」）。
+     */
+    val categoryBudgetRows: StateFlow<List<CategoryBudgetRow>> = combine(
+        categoryBudgetEnabled,
+        observeCategories.byType(TransactionType.EXPENSE),
+        yearMonth.flatMapLatest { ym -> observeCategoryBudgetProgress(ym) },
+        _categoryBudgetDrafts,
+    ) { enabled, categories, progress, drafts ->
+        if (!enabled) return@combine emptyList()
+        val progressById = progress.associateBy { it.categoryId }
+        categories.map { category ->
+            val p = progressById[category.id]
+            CategoryBudgetRow(
+                categoryId = category.id,
+                categoryName = category.name,
+                amountText = drafts[category.id] ?: p?.budgetAmount?.let { formatAmount(it) }.orEmpty(),
+                spentAmount = p?.spentAmount ?: 0.0,
+                budgetAmount = p?.budgetAmount,
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
     // ============ 草稿 / 反馈 ============
 
     /** 用户当前正在编辑的表单状态 */
@@ -180,16 +253,44 @@ class BudgetViewModel @Inject constructor(
     /** C：直接跳到任意 yyyy-MM（手动选择，之后就一直跟着这个月） */
     fun setYearMonth(ym: String) {
         _manualYearMonth.value = ym
+        // 换月 = 换一批分类预算，草稿也要跟着换（否则会把上个月的草稿写到这月）
+        _categoryBudgetDrafts.value = emptyMap()
     }
 
     /** C：上个月（YearMonth.plusMonths(-1)），格式 yyyy-MM */
     fun goPrevMonth() {
-        _manualYearMonth.value = YearMonth.parse(yearMonth.value).minusMonths(1).toString()
+        setYearMonth(YearMonth.parse(yearMonth.value).minusMonths(1).toString())
     }
 
     /** C：下个月 */
     fun goNextMonth() {
-        _manualYearMonth.value = YearMonth.parse(yearMonth.value).plusMonths(1).toString()
+        setYearMonth(YearMonth.parse(yearMonth.value).plusMonths(1).toString())
+    }
+
+    // ============ Phase 30 记账改造：分类预算的公开方法 ============
+
+    /**
+     * 打开 / 关闭分类预算总开关
+     *
+     * 关闭**不会**删除已存的分类预算行 —— 只是不再显示、不再参与计算。
+     * 用户重新打开时额度还在（开关是「要不要用这个功能」，不是「删数据」）。
+     */
+    fun setCategoryBudgetEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                categoryBudgetSettings.setCategoryBudgetEnabled(enabled)
+            }.onFailure { e ->
+                _feedback.value = Feedback.Error(
+                    message = "保存开关失败：${e.message ?: "未知错误"}",
+                    cause = e,
+                )
+            }
+        }
+    }
+
+    /** 用户修改某个分类的额度输入框（草稿） */
+    fun setCategoryBudgetAmount(categoryId: Long, text: String) {
+        _categoryBudgetDrafts.update { it + (categoryId to text) }
     }
 
     // ============ 批次 C：「今日剩余」显示口径 ============
@@ -260,6 +361,16 @@ class BudgetViewModel @Inject constructor(
                 // C：save 透传当前选中的 yearMonth，而不是固定的当月
                 val ym = yearMonth.value
                 viewModelScope.launch {
+                    // ① 分类预算先存（Phase 30）
+                    //
+                    // 失败**不牵连总额度**：分类预算是新功能，总额度是老功能，
+                    // 老功能不能因为新功能出错就一起存不进去。
+                    val categoryError = if (categoryBudgetEnabled.value) {
+                        saveCategoryBudgets(ym)
+                    } else {
+                        null
+                    }
+                    // ② 总额度
                     runCatching {
                         setMonthlyBudget(
                             yearMonth = ym,
@@ -269,7 +380,11 @@ class BudgetViewModel @Inject constructor(
                             warningThreshold = threshold,
                         )
                     }.onSuccess {
-                        _feedback.value = Feedback.Success("预算已保存")
+                        _feedback.value = if (categoryError != null) {
+                            Feedback.Warning("总额度已保存，但分类预算没保存成功：$categoryError")
+                        } else {
+                            Feedback.Success("预算已保存")
+                        }
                         intent.onDone()
                     }.onFailure { e ->
                         _feedback.value = Feedback.Error(
@@ -280,6 +395,33 @@ class BudgetViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * 保存所有分类预算草稿
+     *
+     * @return null = 全部成功；非 null = 失败原因（给用户看的文案）
+     */
+    private suspend fun saveCategoryBudgets(ym: String): String? {
+        val drafts = _categoryBudgetDrafts.value
+        if (drafts.isEmpty()) return null
+        for ((categoryId, text) in drafts) {
+            val trimmed = text.trim()
+            // 空 = 用户把这一行清空了 = 不设这个分类的预算（清掉那一行）
+            val amount = if (trimmed.isEmpty()) {
+                0.0
+            } else {
+                trimmed.toDoubleOrNull() ?: return "「$text」不是有效数字"
+            }
+            if (amount < 0.0) return "分类预算不能是负数"
+            try {
+                setCategoryBudget(categoryId, ym, amount)
+            } catch (e: Exception) {
+                return "写入失败：${e.message ?: "未知错误"}"
+            }
+        }
+        _categoryBudgetDrafts.value = emptyMap()
+        return null
     }
 
     /** D-β：所有用户意图的统一入口（private sealed，VM 外不可见） */
@@ -313,6 +455,29 @@ class BudgetViewModel @Inject constructor(
             return true
         }
     }
+
+    /**
+     * 分类预算的一行（Phase 30 记账改造）
+     *
+     * @param amountText 输入框里的文本（草稿优先，没动过则显示已存的值）
+     * @param spentAmount 该分类本月已花（**只算支出**）
+     * @param budgetAmount 已存的预算额度；null = 还没设过
+     */
+    data class CategoryBudgetRow(
+        val categoryId: Long,
+        val categoryName: String,
+        val amountText: String,
+        val spentAmount: Double,
+        val budgetAmount: Double?,
+    ) {
+        /** 预算进度（已花 / 预算）；没设预算时为 null */
+        val ratio: Double?
+            get() = budgetAmount?.takeIf { it > 0.0 }?.let { spentAmount / it }
+
+        /** 是否超支（只有设了预算才谈得上超支） */
+        val isOverBudget: Boolean
+            get() = budgetAmount != null && spentAmount > budgetAmount
+    }
 }
 
 /**
@@ -321,3 +486,11 @@ class BudgetViewModel @Inject constructor(
  */
 private fun formatThreshold(value: Double): String =
     if (value <= 0.0) "" else value.toString().trimEnd('0').trimEnd('.')
+
+/**
+ * 金额 → 输入框文本（500.0 → "500"，0.5 → "0.5"）
+ *
+ * 与 [formatThreshold] 同一套处理：先去掉小数部分的 0，再去掉结尾的 '.'。
+ */
+private fun formatAmount(value: Double): String =
+    value.toString().trimEnd('0').trimEnd('.')

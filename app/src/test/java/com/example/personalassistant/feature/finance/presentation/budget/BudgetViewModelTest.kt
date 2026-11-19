@@ -5,8 +5,12 @@ import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
+import com.example.personalassistant.feature.finance.domain.repository.CategoryBudgetSettings
 import com.example.personalassistant.feature.finance.domain.repository.FinanceDisplayRepository
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveAllBudgetsUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoryBudgetProgressUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.SetCategoryBudgetUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.SetMonthlyBudgetUseCase
 import com.example.personalassistant.feature.finance.presentation.util.Feedback
 import com.example.personalassistant.feature.finance.presentation.util.FinanceDateUtils
@@ -66,6 +70,11 @@ class BudgetViewModelTest {
             setMonthlyBudget = SetMonthlyBudgetUseCase(repo),
             settingsRepository = settings,
             financeDisplayRepository = displayRepo,
+            // Phase 30 记账改造：分类预算
+            observeCategoryBudgetProgress = ObserveCategoryBudgetProgressUseCase(repo),
+            observeCategories = ObserveCategoriesUseCase(repo),
+            setCategoryBudget = SetCategoryBudgetUseCase(repo),
+            categoryBudgetSettings = FakeCategoryBudgetSettings(),
         )
     }
 
@@ -243,6 +252,27 @@ private class FakeFinanceDisplayRepository : FinanceDisplayRepository {
  *
  * 零 IO，所以 `runTest` 的虚拟时间能完整推进 —— 行为完全确定，不会 flaky。
  */
+/**
+ * 分类预算开关的内存 fake（Phase 30 记账改造）
+ *
+ * 默认**关** —— 与生产实现（DataStore 里读不到这一项就是 false）保持一致，
+ * 于是「开关关着」这条默认路径在单测里不需要任何额外配置。
+ *
+ * 零 IO，所以 `runTest` 的虚拟时间能完整推进 —— 行为完全确定，不会 flaky。
+ */
+private class FakeCategoryBudgetSettings(
+    initial: Boolean = false,
+) : CategoryBudgetSettings {
+
+    val enabled = MutableStateFlow(initial)
+
+    override val categoryBudgetEnabled: Flow<Boolean> = enabled
+
+    override suspend fun setCategoryBudgetEnabled(enabled: Boolean) {
+        this.enabled.value = enabled
+    }
+}
+
 private class FakeFinanceCutoffSettings : FinanceCutoffSettings {
 
     val day = MutableStateFlow(BillingCycle.DEFAULT_CUTOFF_DAY)

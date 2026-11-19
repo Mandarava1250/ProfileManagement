@@ -356,7 +356,9 @@ class Migration_22_23Test {
 
     @Test
     fun `App 数据库版本已经升到 23`() {
-        assertEquals(23, APP_DATABASE_VERSION)
+        // Phase 30 记账改造又升到了 v24 —— 这里只保证「不低于 23」，
+        // 精确的当前版本由最新那个迁移的测试守（Migration_23_24Test）。
+        assertTrue(APP_DATABASE_VERSION >= 23)
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.holiday.model.HolidayEntity
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
@@ -24,7 +25,7 @@ import com.example.personalassistant.feature.timetable.data.local.CourseSessionE
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 
 /**
- * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 21 张表的内存快照
+ * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 22 张表的内存快照
  *
  * 给 [BackupDiffCalculator] 提供「现在库里有什么」——
  * 由 [com.example.personalassistant.core.backup.snapshot.BackupCurrentSnapshotProvider] 在
@@ -59,6 +60,8 @@ data class CurrentDbSnapshot(
     val events: List<EventEntity> = emptyList(),
     val eventCategories: List<EventCategoryEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
+    // Phase 30 记账改造：分类预算（categories 的子表）
+    val categoryBudgets: List<CategoryBudgetEntity> = emptyList(),
     val monthlyBudgets: List<MonthlyBudgetEntity> = emptyList(),
     val dailyPools: List<DailyPoolEntity> = emptyList(),
     val transactions: List<TransactionEntity> = emptyList(),
