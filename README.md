@@ -1,7 +1,8 @@
 # 多功能个人助手 App（Personal Assistant）
 
 纯离线 Android 个人助手 App，集 **课表 / 任务清单 / 记账 / 日历** 四大模块于一体，
-并提供 **多账户 + 账户头像 + 跨账户转账**、**全局搜索**、**备份恢复**、**主题系统** 与 **习惯打卡 / 零钱池** 等能力。
+并提供 **多账户 + 账户头像 + 跨账户转账**、**全局搜索**、**备份恢复**、**主题系统**、
+**习惯打卡 / 零钱池** 与 **学业档案 / 自定义 GPA 制式** 等能力。
 
 基于 **Jetpack Compose + Room + Hilt + MVVM + Clean Architecture** 构建。
 
@@ -9,7 +10,7 @@
 ![Language](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin)
 ![Min SDK](https://img.shields.io/badge/minSdk-26-blue)
 ![Target SDK](https://img.shields.io/badge/targetSdk-34-blue)
-![Room](https://img.shields.io/badge/Room-v19-2ea44f)
+![Room](https://img.shields.io/badge/Room-2.6.1-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
@@ -21,13 +22,15 @@
 - 单 Activity + Navigation Compose + 底部 4 个 Tab + 第 5 位「更多」面板（我 / 设置）
 - Material 3 主题系统：樱花粉 + 浅色 / 深色 / 跟随系统 + Android 12+ 动态色
 - Room 数据库 + DataStore 偏好设置 + WorkManager 后台调度
-- 通知渠道 4 类（课程 / 任务 / 事件 / 记账）+ Android 13 通知权限引导 UI
+- 通知渠道 4 类（课程提醒 / 任务提醒 / 日程提醒 / 记账与零钱池）+ Android 13 通知权限引导 UI
 - 通用工具：`DateUtils` / `CurrencyFormatter` / `NotificationHelper`
 
 ### 课表（timetable）
 
-- `CourseEntity` / `SemesterEntity` + CRUD、周次展开（按学期起止 + 周次循环）
-- 周视图课程网格、课程编辑页、事件 vs 课程冲突检测
+- `CourseEntity` / `SemesterEntity` / `CourseSessionEntity`（课时）+ CRUD；**一门课多课时**，真实排课在 `course_sessions`
+- 周次下沉到课时（`course_sessions.weeks`，可空 = 沿用课程级）；教师 / 地点同样可按课时覆盖（空串 = 沿用课程级）
+- 周视图课程网格、课程编辑页（节数滚轮 / 周次选择 / 教室 / 老师）、事件 vs 课程冲突检测
+- 滴答清单导入：SAF 选 JSON → 解析（多路 rrule 兜底）→ 预览 → 逐门写入
 
 ### 任务与清单（task）
 
@@ -60,10 +63,16 @@
 - 习惯打卡：每日 / 每周目标、次数累加、支持补卡
 - 零钱池：账户级余额、可负数、日切结算流水、重复结算幂等
 
+### 我（me）
+
+- 学生档案：GPA 目标、简历文本、GPA 规则（落在 `student_profile.gpaRuleJson`）
+- GPA 制式可自定义：`scaleMax`（满分绩点）/ `scaleMin`（不及格兜底绩点）/ 分数段 → 绩点映射；默认 4.0 制
+- GPA 规则编辑页 + 绩点反推（绩点 ↔ 分数段互查）；规则一改，旧成绩按新规则重算
+
 ### 全局与设置
 
-- 全局搜索：4 模块 combine + 模糊匹配 + 分组展示 + 关键字高亮
-- 备份恢复：全表序列化 → SAF 导出 zip/json → 校验 → 事务化导入；WorkManager 周期备份
+- 全局搜索：**9 个数据源**（任务 / 日历事件 / 记账流水 / 课程 / 习惯 / 任务清单 / 标签 / 记账分类 / 日历分类）聚合 + 模糊匹配 + 分组展示 + 关键字高亮
+- 备份恢复：全表序列化（**20 张表**）→ SAF 导出 zip/json → 校验 → 事务化导入；WorkManager 周期备份
 - 设置页卡片式布局：主题切换、账户管理（新建 / 切换 / 重命名 / 删除 + 期初余额 + 头像）、备份与恢复入口、通知权限引导
 - 危险操作：清除全部数据 —— 红色 Card 入口 + 「建议先备份」弹窗 + 长按 3 秒确认 + 完成反馈弹窗，覆盖 Room 表 / DataStore 偏好 / 附件 / 头像四个数据源，调度层 cancel 全部走在数据清之前
 
@@ -73,7 +82,7 @@
 
 ### 前置环境
 
-- **Android Studio** Ladybug (2024.2) 或更新（AGP 8.7.3 要求）
+- **Android Studio** Ladybug (2024.2) 或更新（AGP 8.13.2 要求）
 - **JDK 17**
 - **Android SDK** 34 + Build-Tools 34.0.0
 - Gradle **无需**自行安装：仓库已带 wrapper（Gradle 9.5.0，走腾讯镜像）
@@ -157,14 +166,18 @@ PersonalAssistant/
 │       │   │   ├── holiday/                     # 节假日库 + 感知策略 + 调度
 │       │   │   ├── lunar/                       # 农历转换（月视图角标）
 │       │   │   ├── notification/                # 通知渠道 + 权限
+│       │   │   ├── academic/                    # GpaRule + GpaRuleProvider（绩点制式，跨 feature 复用）
+│       │   │   ├── reset/                       # 清除全部数据（Room / DataStore / 附件 / 头像）
 │       │   │   ├── ui/theme/                    # Color / Type / Shape / Theme
 │       │   │   ├── coroutine/                   # Dispatcher 提供
 │       │   │   └── utils/                       # DateUtils / CurrencyFormatter / NotificationHelper
 │       │   ├── feature/                         # 每个模块内部 data / domain / presentation 三层
-│       │   │   ├── timetable/                   # 课表（含编辑、冲突检测）
+│       │   │   ├── timetable/                   # 课表（课时 / 编辑 / 冲突检测 / 滴答清单导入）
 │       │   │   ├── task/                        # 任务 / 清单（四象限 / 标签 / 排序 / 重复 / 提醒）
 │       │   │   ├── calendar/                    # 日历（月周日视图 / 事件分类 / RRULE / 农历）
 │       │   │   ├── finance/                     # 记账（流水 / 分类 / 预算 / 零钱池 / 转账 / 报表 / 导入导出）
+│       │   │   ├── habit/                       # 习惯打卡（打卡 / 统计 / 热力图）
+│       │   │   ├── me/                          # 我（学生档案 + GPA 计算 + GPA 规则编辑）
 │       │   │   ├── profile/                     # 多账户 + 头像
 │       │   │   ├── globalsearch/                # 全局搜索
 │       │   │   └── settings/                    # 设置 + 主题
@@ -178,11 +191,12 @@ PersonalAssistant/
 
 ## 数据库概览
 
-共 **19 张表**，主要表如下：
+共 **20 张表**，主要表如下：
 
 | 表 | 说明 |
 |----|------|
-| `courses` | 课程（dayOfWeek、startTime/endTime 当天分钟数、weeks） |
+| `courses` | 课程本体（dayOfWeek / startTime / endTime 收窄为**主时段镜像**；semester、weeks、reminderMinutes、credit、gradePoint） |
+| `course_sessions` | 课时（courseId 外键 → courses、sortOrder、dayOfWeek、startTime/endTime 当天分钟数、teacher / location 空串 = 沿用课程级、weeks 可空 = 沿用课程级） |
 | `semesters` | 学期（name unique、startDate、endDate、isCurrent） |
 | `tasks` | 任务 = 清单项：priority、category、repeatType/repeatDays、reminderTime、manualOrder、holidayStrategy、listId、parentTaskId、amount、startAt、endAt、completedAt、isPinned |
 | `task_lists` | 清单（nameNormalized、displayName、colorHex、iconKey、sortOrder、isSystem、isArchived）；内置「收集箱」id = 1 |
@@ -195,7 +209,7 @@ PersonalAssistant/
 | `daily_pools` | 每日零钱池（date unique、remainingAmount、carryOver） |
 | `holidays` | 节假日（2025-2026 预置） |
 | `user_profiles` | 账户（name、avatarUri、initialBalance；当前账户标记走 DataStore） |
-| `student_profile` | 学生档案（GPA 目标、简历文本、GPA 规则 JSON） |
+| `student_profile` | 学生档案（GPA 目标、简历文本、GPA 规则 JSON —— `scaleMax` / `scaleMin` / 分数段 → 绩点映射） |
 | `habits` | 习惯（name、iconKey、color、targetType、targetCount、unit、sortOrder、isArchived） |
 | `habit_checkins` | 习惯打卡（habitId → habits、date、count、note；一天一条 + 次数累加，支持补卡） |
 | `coin_pools` | 零钱池（accountId unique → user_profiles、balance 可负数、note、lastSettledDate；一个账户一个池） |
@@ -224,7 +238,7 @@ PersonalAssistant/
 |------|------|------|
 | 语言 | Kotlin | 2.0.21 |
 | 编译 | KSP | 2.0.21-1.0.28 |
-| 构建 | AGP | 8.7.3 |
+| 构建 | AGP | 8.13.2 |
 | Gradle | Gradle（wrapper） | 9.5.0 |
 | UI | Jetpack Compose (BOM) | 2024.02.02 |
 | 主题 | Material 3 + Material Components | 1.11.0 |
@@ -259,7 +273,7 @@ PersonalAssistant/
 - **包结构**：按 feature 模块分包，模块内部 `data` / `domain` / `presentation` 三层；跨模块复用下沉到 `core/`
 - **命名**：Entity 统一后缀（`CourseEntity`）、DAO 接口（`CourseDao`）、Repository 实现（`XxxRepositoryImpl`）、业务编排（`XxxUseCase`）
 - **协程**：IO 操作一律挂起函数；DB 自动在 IO 线程执行
-- **Flow**：DB 查询返回 `Flow`，UI 用 `collectAsStateWithLifecycle()`；`combine` 有 5 流上限，新读需求另开 `StateFlow`
+- **Flow**：DB 查询返回 `Flow`，UI 用 `collectAsStateWithLifecycle()`；`combine` 变参最多 5 路 —— 超出时先把各路元素类型统一（见全局搜索的 `SearchBucket`）再走 `combine(Iterable)`，别硬拆成 `List<Any?>`
 - **ViewModel 的 `init{}` 必须写在它引用的属性之后**：`viewModelScope` 是 `Dispatchers.Main.immediate`，构造期 `launch` 的协程体会在主线程内联立即执行；若被引用的 `StateFlow` 属性尚未初始化，会读到 `null` → NPE
 - **时间**：时间字段用 `Long` 毫秒时间戳，课表时间用当天分钟数（0-1439）
 - **事务**：涉及多表写入的 UseCase 用 `@Transaction` 包裹

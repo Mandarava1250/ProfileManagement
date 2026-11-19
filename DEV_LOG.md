@@ -3866,3 +3866,101 @@ Modifier.selectable(selected = selected, enabled = enabled, onClick = onClick)
 ### 遗留
 
 - **装机验证**：滚轮的手感（吸附力度、滑动惯性）、弹窗在窄屏上的排布
+
+
+---
+
+## ✅ Phase 30 · 第一批 —— 修 3 个 BUG + 全局搜索扩到 9 个数据源（2026-11-19）
+
+> 分支：`feature/phase-30-optimize-and-extend`
+> 三个 commit：`24eb735`（绩点制式化）→ `cee046f`（全局搜索扩源）→ `13433d8`（顺手修 6 处既有缺陷）
+
+### 完成项
+
+- **BUG 1：绩点上限写死 4.0**
+  - `CalculateGpaUseCase` 里写死的 `MAX_GRADE_POINT = 4.0`，让 5.0 制学校的 4.5 绩点被**整门排除** ——
+    不是「算低一点」，而是这门课在 GPA 里**直接消失**。
+  - 改为读 `GpaRule.scaleMax` —— 上限跟学校制式走。
+
+- **BUG 2：5.0 制被排除**
+  - 落库侧的绩点合法性校验同样写死 4.0，5.0 制的合法绩点根本存不进库。
+  - 改用 `GpaRule.isGradePointInRange`（区间 `0.0..scaleMax`）。
+    下界取 `0.0` 而不是 `scaleMin` —— `scaleMin` 的含义是「不及格兜底绩点」，
+    不是「绩点区间下界」；绑到 `scaleMin` 会让 P/F 课录「0 分」绩点被判非法，成绩又丢了。
+
+- **BUG 3：全局搜索只搜 4 个数据源**
+  - 习惯 / 任务清单 / 标签 / 记账分类 / 日历分类全都搜不到。
+  - 扩到 **9 个**（任务 / 日历事件 / 记账流水 / 课程 / 习惯 / 任务清单 / 标签 / 记账分类 / 日历分类）。
+  - 聚合层用 `Flow<SearchBucket>` 统一元素类型后走 `combine(Iterable)` ——
+    变参 `combine` **最多 5 路**，9 路硬拆成「4 路 + 5 路」再合并会退化成 `List<Any?>`，类型全丢。
+
+### 改动清单
+
+- **GpaRule 下沉 `core/academic`**：从 `feature/me/domain/model` 迁到 `core/academic`，
+  同批新增 `GpaRuleProvider` 接口 + `StudentProfileGpaRuleProvider` 实现。
+  - **为什么不是留在 `feature/me`**：这条规则有两个消费方 ——「我」模块的 GPA 区块 / 绩点反推，
+    以及课表的课程编辑页（百分制分数自动换算绩点）。
+  - `feature/me` 的 GPA 计算本来就依赖 `feature/timetable` 的 `Course`，
+    让课表反过来引用 `feature/me` 就形成 me ⇄ timetable 的环 —— 编译期能过，架构上说不通。
+  - README 开发规范写着「跨模块复用下沉到 `core/`」—— 这就是那条规则的归宿：
+    两个 feature 都能向下依赖 `core`，谁也不必认识谁。
+- **课程编辑页支持百分制分数自动换算绩点**（走 `GpaRule.scoreToGradePoint`）。
+- **全局搜索扩到 9 类**：DAO / Repository / Fake / 聚合层 / 搜索页分组渲染 / 命中跳转全部扩展。
+
+### 测试
+
+| 文件 | 变化 | 说明 |
+|---|---|---|
+| `core/academic/GpaRuleTest` | 9 → 14（**净增 5**） | 从 `feature/me/domain/model/GpaRuleTest` 迁过来并扩写 |
+| `CalculateGpaUseCaseTest` | 10 → 14（+4） | 5.0 制绩点不再被排除 |
+| `CourseEditViewModelTest` | 37 → 46（+9） | 百分制分数自动换算绩点 |
+| `GlobalSearchRepositoryTest` | 4 → 6（+2） | 扩到 6 条 |
+
+- **合计 1354 → 1374 条** —— `gradlew :app:testDebugUnitTest` → **133 套件 / 1374 用例 / 0 失败 / 0 跳过**
+
+### 遗留
+
+- **装机验证**：5.0 制学校的绩点录入与 GPA 显示、课程编辑页的分数换算、9 类搜索结果的分组与跳转
+
+### 后续计划（Phase 30 剩余批次）
+
+- **习惯**：最长连续纪录
+- **学业链**：可更新成绩、成绩对比、加权平均分与加权绩点
+- **记账**：预算分类开关、分类合并、拖拽排序、固定支出、报表
+- **课表**：调课、请假、课程 → 日历事件
+- **备份**：加密与分享
+
+
+---
+
+## 🔧 Phase 30 · 第一批附 —— 顺手修的 6 处既有缺陷（2026-11-19）
+
+> commit `13433d8 fix: 修 6 处既有缺陷`
+
+1. **备份子系统注释仍写「17 张表」，实际已 20 张**；两处外键依赖顺序列表也漏了 3 张表。
+2. **`BackupPreviewViewModel.decodePayload` 漏解 `coin_pools` / `coin_pool_settlements`** ——
+   字段有 `= emptyList()` 默认值，编译得过、运行时静默变空，
+   导致「恢复备份 → 预览后导入」这条路径把备份里的零钱池余额与结算流水整个丢掉。
+3. **`CourseDao.findConflicts` 查的是 `courses` 表的主时段镜像**，
+   Phase 28 之后真实排课在 `course_sessions` —— 多课时课在非主时段那天撞了检测不到。
+   改用 `LEFT JOIN course_sessions` + `COALESCE` 兜底老课程
+   （没有课时记录的老课程仍按主时段镜像参与判定）。
+4. **`observeBySessionDay` / `observeBySessionDays` 没有学期过滤** → 跨学期串课。
+   改在**内存层**按当前学期过滤 —— 不动被 `TimetableRepositoryImpl` 共用的镜像查询签名。
+5. **`BootReceiver` 只重建任务提醒**，**课程闹钟重启后全丢** —— 现在一并重排。
+6. **`CalendarRepositoryImpl` 月汇总的简化策略与周次粒度问题补上说明** ——
+   已知代价写清楚，不硬改。
+
+### 关键变更文件
+
+- 备份：`core/backup/` 的 `diff/BackupDiffCalculator` / `diff/CurrentDbSnapshot` / `exporter/BackupExporter` /
+  `importer/BackupImporter` / `model/BackupPayload` / `serializer/BackupSerializer` / `snapshot/BackupCurrentSnapshotProvider`
+- 备份预览：`feature/settings/backup/BackupPreviewViewModel.kt`
+- 课表冲突检测：`feature/timetable/data/local/CourseDao.kt` + `feature/calendar/domain/usecase/fake/FakeCourseDao.kt`
+- 日历月汇总：`feature/calendar/data/repository/CalendarRepositoryImpl.kt`
+- 开机重排：`service/reminder/BootReceiver.kt`
+
+### 验证
+
+- `gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
+- **133 套件 / 1374 用例 / 0 失败 / 0 跳过**
