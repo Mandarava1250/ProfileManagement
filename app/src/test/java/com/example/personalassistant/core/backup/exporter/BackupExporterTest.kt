@@ -4,6 +4,7 @@ import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupManifest
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -55,7 +56,7 @@ class BackupExporterTest {
     }
 
     @Test
-    fun `export 20 张表 JSON 都写入`() {
+    fun `export 21 张表 JSON 都写入`() {
         val exporter = BackupExporter(json())
         val outputStream = ByteArrayOutputStream()
         val result = exporter.export(BackupPayload(), outputStream)
@@ -72,14 +73,15 @@ class BackupExporterTest {
             }
         }
 
-        // 验证 20 张表的 JSON 都存在
+        // 验证 21 张表的 JSON 都存在
         // （Phase 16：-sub_tasks +task_lists +event_categories +student_profile；
         //   Phase 23：+habits +habit_checkins；
         //   批次 C：+coin_pools；
         //   批次 D：+coin_pool_settlements；
-        //   Phase 28 P2：+course_sessions）
+        //   Phase 28 P2：+course_sessions；
+        //   Phase 30：+course_records）
         val expectedTables = listOf(
-            "user_profiles", "semesters", "courses", "course_sessions", "tags",
+            "user_profiles", "semesters", "courses", "course_sessions", "course_records", "tags",
             "task_lists", "tasks",
             "task_tag_cross_ref", "events", "event_categories", "categories",
             "monthly_budgets", "daily_pools", "transactions", "holidays",
@@ -145,6 +147,58 @@ class BackupExporterTest {
         )
         assertEquals(1, decoded.size)
         assertEquals(session, decoded[0])
+    }
+
+    /**
+     * Phase 30：成绩记录表必须**进出都在**备份里
+     *
+     * 漏了成绩记录表 = 导出的备份恢复后成绩历史整个清零，
+     * 用户攒了一学期的绩点与加权平均分全没了 —— 而且**静默**：
+     * 备份文件大小、条目数都看不出异常，只有用户发现「我刚录的成绩呢」才知道。
+     */
+    @Test
+    fun `export 写出的 course_records 内容与输入一致`() {
+        val exporter = BackupExporter(json())
+        val record = CourseRecordEntity(
+            id = 11L,
+            courseId = 3L,
+            semester = "2026 秋",
+            score = 92.5,
+            credit = 4.0,
+            type = "FINAL",
+            recordedAt = 1_700_000_000_000L,
+            note = "期末卷",
+        )
+        val outputStream = ByteArrayOutputStream()
+        val result = exporter.export(
+            BackupPayload(courseRecords = listOf(record)),
+            outputStream,
+        )
+        assertTrue(result is BackupResult.Success)
+
+        var jsonBytes: ByteArray? = null
+        ZipInputStream(ByteArrayInputStream(outputStream.toByteArray())).use { zipIn ->
+            var entry = zipIn.nextEntry
+            while (entry != null) {
+                if (entry.name == "data/course_records.json") {
+                    jsonBytes = zipIn.readBytes()
+                }
+                entry = zipIn.nextEntry
+            }
+        }
+        assertNotNull("必须写出 data/course_records.json", jsonBytes)
+
+        val decoded = json().decodeFromString(
+            ListSerializer(CourseRecordEntity.serializer()),
+            jsonBytes!!.toString(Charsets.UTF_8),
+        )
+        assertEquals(1, decoded.size)
+        assertEquals(record, decoded[0])
+        // 关键字段逐个钉住（避免「塞进去了但值串了」）
+        assertEquals(3L, decoded[0].courseId)
+        assertEquals(92.5, decoded[0].score, 0.0001)
+        assertEquals(4.0, decoded[0].credit, 0.0001)
+        assertEquals("FINAL", decoded[0].type)
     }
 
     @Test

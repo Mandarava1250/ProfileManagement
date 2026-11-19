@@ -22,6 +22,7 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import javax.inject.Inject
@@ -31,7 +32,7 @@ import javax.inject.Singleton
  * Phase 8 Sub-step 4'（plan 8f'）：备份 vs 当前数据库差异计算器（纯函数）
  *
  * 给一份 [BackupPayload] + [CurrentDbSnapshot]，产出 [BackupPreview]：
- * - 20 张表各自的 toAdd / toOverwrite 列表
+ * - 21 张表各自的 toAdd / toOverwrite 列表
  * - 默认策略 = [ImportStrategy.ADD]（最保守：只增不覆盖）
  * - 外键级联 SKIP：上游表 SKIP → 下游表自动 SKIP，写入器无法违反 FK 约束
  *
@@ -77,7 +78,7 @@ class BackupDiffCalculator @Inject constructor() {
      *
      * @param payload 解析后的备份内容（来自 [com.example.personalassistant.core.backup.importer.BackupImporter] 的中间产物）
      * @param manifest 备份清单（仅读 manifest 头信息；payload 已 contains 完整清单）
-     * @param current 当前 DB 的 20 张表全量快照
+     * @param current 当前 DB 的 21 张表全量快照
      */
     fun compute(
         payload: BackupPayload,
@@ -120,6 +121,19 @@ class BackupDiffCalculator @Inject constructor() {
             tableName = "course_sessions",
             backup = payload.courseSessions,
             currentIds = current.courseSessions.map { it.id }.toSet(),
+            idOf = { it.id },
+        )
+        // Phase 30：成绩记录表（courses 的子表）
+        //
+        // ⚠️ 按 **id** 判等，不按 (courseId, recordedAt) —— 与 `course_sessions` 同口径。
+        // `course_records` 的 id 在「导出 → 导入」往返中是稳定的（备份里写什么、
+        // 导入时 REPLACE 回去还是什么），而 (courseId, recordedAt) 不是唯一约束
+        // （同一门课同一时刻可以有多条不同类型的成绩），按它判等会让 diff 报告
+        // 与实际写入对不上。
+        val courseRecordsDiff = diffById(
+            tableName = "course_records",
+            backup = payload.courseRecords,
+            currentIds = current.courseRecords.map { it.id }.toSet(),
             idOf = { it.id },
         )
         val taskListsDiff = diffById(
@@ -242,6 +256,7 @@ class BackupDiffCalculator @Inject constructor() {
             semestersDiff,
             coursesDiff,
             courseSessionsDiff,
+            courseRecordsDiff,
             tagsDiff,
             taskListsDiff,
             tasksDiff,
@@ -425,6 +440,9 @@ class BackupDiffCalculator @Inject constructor() {
          * Phase 23 变化：
          * - 新增 `habits`（根表）、`habit_checkins → habits`（habitId → habits.id，CASCADE）
          *
+         * Phase 30 变化：
+         * - 新增 `course_records → courses`（courseId → courses.id，CASCADE）
+         *
          * 注意：`events → event_categories` 是**语义依赖**（DB 层没有这条 FK），
          * 而 DEFAULT_TABLES 里 events 排在 event_categories 之前，
          * 单遍扫描的级联推断覆盖不到「排在后面的父表」——详见类 KDoc 的说明。
@@ -440,6 +458,10 @@ class BackupDiffCalculator @Inject constructor() {
             // courses 排在 course_sessions **之前**，所以 courses 被 SKIP 时
             // 课时表会被级联标成 skippedByForeignKey（不会写进指向不存在课程的课时）。
             "course_sessions" to setOf("courses"),
+            // Phase 30：成绩记录 —— course_records.courseId → courses.id（CASCADE）
+            // courses 排在 course_records **之前**，所以 courses 被 SKIP 时
+            // 成绩记录会被级联标成 skippedByForeignKey（不会写进指向不存在课程的成绩）。
+            "course_records" to setOf("courses"),
             "tags" to emptySet(),                                // 标签不依赖其他表
             "task_lists" to emptySet(),                          // 清单表自身无父表
             "tasks" to setOf("user_profiles", "task_lists"),     // tasks.accountId + tasks.listId → task_lists.id

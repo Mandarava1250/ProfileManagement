@@ -14,6 +14,8 @@ import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,7 +36,7 @@ import java.io.ByteArrayOutputStream
  *
  * 覆盖 JVM 单测（[com.example.personalassistant.core.backup.model.BackupLegacyCompatTest]）给不出的四条链：
  * 1. ZIP 字节 → [BackupValidator] → [com.example.personalassistant.core.backup.validator.ValidationBundle] → [BackupPayload] 解码
- * 2. [BackupPayload] → Room 13 张表原子事务写入（含 PRAGMA foreign_keys OFF/ON 切换）
+ * 2. [BackupPayload] → Room 21 张表原子事务写入（含 PRAGMA foreign_keys OFF/ON 切换）
  * 3. 整表替换：第二次导入会清掉旧行
  * 4. 旧备份兼容：user_profiles 为空 → 现有账户不清空（plan §0.3 P3 关键不变量）
  * 5. 随机字节（非 ZIP）→ [BackupError.INVALID_MANIFEST]（与生产路径同源）：
@@ -239,6 +242,138 @@ class BackupImporterTest {
         val r = importer.import(ByteArrayInputStream(garbage))
         assertTrue("非 ZIP 字节应返回 Failure，实际=$r", r is BackupResult.Failure)
         assertEquals(BackupError.INVALID_MANIFEST, (r as BackupResult.Failure).error)
+    }
+
+    // ====== 5. Phase 30：成绩记录表（course_records）接入备份链路 ======
+
+    /**
+     * 备份里的成绩记录必须真的写回 Room，且外键指向存在的课程。
+     *
+     * 漏掉这一步 = 恢复备份后成绩历史整个清零（用户攒了一学期的绩点没了）。
+     */
+    @Test
+    fun importWritesCourseRecordsIntoRoom(): Unit = runBlocking {
+        val course = CourseEntity(
+            id = 1L,
+            name = "高等数学",
+            dayOfWeek = 1,
+            startTime = 480,
+            endTime = 570,
+            color = 0xFF112233.toInt(),
+            semester = "2026 秋",
+        )
+        val record = CourseRecordEntity(
+            id = 5L,
+            courseId = 1L,
+            semester = "2026 秋",
+            score = 92.5,
+            credit = 4.0,
+            type = "FINAL",
+            recordedAt = 1_700_000_000_000L,
+            note = "期末",
+        )
+        val payload = BackupPayload(
+            userProfiles = listOf(UserProfileEntity(id = 1L, name = "默认账户")),
+            courses = listOf(course),
+            courseRecords = listOf(record),
+        )
+
+        val r = importer.import(ByteArrayInputStream(exportToBytes(payload)))
+        assertTrue("导入应成功，实际=$r", r is BackupResult.Success)
+
+        // ====== 1) 父行（课程）已落库 ======
+        val courses = db.courseDao().getAllCourses()
+        assertEquals("课程应写回 Room", 1, courses.size)
+        assertEquals("高等数学", courses[0].name)
+
+        // ====== 2) 成绩记录写回 Room ======
+        val records = db.courseRecordDao().getAll()
+        assertEquals("成绩记录应写回 Room", 1, records.size)
+        assertEquals(5L, records[0].id)
+        assertEquals(92.5, records[0].score, 0.0001)
+        assertEquals(4.0, records[0].credit, 0.0001)
+        assertEquals("FINAL", records[0].type)
+
+        // ====== 3) 外键正确：courseId 指向**真实存在**的课程 ======
+        val parent = db.courseDao().getById(records[0].courseId)
+        assertNotNull("成绩的 courseId 必须指向存在的课程（否则是孤儿行）", parent)
+        assertEquals("高等数学", parent!!.name)
+    }
+
+    /**
+     * 导入前必须**无条件清空**成绩记录表。
+     *
+     * `courses` 在整表替换路径里是无条件整表替换的 —— 若留着旧成绩记录，
+     * 残留的行会指向「id 相同但内容已换掉」的新课程：
+     * 「高等数学 92 分」挂到「线性代数」上 = **静默错数据**
+     * （加权平均分算错，而用户在界面上完全看不出哪里出错）。
+     *
+     * 另外：本事务开头关了外键检查（PRAGMA foreign_keys = OFF），
+     * 所以 `ON DELETE CASCADE` 不会兜底 —— 必须显式清。
+     */
+    @Test
+    fun importClearsOldCourseRecordsBeforeWriting(): Unit = runBlocking {
+        // 预置：课程 id=1「旧课程」+ 一条旧成绩
+        db.courseDao().insert(
+            CourseEntity(
+                id = 1L,
+                name = "旧课程",
+                dayOfWeek = 1,
+                startTime = 480,
+                endTime = 570,
+                color = 0xFF112233.toInt(),
+                semester = "2026 秋",
+            ),
+        )
+        db.courseRecordDao().insert(
+            CourseRecordEntity(
+                id = 99L,
+                courseId = 1L,
+                semester = "2026 秋",
+                score = 55.0,
+                credit = 2.0,
+                type = "INITIAL",
+                recordedAt = 1_600_000_000_000L,
+            ),
+        )
+        assertEquals("前置条件：库里应有 1 条旧成绩", 1, db.courseRecordDao().getAll().size)
+
+        // 导入一份新备份：同 id 的课程（内容换了）+ 新成绩
+        val payload = BackupPayload(
+            userProfiles = listOf(UserProfileEntity(id = 1L, name = "默认账户")),
+            courses = listOf(
+                CourseEntity(
+                    id = 1L,
+                    name = "线性代数",
+                    dayOfWeek = 3,
+                    startTime = 600,
+                    endTime = 690,
+                    color = 0xFF445566.toInt(),
+                    semester = "2026 秋",
+                ),
+            ),
+            courseRecords = listOf(
+                CourseRecordEntity(
+                    id = 7L,
+                    courseId = 1L,
+                    semester = "2026 秋",
+                    score = 88.0,
+                    credit = 3.0,
+                    type = "FINAL",
+                    recordedAt = 1_700_000_000_000L,
+                ),
+            ),
+        )
+        val r = importer.import(ByteArrayInputStream(exportToBytes(payload)))
+        assertTrue("导入应成功，实际=$r", r is BackupResult.Success)
+
+        // ====== 旧成绩不能残留（否则就挂到新内容的新课程上了）======
+        val records = db.courseRecordDao().getAll()
+        assertEquals("旧成绩应被清掉，只剩备份里的 1 条", 1, records.size)
+        assertEquals("残留的应是备份里的那条成绩", 7L, records[0].id)
+        assertEquals(88.0, records[0].score, 0.0001)
+        // 旧行 id=99 必须已经不在（没被 REPLACE 保留下来）
+        assertTrue("旧成绩 id=99 不应残留", records.none { it.id == 99L })
     }
 
     // ====== helpers ======

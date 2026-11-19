@@ -39,6 +39,8 @@ import com.example.personalassistant.feature.task.data.local.TaskTagDao
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordDao
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
@@ -68,9 +70,11 @@ import javax.inject.Singleton
  *
  * 关键不变量：
  * - 整个写入过程是原子的（要么全成功，要么全回滚）
- * - 外键依赖顺序（Phase 23 起 17 张表；批次 C/D 与 Phase 28 P2 后为当前 20 张表，
+ * - 外键依赖顺序（Phase 23 起 17 张表；批次 C/D 与 Phase 28 P2 后为 20 张表，
+ *   Phase 30 接入 `course_records` 后为当前 21 张表，
  *   与 BackupManifest.DEFAULT_TABLES 一致）：
- *   user_profiles → semesters → courses → course_sessions → tags → task_lists → tasks
+ *   user_profiles → semesters → courses → course_sessions → course_records → tags
+ *   → task_lists → tasks
  *   → task_tag_cross_ref → events → event_categories → categories → monthly_budgets
  *   → daily_pools → transactions → holidays → student_profile → habits → habit_checkins
  *   → coin_pools → coin_pool_settlements
@@ -140,6 +144,11 @@ class BackupImporter @Inject constructor(
                 courseSessions = decodeTable(
                     bundle.tableBytes["course_sessions"],
                     ListSerializer(CourseSessionEntity.serializer()),
+                ),
+                // Phase 30：成绩记录表（旧备份缺这个条目 → decodeTable 返回空列表）
+                courseRecords = decodeTable(
+                    bundle.tableBytes["course_records"],
+                    ListSerializer(CourseRecordEntity.serializer()),
                 ),
                 tags = decodeTable(
                     bundle.tableBytes["tags"],
@@ -250,6 +259,8 @@ class BackupImporter @Inject constructor(
                     val courseDao: CourseDao = database.courseDao()
                     // Phase 28 P2：课时表 DAO（course_sessions 是 courses 的子表）
                     val courseSessionDao: CourseSessionDao = database.courseSessionDao()
+                    // Phase 30：成绩记录表 DAO（course_records 是 courses 的子表）
+                    val courseRecordDao: CourseRecordDao = database.courseRecordDao()
                     val semesterDao: SemesterDao = database.semesterDao()
                     val tagDao: TagDao = database.tagDao()
                     val taskTagDao: TaskTagDao = database.taskTagDao()
@@ -270,7 +281,7 @@ class BackupImporter @Inject constructor(
                     // 10 万次读 + 10 万次 DELETE。整表删除与「读回全表再逐行删」语义完全一致
                     // （都是把该表清空），但 IO 往返从 O(N) 降到 O(1)。
                     //
-                    // 当前 20 张表，清空顺序 = DEFAULT_TABLES 的**反序**（先删子表、再删父表）。
+                    // 当前 21 张表，清空顺序 = DEFAULT_TABLES 的**反序**（先删子表、再删父表）。
                     // ⚠️ task_lists 排在 tasks 之后清 —— tasks.listId → task_lists.id 是 CASCADE，
                     //    反过来清会把清单下的任务一起带走。
                     // ⚠️ habits 排在 habit_checkins 之后清 —— habit_checkins.habitId → habits.id 是 CASCADE，
@@ -322,6 +333,18 @@ class BackupImporter @Inject constructor(
                     // 残留的课时会指向已经不存在的课程（孤儿行），
                     // 甚至挂到 id 相同但内容已换掉的新课程上 —— 那是「静默错数据」。
                     clearTable { courseSessionDao.clearAll() }
+                    // Phase 30：成绩记录表同样是 courses 的子表 —— 同样**先**清成绩再清课程。
+                    //
+                    // ⚠️ 为什么**无条件清**（与 course_sessions 同一口径）：
+                    // `courses` 在下面是无条件整表替换的，若留着旧成绩记录，
+                    // 残留的行会指向已经不存在的课程（孤儿行），
+                    // 甚至挂到 id 相同但内容已换掉的新课程上 ——
+                    // 比如「高等数学 92 分」被挂到「线性代数」上，那是**静默错数据**：
+                    // 加权平均分会算错，而用户完全看不出哪里出了错。
+                    //
+                    // ⚠️ 另外注意：本事务开头关掉了外键检查（PRAGMA foreign_keys = OFF），
+                    // 所以 `ON DELETE CASCADE` 不会兜底删掉这些子表行 —— 必须显式清。
+                    clearTable { courseRecordDao.clearAll() }
                     clearTable { courseDao.clearAll() }
                     clearTable { semesterDao.clearAll() }
                     // 账户表只在备份里确实有内容时才清空（否则会把现有账户连默认账户一起删光）
@@ -346,6 +369,10 @@ class BackupImporter @Inject constructor(
                     // Phase 28 P2：课时表 —— courseId → courses.id，父行已就位
                     if (payload.courseSessions.isNotEmpty()) {
                         courseSessionDao.insertAll(payload.courseSessions)
+                    }
+                    // Phase 30：成绩记录表 —— courseId → courses.id，父行已就位
+                    if (payload.courseRecords.isNotEmpty()) {
+                        courseRecordDao.insertAll(payload.courseRecords)
                     }
                     // Phase 28 P2：回写 courses 表的三列镜像 = 该课的**第一个**课时。
                     //
@@ -531,6 +558,8 @@ class BackupImporter @Inject constructor(
                     val courseDao: CourseDao = database.courseDao()
                     // Phase 28 P2：课时表 DAO（course_sessions 是 courses 的子表）
                     val courseSessionDao: CourseSessionDao = database.courseSessionDao()
+                    // Phase 30：成绩记录表 DAO（course_records 是 courses 的子表）
+                    val courseRecordDao: CourseRecordDao = database.courseRecordDao()
                     val semesterDao: SemesterDao = database.semesterDao()
                     val tagDao: TagDao = database.tagDao()
                     val taskTagDao: TaskTagDao = database.taskTagDao()
@@ -572,6 +601,16 @@ class BackupImporter @Inject constructor(
                             mergeCourseSessions(
                                 courseSessionDao,
                                 diff as TableDiff<CourseSessionEntity>,
+                            )
+                        }
+                    }
+
+                    // ===== course_records =====（Phase 30：courses 的子表，必须排在 courses 后）
+                    strategyByTable["course_records"]?.let { diff ->
+                        if (shouldWrite(diff)) {
+                            mergeCourseRecords(
+                                courseRecordDao,
+                                diff as TableDiff<CourseRecordEntity>,
                             )
                         }
                     }
@@ -716,7 +755,7 @@ class BackupImporter @Inject constructor(
         return true
     }
 
-    // ---------- 20 张表的合并写入（per-strategy） ----------
+    // ---------- 21 张表的合并写入（per-strategy） ----------
 
     private suspend fun mergeUserProfiles(
         dao: UserProfileDao,
@@ -768,6 +807,31 @@ class BackupImporter @Inject constructor(
     private suspend fun mergeCourseSessions(
         dao: CourseSessionDao,
         diff: TableDiff<CourseSessionEntity>,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                dao.insertAll(diff.toAdd)
+                dao.insertAll(diff.toOverwrite)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /**
+     * Phase 30：合并成绩记录表
+     *
+     * `insertAll` 是 REPLACE 语义：
+     * - 主键 id 相同 → 原地覆盖（备份里 id 与库里一致时就是这个路径）
+     * - id 不同 → 插新行（备份里新增的成绩）
+     *
+     * ⚠️ 合并模式**不清**成绩表：这是「合并」而不是「替换」，
+     * 用户没勾选覆盖的行要原样留着 —— 成绩历史是用户攒下来的，
+     * 静默删掉比「多了一行重复成绩」更不可接受。
+     */
+    private suspend fun mergeCourseRecords(
+        dao: CourseRecordDao,
+        diff: TableDiff<CourseRecordEntity>,
     ) {
         when (diff.strategy) {
             ImportStrategy.ADD -> dao.insertAll(diff.toAdd)

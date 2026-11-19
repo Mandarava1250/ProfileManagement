@@ -24,6 +24,7 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
@@ -44,7 +45,8 @@ import javax.inject.Singleton
  * Phase 16：15 张表（原 13 张 - `sub_tasks` + `task_lists` + `event_categories` + `student_profile`）。
  * Phase 23：17 张表（+ `habits` + `habit_checkins`）。
  * 批次 C：18 张表（+ `coin_pools`）；批次 D：19 张表（+ `coin_pool_settlements`）。
- * Phase 28 P2：20 张表（+ `course_sessions`）—— 当前。
+ * Phase 28 P2：20 张表（+ `course_sessions`）。
+ * Phase 30：21 张表（+ `course_records`）—— 当前。
  * 写出顺序与 [BackupManifest.DEFAULT_TABLES] 保持一致 —— 父表先写，导入侧读回来时顺序才对得上。
  */
 @Singleton
@@ -66,6 +68,8 @@ class BackupExporter @Inject constructor(
                 writeCourses(zipOut, payload.courses, checksums)
                 // Phase 28 P2：课时表 —— courseId → courses.id，必须在 courses 之后写
                 writeCourseSessions(zipOut, payload.courseSessions, checksums)
+                // Phase 30：成绩记录表 —— courseId → courses.id，同样必须在 courses 之后写
+                writeCourseRecords(zipOut, payload.courseRecords, checksums)
                 writeTags(zipOut, payload.tags, checksums)
                 // Phase 16：清单表 —— tasks.listId 指向它，必须先写
                 writeTaskLists(zipOut, payload.taskLists, checksums)
@@ -117,7 +121,7 @@ class BackupExporter @Inject constructor(
         }
     }
 
-    // 20 张表分别 dispatch（用唯一方法名避免 JVM signature clash）
+    // 21 张表分别 dispatch（用唯一方法名避免 JVM signature clash）
     private fun writeUserProfiles(zipOut: ZipOutputStream, data: List<UserProfileEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "user_profiles",
             json.encodeToString(ListSerializer(UserProfileEntity.serializer()), data).toByteArray(Charsets.UTF_8),
@@ -151,6 +155,21 @@ class BackupExporter @Inject constructor(
     ) =
         writeBytes(zipOut, "course_sessions",
             json.encodeToString(ListSerializer(CourseSessionEntity.serializer()), data).toByteArray(Charsets.UTF_8),
+            checksums)
+
+    /**
+     * Phase 30：成绩记录表（一门课的多次成绩）
+     *
+     * 写出去的顺序必须与 [com.example.personalassistant.core.backup.model.BackupManifest.DEFAULT_TABLES]
+     * 一致 —— `course_records` 排在 `course_sessions` 之后、`courses` 之后（父表先写）。
+     */
+    private fun writeCourseRecords(
+        zipOut: ZipOutputStream,
+        data: List<CourseRecordEntity>,
+        checksums: MutableMap<String, String>,
+    ) =
+        writeBytes(zipOut, "course_records",
+            json.encodeToString(ListSerializer(CourseRecordEntity.serializer()), data).toByteArray(Charsets.UTF_8),
             checksums)
 
     /** Phase 16：清单表（tasks.listId 的父表） */

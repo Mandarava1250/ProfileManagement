@@ -24,6 +24,7 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import org.junit.Assert.assertEquals
@@ -42,7 +43,7 @@ import org.junit.Test
  * - 默认策略必须是 ADD（最保守，绝不静默覆盖用户数据）
  * - 联合主键表（task_tag_cross_ref）不能走 id 等价
  * - sampleRowIds 的上限与去重
- * - 20 张表的完整性与顺序（与 [BackupManifest.DEFAULT_TABLES] 对齐）
+ * - 21 张表的完整性与顺序（与 [BackupManifest.DEFAULT_TABLES] 对齐）
  * - 外键拓扑表 [BackupDiffCalculator.TABLE_FK_GRAPH] 自身的一致性
  *
  * Phase 16：sub_tasks 已删表（子任务并入 tasks.parentTaskId），
@@ -161,6 +162,21 @@ class BackupDiffCalculatorTest {
         year = 2026,
     )
 
+    /** Phase 30：成绩记录（挂在课程 1 上） */
+    private fun courseRecord(
+        id: Long,
+        courseId: Long = 1L,
+        score: Double = 92.0,
+    ) = CourseRecordEntity(
+        id = id,
+        courseId = courseId,
+        semester = "2026 秋",
+        score = score,
+        credit = 3.0,
+        type = "FINAL",
+        recordedAt = 1_700_000_000_000L,
+    )
+
     /** Phase 23：习惯本体 */
     private fun habit(id: Long) = HabitEntity(id = id, name = "习惯$id")
 
@@ -216,7 +232,7 @@ class BackupDiffCalculatorTest {
     // ---------- 完整性 ----------
 
     @Test
-    fun `compute 空备份空库 产出 20 张表且全部为空`() {
+    fun `compute 空备份空库 产出 21 张表且全部为空`() {
         val preview = compute(BackupPayload())
 
         assertEquals(
@@ -224,7 +240,7 @@ class BackupDiffCalculatorTest {
             BackupManifest.DEFAULT_TABLES.size,
             preview.perTable.size,
         )
-        assertEquals(20, preview.perTable.size)
+        assertEquals(21, preview.perTable.size)
         assertEquals(0, preview.totalToAdd)
         assertEquals(0, preview.totalToOverwrite)
         assertEquals(0, preview.totalSkippedTables)
@@ -424,13 +440,15 @@ class BackupDiffCalculatorTest {
     }
 
     @Test
-    fun `20 张表都能各自算出差异`() {
+    fun `21 张表都能各自算出差异`() {
         val payload = BackupPayload(
             userProfiles = listOf(profile(1)),
             semesters = listOf(semester(1)),
             courses = listOf(course(1)),
             // Phase 28 P2：课时表（挂在课程 1 上）
             courseSessions = listOf(courseSession(1)),
+            // Phase 30：成绩记录表（挂在课程 1 上）
+            courseRecords = listOf(courseRecord(1)),
             tags = listOf(tag(1)),
             taskLists = listOf(taskList(1)),
             tasks = listOf(task(1)),
@@ -453,10 +471,10 @@ class BackupDiffCalculatorTest {
         )
         val preview = compute(payload)
 
-        assertEquals(20, preview.perTable.size)
+        assertEquals(21, preview.perTable.size)
         assertEquals(
             "每张表各 1 行全新数据",
-            20,
+            21,
             preview.totalToAdd,
         )
         preview.perTable.forEach { diff ->
@@ -648,6 +666,69 @@ class BackupDiffCalculatorTest {
         // 全部 ADD ⇒ applyForeignKeySkips 的 `strategy == SKIP` 判据永不成立
         assertTrue(
             preview.perTable.all { it.strategy == ImportStrategy.ADD },
+        )
+    }
+
+    /**
+     * Phase 30：`course_records` 按 **id** 判等。
+ *
+ * 备份里的 id=5、库里 id=5 → 同一个成绩记录 → 判为「覆盖」；
+ * 备份里的 id=9、库里没有 → 新增的成绩 → 判为「新增」。
+ *
+ * ⚠️ 为什么不按 (courseId, recordedAt) 判等：那不是唯一约束
+ * （同一门课同一时刻可以有多条不同类型的成绩：INITIAL / MIDTERM / FINAL / MAKEUP），
+ * 按它判等会把两条不同的成绩认成同一条，diff 报告与实际写入对不上。
+ */
+    @Test
+    fun `course_records 按 id 判等算出 toAdd 与 toOverwrite`() {
+        val payload = BackupPayload(
+            courseRecords = listOf(
+                courseRecord(id = 5L, courseId = 1L, score = 88.0),
+                courseRecord(id = 9L, courseId = 2L, score = 95.0),
+            ),
+        )
+        val current = CurrentDbSnapshot(
+            courseRecords = listOf(courseRecord(id = 5L, courseId = 1L, score = 70.0)),
+        )
+
+        val diff = compute(payload, current).diffOf("course_records") as TableDiff<CourseRecordEntity>
+
+        assertEquals("库里已有的 id=5 应判为覆盖而不是新增", 1, diff.toOverwrite.size)
+        assertEquals(5L, diff.toOverwrite.single().id)
+        assertEquals("库里没有的 id=9 应判为新增", 1, diff.toAdd.size)
+        assertEquals(9L, diff.toAdd.single().id)
+    }
+
+    /**
+     * Phase 30：`course_records` 的外键依赖必须指向 `courses`，且父表排在前面。
+ *
+ * 这是外键级联 SKIP 能生效的两个前提：
+ * 1. [BackupDiffCalculator.TABLE_FK_GRAPH] 里有 `course_records → courses` 这条边；
+ * 2. `courses` 在 [BackupManifest.DEFAULT_TABLES] 里排在 `course_records` **之前**
+ *    —— [BackupDiffCalculator.applyForeignKeySkips] 是单遍扫描，
+ *    只看**已扫过**的表，所以父表必须先出现。
+ *
+ * ⚠️ 缺了任一条，`courses` 被 SKIP 时 `course_records` 就不会被联动跳过，
+ * 备份里的成绩会被写到「当前库里同 id 但内容已换掉」的课程上 —— 静默错数据。
+ */
+    @Test
+    fun `course_records 的外键依赖指向 courses 且父表排在前面`() {
+        val graph = BackupDiffCalculator.TABLE_FK_GRAPH
+        assertTrue(
+            "TABLE_FK_GRAPH 必须有 course_records → courses 这条边",
+            graph.containsKey("course_records"),
+        )
+        assertEquals(
+            "course_records 只依赖 courses",
+            setOf("courses"),
+            graph.getValue("course_records"),
+        )
+        val order = BackupManifest.DEFAULT_TABLES
+            .mapIndexed { index, table -> table to index }
+            .toMap()
+        assertTrue(
+            "courses 必须排在 course_records 之前（单遍级联扫描只看已扫过的表）",
+            order.getValue("courses") < order.getValue("course_records"),
         )
     }
 

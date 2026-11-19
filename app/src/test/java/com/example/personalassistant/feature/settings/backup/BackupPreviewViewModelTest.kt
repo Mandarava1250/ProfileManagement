@@ -5,6 +5,8 @@ import com.example.personalassistant.core.backup.diff.BackupDiffCalculator
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.ImportStrategy
+import com.example.personalassistant.core.backup.model.TableDiff
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -12,6 +14,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -107,7 +110,7 @@ class BackupPreviewViewModelTest {
     // -----------------------------------------------------------------------
     @Test
     fun `load reaches Ready when validator returns Success`() = runTest(testDispatcher) {
-        validator.setSuccess() // 空 bundle → 20 个空 TableDiff
+        validator.setSuccess() // 空 bundle → 21 个空 TableDiff
         val vm = newVm()
 
         vm.load(uri = placeholderUri(), inputStreamProvider = fakeStreamProvider)
@@ -123,9 +126,10 @@ class BackupPreviewViewModelTest {
             // Phase 23：加了 habits / habit_checkins 两张表，15 → 17；
             // 批次 C：加了 coin_pools 一张表，17 → 18；
             // 批次 D：加了 coin_pool_settlements 一张表，18 → 19；
-            // Phase 28 P2：加了 course_sessions 一张表，19 → 20
-            "BackupPreview 应包含 20 张表的 perTable",
-            20,
+            // Phase 28 P2：加了 course_sessions 一张表，19 → 20；
+            // Phase 30：加了 course_records 一张表，20 → 21
+            "BackupPreview 应包含 21 张表的 perTable",
+            21,
             ready.preview.perTable.size,
         )
         assertEquals(
@@ -309,6 +313,144 @@ class BackupPreviewViewModelTest {
             "validator 应被调一次",
             1,
             validator.validateAndExtractCallCount,
+        )
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 30：course_records 接入备份链路
+    // -----------------------------------------------------------------------
+
+    /**
+     * Phase 30（防「零钱池坑」复现）：`decodePayload` 必须真的解出 `course_records` 的**内容**
+     *
+     * ## 为什么这条测试必须断言「内容」而不是「数量」
+     *
+     * [com.example.personalassistant.core.backup.model.BackupPayload.courseRecords]
+     * 有 `= emptyList()` 默认值 —— 漏解这张表时**编译照过、运行时静默变成空列表**。
+     * 后果：「恢复备份 → 预览后导入」这条路径会把备份里的成绩整个丢掉，
+     * 而用户在预览屏上看到的也是「0 行」，根本不会察觉。
+     *
+     * 所以这里**不能**只断言 `perTable.size == 21`（那个数字由
+     * [com.example.personalassistant.core.backup.diff.BackupDiffCalculator]
+     * 恒定产出，与 payload 里有没有数据无关 —— 恒绿，测不出 bug）。
+     * 必须喂**真的含内容**的 bundle，然后断言解出来的行数与字段值。
+     */
+    @Test
+    fun `decodePayload 解出 course_records 的真实内容`() = runTest(testDispatcher) {
+        val record = CourseRecordEntity(
+            id = 42L,
+            courseId = 7L,
+            semester = "2026 秋",
+            score = 88.5,
+            credit = 3.0,
+            type = "MIDTERM",
+            recordedAt = 1_700_000_000_000L,
+            note = "期中",
+        )
+        val recordBytes = json.encodeToString(
+            ListSerializer(CourseRecordEntity.serializer()),
+            listOf(record),
+        ).toByteArray(Charsets.UTF_8)
+        validator.setSuccess(mapOf("course_records" to recordBytes))
+
+        val vm = newVm()
+        vm.load(uri = placeholderUri(), inputStreamProvider = fakeStreamProvider)
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue(
+            "load 完成后应处于 Ready，实际=$state",
+            state is BackupPreviewViewModel.PreviewUiState.Ready,
+        )
+        val ready = state as BackupPreviewViewModel.PreviewUiState.Ready
+
+        // ===== 1) payload 里真的有这张表的内容（这才是核心断言）=====
+        assertEquals(
+            "decodePayload 必须解出 course_records 的 1 行（漏解 = 静默丢成绩）",
+            1,
+            ready.payload.courseRecords.size,
+        )
+        assertEquals(42L, ready.payload.courseRecords.single().id)
+        assertEquals(7L, ready.payload.courseRecords.single().courseId)
+        assertEquals(88.5, ready.payload.courseRecords.single().score, 0.0001)
+        assertEquals(3.0, ready.payload.courseRecords.single().credit, 0.0001)
+        assertEquals("MIDTERM", ready.payload.courseRecords.single().type)
+        assertEquals("2026 秋", ready.payload.courseRecords.single().semester)
+
+        // ===== 2) 预览里这张表也真的有 1 行（不是恒为 0 行）=====
+        val diff = ready.preview.perTable.first { it.tableName == "course_records" } as TableDiff<CourseRecordEntity>
+        assertEquals("预览里 course_records 应有 1 行新增", 1, diff.toAdd.size)
+        assertEquals(42L, diff.toAdd.single().id)
+    }
+
+    /**
+     * Phase 30：`courses` 被 SKIP 时 `course_records` 自动跟着 SKIP
+     *
+     * `course_records.courseId → courses.id` 是真外键。
+     * 若允许「课程不导入、成绩导入」，备份里的成绩会写到
+     * 「当前库里同 id 但内容已换掉」的课程上 —— 静默错数据
+     * （加权平均分算错，而用户看不出哪里错了）。
+     *
+     * 所以 `courses` / `course_sessions` / `course_records` 三张表的策略绑在一起动。
+     */
+    @Test
+    fun `courses 被 SKIP 时 course_records 自动跟着 SKIP`() = runTest(testDispatcher) {
+        validator.setSuccess()
+        val vm = newVm()
+        vm.load(uri = placeholderUri(), inputStreamProvider = fakeStreamProvider)
+        advanceUntilIdle()
+
+        vm.setStrategy("courses", ImportStrategy.SKIP)
+        advanceUntilIdle()
+
+        val ready = vm.state.value as BackupPreviewViewModel.PreviewUiState.Ready
+        val strategyOf = { name: String ->
+            ready.preview.perTable.first { it.tableName == name }.strategy
+        }
+        assertEquals("courses 应为 SKIP", ImportStrategy.SKIP, strategyOf("courses"))
+        assertEquals(
+            "上游 courses 被 SKIP 时 course_records 必须自动 SKIP（防静默挂错课）",
+            ImportStrategy.SKIP,
+            strategyOf("course_records"),
+        )
+        assertEquals(
+            "既有联动不受影响：course_sessions 也要跟着 SKIP",
+            ImportStrategy.SKIP,
+            strategyOf("course_sessions"),
+        )
+    }
+
+    /**
+     * Phase 30：改 `course_records` 的策略时，课程与课时也跟着动（三张表绑在一起）
+     */
+    @Test
+    fun `改 course_records 的策略时课程与课时也跟着动`() = runTest(testDispatcher) {
+        validator.setSuccess()
+        val vm = newVm()
+        vm.load(uri = placeholderUri(), inputStreamProvider = fakeStreamProvider)
+        advanceUntilIdle()
+
+        vm.setStrategy("course_records", ImportStrategy.OVERWRITE)
+        advanceUntilIdle()
+
+        val ready = vm.state.value as BackupPreviewViewModel.PreviewUiState.Ready
+        val strategyOf = { name: String ->
+            ready.preview.perTable.first { it.tableName == name }.strategy
+        }
+        assertEquals(
+            "course_records 应为 OVERWRITE",
+            ImportStrategy.OVERWRITE,
+            strategyOf("course_records"),
+        )
+        assertEquals(
+            "courses 应跟着变（避免成绩换了但课没换）",
+            ImportStrategy.OVERWRITE,
+            strategyOf("courses"),
+        )
+        assertEquals(
+            "course_sessions 应跟着变",
+            ImportStrategy.OVERWRITE,
+            strategyOf("course_sessions"),
         )
     }
 }

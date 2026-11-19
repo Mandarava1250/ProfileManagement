@@ -17,6 +17,7 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
@@ -28,10 +29,10 @@ import kotlinx.serialization.Serializable
  * [BackupSerializer] 从 Room 拉出全表数据，组装成 [BackupPayload]，
  * 再序列化为 JSON 写入 ZIP 各文件。
  *
- * - 20 张表，全部以 List<*Entity> 形式承载
+ * - 21 张表，全部以 List<*Entity> 形式承载
  *   （Phase 3 新增 user_profiles；Phase 16 删 sub_tasks、加 task_lists / event_categories / student_profile；
  *   Phase 23 加 habits / habit_checkins；批次 C 加 coin_pools；批次 D 加 coin_pool_settlements；
- *   Phase 28 P2 加 course_sessions）
+ *   Phase 28 P2 加 course_sessions；Phase 30 加 course_records）
  * - 空表也写空 JSON `[]`，让导入端知道表清单完整没遗漏
  * - 所有 List 字段默认空 list，不会出现 null
  *
@@ -66,6 +67,10 @@ data class BackupPayload(
     // 默认 emptyList()：旧备份（formatVersion ≤ 2）里根本没有这个条目 → 解出空列表 →
     // 导入端据此判断「备份没带课时表」→ 课程用 courses 表的三列镜像兜底出单课时。
     val courseSessions: List<CourseSessionEntity> = emptyList(),
+    // Phase 30：成绩记录（一门课的多次成绩，courseId → courses.id）
+    // 默认 emptyList()：旧备份里根本没有这个条目 → 解出空列表 →
+    // 导入端据此知道「备份没带成绩记录」（旧备份兼容路径）。
+    val courseRecords: List<CourseRecordEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     // Phase 16：清单表（tasks.listId 的父表，必须排在 tasks 前）
     val taskLists: List<TaskListEntity> = emptyList(),
@@ -100,6 +105,7 @@ data class BackupPayload(
      */
     val totalRecordCount: Int
         get() = userProfiles.size + semesters.size + courses.size + courseSessions.size +
+                courseRecords.size +
                 tags.size +
                 taskLists.size + tasks.size + taskTagCrossRefs.size +
                 events.size + eventCategories.size + categories.size + monthlyBudgets.size +

@@ -318,14 +318,14 @@ class BackupLegacyCompatTest {
     // ---------- 表清单不变量 ----------
 
     @Test
-    fun `DEFAULT_TABLES 为 20 张且顺序与内容固定`() {
-        assertEquals(20, BackupManifest.DEFAULT_TABLES.size)
+    fun `DEFAULT_TABLES 为 21 张且顺序与内容固定`() {
+        assertEquals(21, BackupManifest.DEFAULT_TABLES.size)
         assertEquals("user_profiles", BackupManifest.DEFAULT_TABLES.first())
         // 批次 D：coin_pool_settlements 是叶子表，排在最后
         assertEquals("coin_pool_settlements", BackupManifest.DEFAULT_TABLES.last())
         assertEquals(
-            "表清单去重后仍应是 20 项",
-            20,
+            "表清单去重后仍应是 21 项",
+            21,
             BackupManifest.DEFAULT_TABLES.distinct().size,
         )
         // 外键依赖顺序：父表必须在子表之前（habits → habit_checkins）
@@ -349,10 +349,20 @@ class BackupLegacyCompatTest {
             "course_sessions 必须排在 courses 之后",
             tables.indexOf("courses") < tables.indexOf("course_sessions"),
         )
+        // Phase 30：course_records.courseId → courses.id，父表必须在前
+        assertTrue(
+            "course_records 必须排在 courses 之后",
+            tables.indexOf("courses") < tables.indexOf("course_records"),
+        )
+        // Phase 30：course_records 排在 course_sessions 之后（DEFAULT_TABLES 第 5 位）
+        assertTrue(
+            "course_records 必须排在 course_sessions 之后",
+            tables.indexOf("course_sessions") < tables.indexOf("course_records"),
+        )
     }
 
     @Test
-    fun `manifest 带全部 20 张表可 round-trip`() {
+    fun `manifest 带全部 21 张表可 round-trip`() {
         val manifest = BackupManifest(
             application = "com.example.personalassistant",
             formatVersion = BackupFormatVersion.FORMAT_VERSION,

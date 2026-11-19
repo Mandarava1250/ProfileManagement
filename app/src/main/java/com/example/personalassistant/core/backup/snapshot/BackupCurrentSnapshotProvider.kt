@@ -27,12 +27,12 @@ import kotlinx.coroutines.withContext
  * - 让 snapshot 收集保持单一职责：DAO 调用都在这里，便于审计
  *
  * ## 写入顺序对应 [BackupManifest.DEFAULT_TABLES]
- * 字段填充顺序：user_profiles → semesters → courses → course_sessions → tags → task_lists
- * → tasks → task_tag_cross_ref → events → event_categories → categories → monthly_budgets
- * → daily_pools → transactions → holidays → student_profile → habits → habit_checkins
- * → coin_pools → coin_pool_settlements。
+ * 字段填充顺序：user_profiles → semesters → courses → course_sessions → course_records → tags
+ * → task_lists → tasks → task_tag_cross_ref → events → event_categories → categories
+ * → monthly_budgets → daily_pools → transactions → holidays → student_profile → habits
+ * → habit_checkins → coin_pools → coin_pool_settlements。
  *
- * 注意：20 张表全部一次性读，不挑顺序（与导入写入顺序无关 —— 读阶段是只读快照，
+ * 注意：21 张表全部一次性读，不挑顺序（与导入写入顺序无关 —— 读阶段是只读快照，
  * 计算差异是纯内存操作；写入器才是 [BackupManifest.DEFAULT_TABLES] 顺序敏感）。
  *
  * Phase 16：新增 task_lists / event_categories / student_profile 三张表；
@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
  * Phase 23：新增 habits / habit_checkins 两张表，同样走 database.xxxDao()。
  * 批次 C/D：新增 coin_pools / coin_pool_settlements 两张表，走 financeDao（与记账 4 表同一个 DAO）；
  * Phase 28 P2：新增 course_sessions，走 database.courseSessionDao()。
+ * Phase 30：新增 course_records，走 database.courseRecordDao()。
  */
 @Singleton
 open class BackupCurrentSnapshotProvider @Inject constructor(
@@ -59,9 +60,9 @@ open class BackupCurrentSnapshotProvider @Inject constructor(
 ) : BackupSnapshotProvider {
 
     /**
-     * 拉取当前数据库全部 20 张表的全量快照。
+     * 拉取当前数据库全部 21 张表的全量快照。
      *
-     * 必须在 IO 线程调用（包含 20 次 DB 读）；调用方负责选择协程上下文。
+     * 必须在 IO 线程调用（包含 21 次 DB 读）；调用方负责选择协程上下文。
      *
      * Phase 9 A2：[BackupSnapshotProvider] 接口契约：`suspend fun snapshot(): CurrentDbSnapshot`。
      *
@@ -78,6 +79,10 @@ open class BackupCurrentSnapshotProvider @Inject constructor(
             // Phase 28 P2：课时表（courses 的子表）
             courseSessions = runCatching {
                 database.courseSessionDao().getAll()
+            }.getOrDefault(emptyList()),
+            // Phase 30：成绩记录（courses 的子表）
+            courseRecords = runCatching {
+                database.courseRecordDao().getAll()
             }.getOrDefault(emptyList()),
             tags = runCatching { tagDao.getAllTags() }.getOrDefault(emptyList()),
             taskLists = runCatching { database.taskListDao().getAllTaskLists() }.getOrDefault(emptyList()),

@@ -69,7 +69,7 @@ import java.util.Locale
  * ## 流程
  * 1. 进入屏幕 → 自动拉起 SAF 文件选择器（用户从「恢复备份 → 预览后导入」跳转过来）
  * 2. 用户选完 → VM.load() → 校验 + 解码 + 算 diff → PreviewUiState.Ready
- * 3. UI 渲染 20 张表的策略 + 顶部「全 ADD/OVERWRITE/SKIP」快捷按钮
+ * 3. UI 渲染 21 张表的策略 + 顶部「全 ADD/OVERWRITE/SKIP」快捷按钮
  * 4. 用户调完策略 → 点「确认导入」→ VM.confirmImport() → 写库 + reconcileCurrentAccount
  * 5. 成功 → snackbar + onBack()；失败 → snackbar 显示错误信息
  */

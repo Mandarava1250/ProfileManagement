@@ -51,6 +51,12 @@ data class BackupManifest(
          * - 加 `course_sessions`：课时（一门课的多个上课时段，`courseId` → `courses.id`，CASCADE）
          * - 排在 `courses` **后面** —— 它是 `courses` 的子表，导入时父行必须先落库
          *
+         * Phase 30：**21 张表**（+ `course_records`）
+         * - 加 `course_records`：成绩记录（一门课的多次成绩，`courseId` → `courses.id`，CASCADE）
+         * - 排在 `course_sessions` **之后**（第 5 位）—— 同样是 `courses` 的子表，
+         *   父行 `courses` 必须先落库；排在课时表之后是为了与「先课程、再课时、最后成绩」
+         *   的阅读顺序一致
+         *
          * 排序规则：**父表在前、子表在后** —— 本顺序同时决定三件事：
          * ① **导出顺序** —— [com.example.personalassistant.core.backup.exporter.BackupExporter]
          *    按本顺序逐张写 ZIP，父表先写，读回来时顺序才对得上；
@@ -64,6 +70,7 @@ data class BackupManifest(
          * - `task_tag_cross_ref` 排在 `tasks` / `tags` 后 —— (taskId, tagId) 联合外键
          * - `habits` 排在 `habit_checkins` 前 —— `habit_checkins.habitId` → `habits.id`（CASCADE）
          * - `course_sessions` 排在 `courses` 后 —— `course_sessions.courseId` → `courses.id`（CASCADE）
+         * - `course_records` 排在 `course_sessions` 后 —— `course_records.courseId` → `courses.id`（CASCADE）
          * - `student_profile` / `habits` / `habit_checkins` / `coin_pools` / `coin_pool_settlements` 都是叶子表，排在最后
          */
         val DEFAULT_TABLES: List<String> = listOf(
@@ -74,6 +81,10 @@ data class BackupManifest(
             // Phase 28 P2：课时表 —— courseId → courses.id（真外键 CASCADE），
             // 必须排在 courses 之后（导入时父行先落库）。
             "course_sessions",
+            // Phase 30：成绩记录表 —— courseId → courses.id（真外键 CASCADE），
+            // 同样必须排在 courses 之后；放在 course_sessions 之后保持
+            // 「先课程、再课时、最后成绩」的阅读顺序。
+            "course_records",
             "tags",
             // Phase 16：清单表 —— tasks.listId 指向它，必须排在 tasks 前
             "task_lists",

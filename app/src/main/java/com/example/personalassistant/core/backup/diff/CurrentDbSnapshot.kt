@@ -19,11 +19,12 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 
 /**
- * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 20 张表的内存快照
+ * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 21 张表的内存快照
  *
  * 给 [BackupDiffCalculator] 提供「现在库里有什么」——
  * 由 [com.example.personalassistant.core.backup.snapshot.BackupCurrentSnapshotProvider] 在
@@ -40,7 +41,8 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  * Phase 16：15 张表（原 13 张 - sub_tasks + task_lists + event_categories + student_profile）。
  * Phase 23：17 张表（+ habits + habit_checkins）。
  * 批次 C：18 张表（+ coin_pools）；批次 D：19 张表（+ coin_pool_settlements）。
- * Phase 28 P2：20 张表（+ course_sessions）—— 当前。
+ * Phase 28 P2：20 张表（+ course_sessions）。
+ * Phase 30：21 张表（+ course_records）—— 当前。
  */
 data class CurrentDbSnapshot(
     val userProfiles: List<UserProfileEntity> = emptyList(),
@@ -48,6 +50,8 @@ data class CurrentDbSnapshot(
     val courses: List<CourseEntity> = emptyList(),
     // Phase 28 P2：课时表（courses 的子表）
     val courseSessions: List<CourseSessionEntity> = emptyList(),
+    // Phase 30：成绩记录（courses 的子表）
+    val courseRecords: List<CourseRecordEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val taskLists: List<TaskListEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
