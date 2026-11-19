@@ -52,6 +52,22 @@ interface TaskListDao {
     fun observeActive(): Flow<List<TaskListEntity>>
 
     /**
+     * 全局搜索：按清单显示名 / 规范化名模糊匹配。
+     *
+     * - :keyword 需由调用方包好 `%...%`（与 searchTasks / searchEvents 同款约定）
+     * - 两个名字都匹配：规范化名是 lowercase 的去重键，用户搜「Work」时
+     *   显示名（保留原样）与规范化名（work）都要能命中
+     */
+    @Query(
+        """
+        SELECT * FROM task_lists
+        WHERE displayName LIKE :keyword OR nameNormalized LIKE :keyword
+        ORDER BY sortOrder ASC, createdAt ASC
+        """
+    )
+    fun searchTaskLists(keyword: String): Flow<List<TaskListEntity>>
+
+    /**
      * 清单 + 未完成任务数（侧边栏徽标）
      *
      * LEFT JOIN + `t.isCompleted = 0` 写在 ON 上而不是 WHERE 上：

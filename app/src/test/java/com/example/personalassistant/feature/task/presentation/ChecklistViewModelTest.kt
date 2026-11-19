@@ -200,6 +200,8 @@ class ChecklistViewModelTest {
 
         override fun observeTagsForTask(taskId: Long): Flow<List<Tag>> = tagsState
 
+        override fun searchTags(keyword: String): Flow<List<Tag>> = tagsState
+
         override suspend fun createTag(displayName: String, colorHex: Long): Tag =
             Tag(id = 1L, nameNormalized = displayName.lowercase(), displayName = displayName, colorHex = colorHex)
 

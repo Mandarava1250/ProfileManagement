@@ -48,6 +48,14 @@ class FakeTagRepository : com.example.personalassistant.feature.task.domain.repo
             tags.filter { it.id in tagIds }.map { it.toDomain() }
         }
 
+    /** 全局搜索：按显示名子串匹配（去掉调用方包好的 % 通配符） */
+    override fun searchTags(keyword: String): Flow<List<Tag>> =
+        tagsState.map { list ->
+            val needle = keyword.removePrefix("%").removeSuffix("%")
+            list.filter { it.displayName.contains(needle, ignoreCase = false) }
+                .map { it.toDomain() }
+        }
+
     override suspend fun createTag(displayName: String, colorHex: Long): Tag {
         val trimmed = displayName.trim()
         require(trimmed.isNotEmpty()) { "标签名不能为空" }

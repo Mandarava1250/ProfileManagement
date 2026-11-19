@@ -134,6 +134,25 @@ interface FinanceDao {
     @Query("SELECT * FROM categories WHERE accountId = :accountId ORDER BY type, sortOrder")
     fun observeAllCategories(accountId: Long): Flow<List<CategoryEntity>>
 
+    /**
+     * 全局搜索：按分类名模糊匹配。
+     *
+     * ⚠️ **必须带 accountId**：分类 id 跨账户重复（见 [getCategoryById] 的注释），
+     *    不按账户过滤就会把别的账户的同名分类也搜出来 —— 静默串账。
+     *
+     * - :keyword 需由调用方包好 `%...%`
+     * - ⚠️ 与 [searchTransactions] 的约定**不同**：那条由 DAO 自己包 `%`（收裸关键字），
+     *    这条收已包好的关键字 —— 与 searchTasks / searchEvents 对齐。
+     */
+    @Query(
+        """
+        SELECT * FROM categories
+        WHERE accountId = :accountId AND name LIKE :keyword
+        ORDER BY sortOrder ASC, id ASC
+        """
+    )
+    fun searchCategories(accountId: Long, keyword: String): Flow<List<CategoryEntity>>
+
     @Query(
         """
         SELECT * FROM categories

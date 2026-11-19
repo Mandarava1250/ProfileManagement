@@ -87,6 +87,13 @@ interface TaskListRepository {
      */
     suspend fun moveTasksToList(toListId: Long, taskIds: List<Long>): Int
 
+    /**
+     * 关键字搜索清单（显示名 / 规范化名模糊匹配）。
+     *
+     * @param keyword 已包好 `%...%` 的关键字（与全局搜索层同款约定）
+     */
+    fun searchTaskLists(keyword: String): Flow<List<TaskList>>
+
     companion object {
         /** 默认颜色（樱花粉，与默认标签色同款） */
         const val DEFAULT_COLOR = 0xFFFF69B4L

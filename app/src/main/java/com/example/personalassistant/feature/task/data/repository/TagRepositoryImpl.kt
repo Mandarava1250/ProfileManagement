@@ -42,6 +42,9 @@ class TagRepositoryImpl @Inject constructor(
     override fun observeTagsForTask(taskId: Long): Flow<List<Tag>> =
         taskTagDao.observeTagsForTask(taskId).map { list -> list.map { it.toDomain() } }
 
+    override fun searchTags(keyword: String): Flow<List<Tag>> =
+        tagDao.searchTags(keyword).map { list -> list.map { it.toDomain() } }
+
     // ===== 写操作 =====
 
     override suspend fun createTag(displayName: String, colorHex: Long): Tag = withContext(dispatcher) {

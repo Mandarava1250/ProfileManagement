@@ -23,6 +23,14 @@ interface EventCategoryDao {
     @Query("SELECT * FROM event_categories ORDER BY sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<EventCategoryEntity>>
 
+    /**
+     * 全局搜索：按分类名模糊匹配。
+     *
+     * - :keyword 需由调用方包好 `%...%`（与 searchTasks / searchEvents 同款约定）
+     */
+    @Query("SELECT * FROM event_categories WHERE name LIKE :keyword ORDER BY sortOrder ASC, id ASC")
+    fun searchEventCategories(keyword: String): Flow<List<EventCategoryEntity>>
+
     /** 全部观察（一次性）— 备份导出 / 同步 */
     @Query("SELECT * FROM event_categories ORDER BY sortOrder ASC, id ASC")
     suspend fun getAll(): List<EventCategoryEntity>

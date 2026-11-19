@@ -5,6 +5,7 @@ import com.example.personalassistant.feature.task.data.local.TagEntity
 import com.example.personalassistant.feature.task.data.local.TagWithCount
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * 内存版 [TagDao]（只服务于清单测试）。
@@ -43,8 +44,11 @@ class FakeChecklistTagDao : TagDao {
     override suspend fun findByNormalizedName(nameNormalized: String): TagEntity? =
         tagsState.value.find { it.nameNormalized == nameNormalized }
 
-    override suspend fun searchByDisplayNameLike(query: String): List<TagEntity> =
-        tagsState.value.filter { it.displayName.contains(query) }
+    /** 全局搜索：按显示名子串匹配（去掉调用方包好的 % 通配符） */
+    override fun searchTags(keyword: String): Flow<List<TagEntity>> {
+        val needle = keyword.removePrefix("%").removeSuffix("%")
+        return tagsState.map { list -> list.filter { it.displayName.contains(needle, ignoreCase = false) } }
+    }
 
     override suspend fun getAllTags(): List<TagEntity> = tagsState.value
 

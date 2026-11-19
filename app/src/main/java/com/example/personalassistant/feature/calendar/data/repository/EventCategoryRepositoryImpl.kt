@@ -47,4 +47,7 @@ class EventCategoryRepositoryImpl @Inject constructor(
 
     override suspend fun findByName(name: String): EventCategory? =
         dao.findByName(name)?.toDomain()
+
+    override fun searchEventCategories(keyword: String): Flow<List<EventCategory>> =
+        dao.searchEventCategories(keyword).map { list -> list.map { it.toDomain() } }
 }

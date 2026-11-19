@@ -245,6 +245,18 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                                 // Phase 15 P0-1.1：走 navigateToTab，栈行为与底栏点击一致
                                 navController.navigateToTab(Screen.Finance.route)
                             }
+                            // Phase 30：习惯 / 清单 / 标签 / 分类 都没有独立详情页，
+                            // 跳到「能看见它」的那个页面 —— 用户点搜索结果是为了找到它，不是为了看一个 id。
+                            GlobalSearchHitType.HABIT ->
+                                navController.navigate(Screen.Habits.route)
+                            GlobalSearchHitType.TASK_LIST ->
+                                navController.navigateToTab(Screen.Tasks.route)
+                            GlobalSearchHitType.TAG ->
+                                navController.navigateToTab(Screen.Tasks.route)
+                            GlobalSearchHitType.FINANCE_CATEGORY ->
+                                navController.navigate(Screen.FinanceCategory.route)
+                            GlobalSearchHitType.EVENT_CATEGORY ->
+                                navController.navigateToTab(Screen.CalendarDay.route)
                         }
                     },
                 )

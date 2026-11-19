@@ -354,6 +354,17 @@ class FinanceRepositoryImpl @Inject constructor(
             financeDao.observeCategoriesByType(accountId, type.storageValue)
         }.map { list -> list.map { it.toDomain() } }
 
+    override fun searchCategories(keyword: String): Flow<List<Category>> =
+        accountIdFlow.flatMapLatest { accountId ->
+            financeDao.searchCategories(accountId, keyword)
+        }.map { list -> list.map { it.toDomain() } }
+
+    // 指定账户的版本：不走 accountIdFlow —— 调用方已经点名了账户，
+    // 再套一层「跟随当前账户」会把语义搅乱（指定 A 账却搜出 B 账的分类）。
+    override fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>> =
+        financeDao.searchCategories(accountId, keyword)
+            .map { list -> list.map { it.toDomain() } }
+
     override suspend fun upsertCategory(category: Category): Long = withContext(dispatcher) {
         val accountId = awaitAccountId()
         // domain Category 不带 accountId（对 UI 透明），归属在这里注入

@@ -19,10 +19,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -123,7 +128,7 @@ private fun SearchBox(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        placeholder = { Text("搜索任务 / 事件 / 流水 / 课程…") },
+        placeholder = { Text("搜索任务 / 事件 / 流水 / 课程 / 习惯…") },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
@@ -285,6 +290,11 @@ private fun GlobalSearchHitType.icon(): ImageVector = when (this) {
     GlobalSearchHitType.EVENT -> Icons.Rounded.CalendarMonth
     GlobalSearchHitType.TRANSACTION -> Icons.Rounded.AccountBalanceWallet
     GlobalSearchHitType.COURSE -> Icons.Rounded.Today
+    GlobalSearchHitType.HABIT -> Icons.Rounded.Star
+    GlobalSearchHitType.TASK_LIST -> Icons.Rounded.Folder
+    GlobalSearchHitType.TAG -> Icons.Rounded.Label
+    GlobalSearchHitType.FINANCE_CATEGORY -> Icons.Rounded.Category
+    GlobalSearchHitType.EVENT_CATEGORY -> Icons.Rounded.Event
 }
 
 private fun GlobalSearchHitType.label(): String = when (this) {
@@ -292,4 +302,9 @@ private fun GlobalSearchHitType.label(): String = when (this) {
     GlobalSearchHitType.EVENT -> "事件"
     GlobalSearchHitType.TRANSACTION -> "流水"
     GlobalSearchHitType.COURSE -> "课程"
+    GlobalSearchHitType.HABIT -> "习惯"
+    GlobalSearchHitType.TASK_LIST -> "清单"
+    GlobalSearchHitType.TAG -> "标签"
+    GlobalSearchHitType.FINANCE_CATEGORY -> "记账分类"
+    GlobalSearchHitType.EVENT_CATEGORY -> "日历分类"
 }

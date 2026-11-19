@@ -146,6 +146,7 @@ class TaskDetailViewModelTest {
         override fun observeAllTags() = MutableStateFlow<List<Tag>>(emptyList())
         override fun observeAllTagsWithCount() = MutableStateFlow<List<Tag>>(emptyList())
         override fun observeTagsForTask(taskId: Long) = MutableStateFlow<List<Tag>>(emptyList())
+        override fun searchTags(keyword: String) = MutableStateFlow<List<Tag>>(emptyList())
         override suspend fun createTag(displayName: String, colorHex: Long): Tag = Tag(
             id = 1L, nameNormalized = displayName.lowercase(),
             displayName = displayName, colorHex = colorHex,

@@ -145,4 +145,11 @@ class TaskListRepositoryImpl @Inject constructor(
             if (taskIds.isEmpty()) return@withContext 0
             taskDao.updateListIds(taskIds, toListId)
         }
+
+    // ===== 全局搜索 =====
+
+    override fun searchTaskLists(keyword: String): Flow<List<TaskList>> =
+        taskListDao.searchTaskLists(keyword)
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(dispatcher)
 }

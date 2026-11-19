@@ -71,4 +71,11 @@ class FakeHabitRepository : HabitRepository {
 
     override fun observeCheckInsInRange(start: Long, end: Long): Flow<List<HabitCheckIn>> =
         checkInsState.map { list -> list.filter { it.date in start..end } }
+
+    /** 全局搜索：按习惯名子串匹配（去掉调用方包好的 % 通配符） */
+    override fun searchHabits(keyword: String): Flow<List<Habit>> =
+        habitsState.map { list ->
+            val needle = keyword.removePrefix("%").removeSuffix("%")
+            list.filter { it.name.contains(needle, ignoreCase = false) }
+        }
 }

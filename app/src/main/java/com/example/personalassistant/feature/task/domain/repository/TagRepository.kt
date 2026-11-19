@@ -31,6 +31,13 @@ interface TagRepository {
     /** 某任务关联的全部标签（按 createdAt 升序） */
     fun observeTagsForTask(taskId: Long): Flow<List<Tag>>
 
+    /**
+     * 关键字搜索标签（按 displayName 模糊匹配）。
+     *
+     * @param keyword 已包好 `%...%` 的关键字（与全局搜索层同款约定）
+     */
+    fun searchTags(keyword: String): Flow<List<Tag>>
+
     // ===== 写操作 =====
 
     /**

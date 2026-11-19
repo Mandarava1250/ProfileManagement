@@ -173,6 +173,27 @@ interface FinanceRepository {
     fun observeCategoriesByType(type: TransactionType): Flow<List<Category>>
 
     /**
+     * 关键字搜索分类（按分类名模糊匹配，**当前账户**）。
+     *
+     * 与 [searchTransactions] 同款：账户由内部的当前账户流决定，
+     * 切账户 → 整条流重订阅 → 搜索结果自动换新账本。
+     *
+     * @param keyword 已包好 `%...%` 的关键字（与 searchTasks / searchEvents 同款约定）
+     */
+    fun searchCategories(keyword: String): Flow<List<Category>>
+
+    /**
+     * 关键字搜索分类（按分类名模糊匹配，**指定账户**）。
+     *
+     * 与上面那个「当前账户」版本分开：调用方已经点名了账户，
+     * 再套一层「跟随当前账户」会把语义搅乱（指定 A 账却搜出 B 账的分类）。
+     *
+     * @param accountId 目标账户 id
+     * @param keyword 已包好 `%...%` 的关键字（与 searchTasks / searchEvents 同款约定）
+     */
+    fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>>
+
+    /**
      * 新增或更新分类（id=0 时新增；id>0 时更新）。
      *
      * 返回落库后的 category id。

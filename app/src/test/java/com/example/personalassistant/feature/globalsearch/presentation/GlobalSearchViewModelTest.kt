@@ -1,8 +1,12 @@
 package com.example.personalassistant.feature.globalsearch.presentation
 
 import com.example.personalassistant.feature.calendar.data.repository.FakeCalendarRepository
+import com.example.personalassistant.feature.calendar.data.repository.FakeEventCategoryRepository
+import com.example.personalassistant.feature.calendar.data.repository.FakeHabitRepository
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
 import com.example.personalassistant.feature.globalsearch.domain.usecase.GlobalSearchUseCase
+import com.example.personalassistant.feature.task.data.repository.FakeTagRepository
+import com.example.personalassistant.feature.task.data.repository.FakeTaskListRepository
 import com.example.personalassistant.feature.task.data.repository.FakeTaskRepository
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
@@ -57,6 +61,10 @@ class GlobalSearchViewModelTest {
                 calendarRepository = calendarRepo,
                 financeRepository = financeRepo,
                 timetableRepository = timetableRepo,
+                habitRepository = FakeHabitRepository(),
+                taskListRepository = FakeTaskListRepository(),
+                tagRepository = FakeTagRepository(),
+                eventCategoryRepository = FakeEventCategoryRepository(),
             )
         )
         vm = GlobalSearchViewModel(useCase)
@@ -91,7 +99,7 @@ class GlobalSearchViewModelTest {
 
         // 输入关键字
         vm.onQueryChange("复习")
-        // 推进时间跨过 debounce（250ms）+ 让 combine 4 路 + stateIn 完成
+        // 推进时间跨过 debounce（250ms）+ 让 combine 9 路 + stateIn 完成
         advanceTimeBy(260)
         advanceUntilIdle()
 

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
  * - observeAll：按创建时间升序观察全部标签
  * - observeAllWithCount：按使用频次降序观察标签 + 计数（标签云用）
  * - findByNormalizedName：根据规范化名（不区分大小写）查标签
- * - searchByDisplayNameLike：按 displayName 模糊搜索（任务详情选标签弹窗备用）
+ * - searchTags：按 displayName 模糊搜索（全局搜索用；旧名 searchByDisplayNameLike，已改成 Flow 版本）
  */
 @Dao
 interface TagDao {
@@ -50,8 +50,20 @@ interface TagDao {
     @Query("SELECT * FROM tags WHERE nameNormalized = :nameNormalized LIMIT 1")
     suspend fun findByNormalizedName(nameNormalized: String): TagEntity?
 
-    @Query("SELECT * FROM tags WHERE displayName LIKE '%' || :query || '%' ORDER BY createdAt ASC")
-    suspend fun searchByDisplayNameLike(query: String): List<TagEntity>
+    /**
+     * 全局搜索：按标签显示名模糊匹配。
+     *
+     * ⚠️ 原名 `searchByDisplayNameLike`，是 **suspend** + DAO 自己包 `%`（`'%' || :query || '%'`）。
+     * 全项目**没有任何生产调用方**（只有清单测试里的 [FakeChecklistTagDao] 实现了它），
+     * 所以直接改成 Flow 版本，并把包 `%` 的责任交给调用方 ——
+     * 与 [com.example.personalassistant.feature.task.data.local.TaskDao.searchTasks] /
+     * [com.example.personalassistant.feature.calendar.data.local.EventDao.searchEvents] 同一套约定，
+     * 免得同一个 DAO 里出现两种通配符写法。
+     *
+     * - :keyword 需由调用方包好 `%...%`
+     */
+    @Query("SELECT * FROM tags WHERE displayName LIKE :keyword ORDER BY createdAt ASC")
+    fun searchTags(keyword: String): Flow<List<TagEntity>>
 
     // ===== Phase 8 Sub-step 4：备份导出快照 =====
 

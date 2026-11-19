@@ -60,4 +60,11 @@ interface HabitRepository {
      * 横跨了好几个习惯 —— 单习惯的 [observeCheckIns] 和单日的 [observeCheckInsOn] 都答不了。
      */
     fun observeCheckInsInRange(start: Long, end: Long): Flow<List<HabitCheckIn>>
+
+    /**
+     * 关键字搜索习惯（按习惯名模糊匹配）。
+     *
+     * @param keyword 已包好 `%...%` 的关键字（与全局搜索层同款约定）
+     */
+    fun searchHabits(keyword: String): Flow<List<Habit>>
 }

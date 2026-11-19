@@ -77,4 +77,9 @@ class HabitRepositoryImpl @Inject constructor(
 
     override fun observeCheckInsInRange(start: Long, end: Long): Flow<List<HabitCheckIn>> =
         checkInDao.observeRangeAll(start, end).map { list -> list.map { it.toDomain() } }
+
+    // ===== 全局搜索 =====
+
+    override fun searchHabits(keyword: String): Flow<List<Habit>> =
+        habitDao.searchHabits(keyword).map { list -> list.map { it.toDomain() } }
 }

@@ -1,6 +1,11 @@
 package com.example.personalassistant.feature.globalsearch.data.repository
 
+import com.example.personalassistant.feature.calendar.domain.model.Event
+import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarRepository
+import com.example.personalassistant.feature.calendar.domain.repository.EventCategoryRepository
+import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
@@ -8,8 +13,15 @@ import com.example.personalassistant.feature.globalsearch.domain.model.GlobalSea
 import com.example.personalassistant.feature.globalsearch.domain.model.GlobalSearchHitType
 import com.example.personalassistant.feature.globalsearch.domain.model.GlobalSearchResult
 import com.example.personalassistant.feature.globalsearch.domain.repository.GlobalSearchRepository
+import com.example.personalassistant.feature.habit.domain.model.Habit
+import com.example.personalassistant.feature.habit.domain.repository.HabitRepository
+import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.domain.model.TaskList
+import com.example.personalassistant.feature.task.domain.repository.TagRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -17,17 +29,27 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
- * Phase 8 Sub-step 3：全局搜索仓库实现
+ * Phase 8 Sub-step 3 全局搜索仓库实现（Phase 30：从 4 个数据源扩到 **9 个**）
  *
- * 聚合 4 个模块的 Repository.searchXxx 方法，把 Entity 流转成 [GlobalSearchHit] 流。
+ * 聚合 9 个模块的 Repository.searchXxx 方法，把领域模型流转成 [GlobalSearchHit] 流。
  *
  * ## 关键实现
  * - 关键字预处理：`"%${trimmed}%"`
  * - 空查询短路：返回空 [GlobalSearchResult]
- * - 响应式：4 个 Flow combine，任一数据源变更触发重新聚合
+ * - 响应式：9 路 Flow 合并，任一数据源变更触发重新聚合
  * - 去重：distinctUntilChanged 防止重复触发
+ *
+ * ## 为什么用 [SearchBucket] 而不是直接 combine 9 路
+ *
+ * Kotlin 的 `combine` 变参**最多 5 路**，而现在是 9 个数据源。
+ * 硬拆成「4 路 + 5 路」再合并，会得到 `List<Any?>`，类型全丢。
+ *
+ * 这里的做法：先把每路都 map 成 `Flow<SearchBucket>`（统一元素类型），
+ * 再用 `combine(flows: Iterable<Flow<T>>)` 这个重载合并 —— 它的元素类型
+ * 全部是 `SearchBucket`，最后按类型分拣回各自的 List。
  */
 @Singleton
 class GlobalSearchRepositoryImpl @Inject constructor(
@@ -35,27 +57,39 @@ class GlobalSearchRepositoryImpl @Inject constructor(
     private val calendarRepository: CalendarRepository,
     private val financeRepository: FinanceRepository,
     private val timetableRepository: TimetableRepository,
+    private val habitRepository: HabitRepository,
+    private val taskListRepository: TaskListRepository,
+    private val tagRepository: TagRepository,
+    private val eventCategoryRepository: EventCategoryRepository,
 ) : GlobalSearchRepository {
 
     override fun search(query: String): Flow<GlobalSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            // 空查询：返回空结果，节省 4 路 IO
+            // 空查询：返回空结果，省掉 9 路 IO
             return flowOf(GlobalSearchResult(query = ""))
         }
 
+        // 通配符约定：**绝大多数** DAO 收「已包好的 %keyword%」，
+        // 只有流水的 searchTransactions 在 DAO 里自己包 %（沿用既有约定，不改）。
         val likeKeyword = "%$trimmed%"
 
-        // 4 路 Flow combine，任一数据源变更触发重发
-        return combine(
-            taskRepository.searchTasks(likeKeyword),
-            calendarRepository.searchEvents(likeKeyword),
-            financeRepository.searchTransactions(trimmed), // 财务沿用原签名（已自行包 %）
-            timetableRepository.searchCourses(likeKeyword),
-        ) { tasks, events, transactions, courses ->
+        val buckets: List<Flow<SearchBucket>> = listOf(
+            taskRepository.searchTasks(likeKeyword).map { SearchBucket.Tasks(it) },
+            calendarRepository.searchEvents(likeKeyword).map { SearchBucket.Events(it) },
+            financeRepository.searchTransactions(trimmed).map { SearchBucket.Transactions(it) },
+            timetableRepository.searchCourses(likeKeyword).map { SearchBucket.Courses(it) },
+            habitRepository.searchHabits(likeKeyword).map { SearchBucket.Habits(it) },
+            taskListRepository.searchTaskLists(likeKeyword).map { SearchBucket.TaskLists(it) },
+            tagRepository.searchTags(likeKeyword).map { SearchBucket.Tags(it) },
+            financeRepository.searchCategories(likeKeyword).map { SearchBucket.FinanceCategories(it) },
+            eventCategoryRepository.searchEventCategories(likeKeyword).map { SearchBucket.EventCategories(it) },
+        )
+
+        return combine(buckets) { array ->
             GlobalSearchResult(
                 query = trimmed,
-                tasks = tasks.map { task ->
+                tasks = array.ofType<SearchBucket.Tasks>().flatMap { it.items }.map { task ->
                     GlobalSearchHit(
                         type = GlobalSearchHitType.TASK,
                         entityId = task.id,
@@ -65,7 +99,7 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                         timestamp = task.dueDate ?: task.updatedAt,
                     )
                 },
-                events = events.map { event ->
+                events = array.ofType<SearchBucket.Events>().flatMap { it.items }.map { event ->
                     GlobalSearchHit(
                         type = GlobalSearchHitType.EVENT,
                         entityId = event.id,
@@ -75,7 +109,7 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                         timestamp = event.date,
                     )
                 },
-                transactions = transactions.map { tx ->
+                transactions = array.ofType<SearchBucket.Transactions>().flatMap { it.items }.map { tx ->
                     GlobalSearchHit(
                         type = GlobalSearchHitType.TRANSACTION,
                         entityId = tx.id,
@@ -90,7 +124,7 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                         timestamp = tx.date,
                     )
                 },
-                courses = courses.map { course ->
+                courses = array.ofType<SearchBucket.Courses>().flatMap { it.items }.map { course ->
                     GlobalSearchHit(
                         type = GlobalSearchHitType.COURSE,
                         entityId = course.id,
@@ -100,9 +134,85 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                         timestamp = 0L,
                     )
                 },
+                habits = array.ofType<SearchBucket.Habits>().flatMap { it.items }.map { habit ->
+                    GlobalSearchHit(
+                        type = GlobalSearchHitType.HABIT,
+                        entityId = habit.id,
+                        title = habit.name,
+                        subtitle = habit.unit?.takeIf { it.isNotBlank() }?.let { "单位 $it" },
+                        highlight = null,
+                        timestamp = 0L,
+                    )
+                },
+                taskLists = array.ofType<SearchBucket.TaskLists>().flatMap { it.items }.map { list ->
+                    GlobalSearchHit(
+                        type = GlobalSearchHitType.TASK_LIST,
+                        entityId = list.id,
+                        title = list.displayName,
+                        subtitle = "任务清单",
+                        highlight = null,
+                        timestamp = 0L,
+                    )
+                },
+                tags = array.ofType<SearchBucket.Tags>().flatMap { it.items }.map { tag ->
+                    GlobalSearchHit(
+                        type = GlobalSearchHitType.TAG,
+                        entityId = tag.id,
+                        title = tag.displayName,
+                        subtitle = "标签",
+                        highlight = null,
+                        timestamp = 0L,
+                    )
+                },
+                financeCategories = array.ofType<SearchBucket.FinanceCategories>().flatMap { it.items }.map { category ->
+                    GlobalSearchHit(
+                        type = GlobalSearchHitType.FINANCE_CATEGORY,
+                        entityId = category.id,
+                        title = category.name,
+                        subtitle = if (category.type == TransactionType.EXPENSE) "支出分类" else "收入分类",
+                        highlight = null,
+                        timestamp = 0L,
+                    )
+                },
+                eventCategories = array.ofType<SearchBucket.EventCategories>().flatMap { it.items }.map { category ->
+                    GlobalSearchHit(
+                        type = GlobalSearchHitType.EVENT_CATEGORY,
+                        entityId = category.id,
+                        title = category.name,
+                        subtitle = "日历分类",
+                        highlight = null,
+                        timestamp = 0L,
+                    )
+                },
             )
         }.distinctUntilChanged()
     }
+
+    /**
+     * 从合并结果里挑出某一类桶的元素
+     *
+     * `Array.filterIsInstance` 比 `flatMap` 更快（一次遍历搞定），
+     * 代价是返回 `List<T>` 而不是 `Array<T>` —— 这里统一转成 List 用。
+     */
+    private inline fun <reified T : SearchBucket> Array<SearchBucket>.ofType(): List<T> =
+        filterIsInstance<T>()
+}
+
+/**
+ * 搜索桶：把 9 个异构数据源统一成同一种 Flow 元素类型
+ *
+ * 存在的唯一理由是 `combine` 的 Iterable 重载要求所有 Flow 的元素类型一致。
+ */
+private sealed interface SearchBucket {
+    data class Tasks(val items: List<Task>) : SearchBucket
+    data class Events(val items: List<Event>) : SearchBucket
+    data class Transactions(val items: List<Transaction>) : SearchBucket
+    data class Courses(val items: List<Course>) : SearchBucket
+    data class Habits(val items: List<Habit>) : SearchBucket
+    data class TaskLists(val items: List<TaskList>) : SearchBucket
+    data class Tags(val items: List<Tag>) : SearchBucket
+    data class FinanceCategories(val items: List<Category>) : SearchBucket
+    data class EventCategories(val items: List<EventCategory>) : SearchBucket
 }
 
 /**

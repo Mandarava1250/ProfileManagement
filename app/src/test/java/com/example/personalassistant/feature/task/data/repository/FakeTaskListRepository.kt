@@ -122,4 +122,14 @@ class FakeTaskListRepository : TaskListRepository {
     }
 
     override suspend fun moveTasksToList(toListId: Long, taskIds: List<Long>): Int = taskIds.size
+
+    /** 全局搜索：按显示名 / 规范化名子串匹配（去掉调用方包好的 % 通配符） */
+    override fun searchTaskLists(keyword: String): Flow<List<TaskList>> =
+        listsState.map { list ->
+            val needle = keyword.removePrefix("%").removeSuffix("%")
+            list.filter {
+                it.displayName.contains(needle, ignoreCase = false) ||
+                    it.nameNormalized.contains(needle, ignoreCase = false)
+            }
+        }
 }

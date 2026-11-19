@@ -246,6 +246,17 @@ class FakeFinanceRepository : FinanceRepository {
     override fun observeCategoriesByType(type: TransactionType): Flow<List<Category>> =
         categoriesState.map { list -> list.filter { it.type == type } }
 
+    /** 全局搜索：按分类名子串匹配（去掉调用方包好的 % 通配符） */
+    override fun searchCategories(keyword: String): Flow<List<Category>> =
+        categoriesState.map { list ->
+            val needle = keyword.removePrefix("%").removeSuffix("%")
+            list.filter { it.name.contains(needle, ignoreCase = true) }
+        }
+
+    /** Fake 是单账本内存模型，不区分账户 —— 指定账户的版本直接转发。 */
+    override fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>> =
+        searchCategories(keyword)
+
     override suspend fun upsertCategory(category: Category): Long {
         val list = categoriesState.value
         return if (category.id == 0L) {

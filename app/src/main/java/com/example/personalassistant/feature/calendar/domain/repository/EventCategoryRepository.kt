@@ -21,4 +21,11 @@ interface EventCategoryRepository {
     suspend fun update(category: EventCategory)
     suspend fun delete(id: Long)
     suspend fun findByName(name: String): EventCategory?
+
+    /**
+     * 关键字搜索事件分类（按分类名模糊匹配）。
+     *
+     * @param keyword 已包好 `%...%` 的关键字（与全局搜索层同款约定）
+     */
+    fun searchEventCategories(keyword: String): Flow<List<EventCategory>>
 }

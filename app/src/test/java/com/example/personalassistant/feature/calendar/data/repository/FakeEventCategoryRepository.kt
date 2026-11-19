@@ -54,6 +54,13 @@ class FakeEventCategoryRepository : EventCategoryRepository {
     override suspend fun findByName(name: String): EventCategory? =
         state.value.firstOrNull { it.name == name }
 
+    /** 全局搜索：按分类名子串匹配（去掉调用方包好的 % 通配符） */
+    override fun searchEventCategories(keyword: String): Flow<List<EventCategory>> =
+        state.map { list ->
+            val needle = keyword.removePrefix("%").removeSuffix("%")
+            list.filter { it.name.contains(needle, ignoreCase = false) }
+        }
+
     // ===== 测试辅助 helpers =====
 
     fun clear() {
