@@ -22,6 +22,7 @@ import com.example.personalassistant.feature.task.data.local.TaskDao
 import com.example.personalassistant.feature.task.data.local.TaskListDao
 import com.example.personalassistant.feature.task.data.local.TaskTagDao
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
 import dagger.Module
@@ -109,6 +110,18 @@ object CoreModule {
      */
     @Provides
     fun provideCourseSessionDao(db: AppDatabase): CourseSessionDao = db.courseSessionDao()
+
+    /**
+     * Phase 30：成绩记录 DAO 绑定（`course_records`，courses 的子表）。
+     *
+     * ⚠️ 上一笔提交（`5dba26d`）加了表与 DAO，但**漏了这个 @Provides**。
+     * 当时没暴露，是因为 `CourseRecordRepository` 还没有被任何 Hilt 入口点注入 ——
+     * Dagger 只校验「用得到的绑定」，用不到就不报。
+     * Phase 30 的「我」页把 `CourseRecordRepository` 注进 `MeViewModel`，
+     * 依赖链第一次真正走通，MissingBinding 才浮出来。
+     */
+    @Provides
+    fun provideCourseRecordDao(db: AppDatabase): CourseRecordDao = db.courseRecordDao()
 
     @Provides
     fun provideSemesterDao(db: AppDatabase): SemesterDao = db.semesterDao()

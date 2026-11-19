@@ -116,6 +116,18 @@ sealed class Screen(val route: String) {
     data object Appearance : Screen("me/appearance")
 
     /**
+     * Phase 30：成绩记录页（某门课的全部成绩）
+     *
+     *  - 入口：课程编辑页 → 「成绩记录」按钮（成绩区里）
+     *  - 行为：列出该课全部记录（按 recordedAt 倒序）+ 新增 / 修改 / 删除
+     *  - 二级页，无 BottomBar
+     */
+    data object CourseRecords : Screen("timetable/records/{courseId}") {
+        fun build(courseId: Long? = null) = "timetable/records/${courseId ?: -1L}"
+        const val ARG_COURSE_ID = "courseId"
+    }
+
+    /**
      * Phase 23：习惯打卡页
      *
      *  - 入口：清单抽屉里的「习惯」项（ChecklistDrawer，Phase 17）

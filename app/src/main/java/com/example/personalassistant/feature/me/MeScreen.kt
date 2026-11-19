@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.core.ui.components.SectionLabel
@@ -182,6 +185,14 @@ private fun MeContent(
                 value = "${"%.1f".format(state.gpaRule.scaleMax)} 分制",
                 onClick = onGpaRuleClick,
             )
+            Spacer(Modifier.height(12.dp))
+
+            // ===== Phase 30：加权统计 =====
+            WeightedStatsCard(
+                averageScore = state.weightedAverageScore,
+                gradePoint = state.weightedGradePoint,
+            )
+
             Spacer(Modifier.height(12.dp))
             ReverseResultCard(result = state.reverseResult, hasGpa = state.gpaSummary != null)
         }
@@ -419,6 +430,88 @@ private fun formatGpaText(v: Double): String {
     // 4.0 写成 "4"，4.50 写成 "4.5"，避免无意义零
     return if (v == v.toLong().toDouble()) v.toLong().toString()
     else "%.2f".format(v).trimEnd('0').trimEnd('.')
+}
+
+/**
+ * 加权统计卡（Phase 30）：加权平均分 + 加权绩点
+ *
+ * ## 为什么文案要说清是「加权」
+ *
+ * 上面的「当前 GPA」是**算术平均**（绩点 ÷ 门数），
+ * 这里两个数都是**按学分加权**的 —— 4 学分的课比 1 学分的课说话更响。
+ * 口径不同，名字就得不同，否则用户会以为这两个数应该相等。
+ *
+ * ## 没有数据时显示「暂无」而不是 0
+ *
+ * 「加权平均分 0.00」和「**还没录过成绩**」是两件事。
+ * 显示 0 会让用户以为自己是 0 分 —— 那是误导。
+ */
+@Composable
+private fun WeightedStatsCard(
+    averageScore: Double?,
+    gradePoint: Double?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                color = LocalAppSurfaces.current.paper,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .padding(16.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.me_weighted_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row {
+            WeightedValue(
+                label = stringResource(R.string.me_weighted_average_score),
+                value = averageScore?.let {
+                    stringResource(R.string.me_weighted_score_value, it)
+                } ?: stringResource(R.string.me_weighted_empty),
+                modifier = Modifier.weight(1f),
+            )
+            WeightedValue(
+                label = stringResource(R.string.me_weighted_grade_point),
+                value = gradePoint?.let {
+                    stringResource(R.string.me_weighted_grade_point_value, it)
+                } ?: stringResource(R.string.me_weighted_empty),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.me_weighted_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 加权统计卡里的一个「标签 + 数值」 */
+@Composable
+private fun WeightedValue(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 /**

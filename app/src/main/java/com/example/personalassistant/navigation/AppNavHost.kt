@@ -68,6 +68,7 @@ import com.example.personalassistant.feature.task.presentation.detail.TaskDetail
 import com.example.personalassistant.feature.task.presentation.edit.TaskEditScreen
 import com.example.personalassistant.feature.timetable.TimetableScreen
 import com.example.personalassistant.feature.timetable.presentation.edit.CourseEditScreen
+import com.example.personalassistant.feature.timetable.presentation.record.CourseRecordScreen
 import com.example.personalassistant.feature.timetable.presentation.settings.TimetableSettingsScreen
 import com.example.personalassistant.feature.timetable.presentation.ticktick.TickTickImportScreen
 
@@ -177,7 +178,26 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                 }),
             ) { entry ->
                 val courseId = entry.arguments?.getLong(Screen.EditCourse.ARG_COURSE_ID) ?: -1L
-                CourseEditScreen(courseId = courseId, onBack = { navController.popBackStack() })
+                CourseEditScreen(
+                    courseId = courseId,
+                    onBack = { navController.popBackStack() },
+                    onOpenRecords = { id -> navController.navigate(Screen.CourseRecords.build(id)) },
+                )
+            }
+
+            // === Phase 30：成绩记录页（某门课的全部成绩）===
+            composable(
+                route = Screen.CourseRecords.route,
+                arguments = listOf(navArgument(Screen.CourseRecords.ARG_COURSE_ID) {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                }),
+            ) { entry ->
+                val courseId = entry.arguments?.getLong(Screen.CourseRecords.ARG_COURSE_ID) ?: -1L
+                CourseRecordScreen(
+                    courseId = courseId,
+                    onBack = { navController.popBackStack() },
+                )
             }
 
             // === Phase 3 任务编辑页 ===

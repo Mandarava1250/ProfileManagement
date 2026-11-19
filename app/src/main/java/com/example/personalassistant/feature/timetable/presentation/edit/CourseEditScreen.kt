@@ -40,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -89,6 +90,8 @@ import com.example.personalassistant.feature.timetable.presentation.edit.compone
 fun CourseEditScreen(
     courseId: Long,
     onBack: () -> Unit,
+    // Phase 30：打开这门课的成绩记录页（独立 route，这里只给一个回调）
+    onOpenRecords: (Long) -> Unit = {},
     viewModel: CourseEditViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(courseId) { viewModel.initialize(courseId) }
@@ -288,6 +291,29 @@ fun CourseEditScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            // ====== 成绩记录入口（Phase 30）======
+            //
+            // 放在「成绩」这一区的末尾，而不是页面底部 ——
+            // 成绩记录就是「成绩」的展开，两者挨着用户才想得到。
+            //
+            // 只在**编辑已有课程**时出现：新建的课还没有 id，
+            // 成绩记录要挂在课程上（course_records.courseId → courses.id，CASCADE），
+            // 课还没保存就没有可挂的 id。
+            if (state.isEdit) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onOpenRecords(state.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.course_record_entry))
+                }
+                Text(
+                    text = stringResource(R.string.course_record_entry_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
 

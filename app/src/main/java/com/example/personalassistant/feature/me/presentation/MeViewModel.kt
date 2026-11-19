@@ -11,7 +11,10 @@ import com.example.personalassistant.feature.me.domain.usecase.GpaSummary
 import com.example.personalassistant.feature.me.domain.usecase.ReverseCalculateGpaUseCase
 import com.example.personalassistant.feature.profile.data.local.AccountIds
 import com.example.personalassistant.feature.timetable.domain.model.Course
+import com.example.personalassistant.feature.timetable.domain.model.CourseRecord
+import com.example.personalassistant.feature.timetable.domain.repository.CourseRecordRepository
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
+import com.example.personalassistant.feature.timetable.domain.usecase.CourseRecordStatistics
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +31,7 @@ import javax.inject.Inject
  *  - GPA 由 [CalculateGpaUseCase] 计算（自动排除当前学期）
  *  - 编辑"目标 GPA / 个人陈述 / GPA 规则"即时 upsert
  *  - GF 反推：把"已修学分 + 现有 GPA + 未来学分 + 目标 GPA"喂给 [ReverseCalculateGpaUseCase]
+ *  - Phase 30：把**成绩记录**接进 GPA，并算出加权平均分 / 加权绩点
  *
  * 当前只支持默认账户（[AccountIds.DEFAULT_ACCOUNT_ID]）；多账户下需要替换为 Hilt-provided
  * CurrentAccountRepository.flow。
@@ -38,6 +42,8 @@ class MeViewModel @Inject constructor(
     timetableRepository: TimetableRepository,
     private val calculateGpa: CalculateGpaUseCase,
     private val reverseCalculateGpa: ReverseCalculateGpaUseCase,
+    // Phase 30：成绩记录（`course_records`）—— 加权统计与「记录优先」的 GPA 都要它
+    private val courseRecordRepository: CourseRecordRepository,
 ) : ViewModel() {
 
     private val accountId = AccountIds.DEFAULT_ACCOUNT_ID
@@ -46,11 +52,13 @@ class MeViewModel @Inject constructor(
         profileRepository.observeProfile(accountId),
         timetableRepository.observeAllCourses(),
         timetableRepository.observeCurrentSemester(),
-    ) { profile, courses, currentSemester ->
+        courseRecordRepository.observeAllRecords(),
+    ) { profile, courses, currentSemester, records ->
         buildState(
             profile = profile,
             courses = courses,
             currentSemesterName = currentSemester?.name,
+            records = records,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -108,14 +116,31 @@ class MeViewModel @Inject constructor(
         profile: StudentProfile?,
         courses: List<Course>,
         currentSemesterName: String?,
+        records: List<CourseRecord>,
     ): MeUiState {
         val gpaTarget = profile?.gpaTarget ?: 4.0
         val resumeText = profile?.resumeText.orEmpty()
         val gpaRule = profile?.gpaRule ?: GpaRule.DEFAULT
+
+        // ===== Phase 30：成绩记录接进 GPA =====
+        //
+        // 「courseId → 该课的全部记录」。有了它，[CalculateGpaUseCase] 才知道
+        // 哪门课的成绩以「最新那条记录」为准、哪门课要回落到 courses 自己的绩点。
+        val recordsByCourse: Map<Long, List<CourseRecord>> = records.groupBy { it.courseId }
+
         val gpaSummary = calculateGpa(
             courses = courses,
             excludedSemester = currentSemesterName,
             // 上限跟学校制式走 —— 5.0 制的 4.5 绩点不该被当成越界丢掉
+            rule = gpaRule,
+            recordsByCourse = recordsByCourse,
+        )
+
+        // ===== 加权统计（加权平均分 / 加权绩点）=====
+        val weighted = weightedStatistics(
+            courses = courses,
+            excludedSemester = currentSemesterName,
+            records = records,
             rule = gpaRule,
         )
 
@@ -142,12 +167,65 @@ class MeViewModel @Inject constructor(
             gpaTarget = gpaTarget,
             gpaRule = gpaRule,
             gpaSummary = gpaSummary,
+            weightedAverageScore = weighted.averageScore,
+            weightedGradePoint = weighted.gradePoint,
             reverseResult = reverse,
             currentSemesterName = currentSemesterName,
             resumeText = resumeText,
         )
     }
+
+    /**
+     * 加权平均分 / 加权绩点
+     *
+     * ## 口径
+     *
+     * - **课程集合与 GPA 一致**：排除当前学期（在修的课还没出分）
+     * - **每门课只取「现有成绩」**（`recordedAt` 最新那条）——
+     *   否则一门课的期初 / 期中 / 期末会被**重复计权**（4 学分的课算了两遍）
+     * - **学分 ≤ 0 的记录不参与**（与 `courses` 侧 GPA 口径一致）
+     *
+     * ## 为什么没有记录时是 `null` 而不是 0
+     *
+     * 「平均分 0 分」和「**没有录过成绩**」是两件完全不同的事。
+     * 返回 0 会让界面显示「加权平均分 0.00」，用户以为自己是 0 分 —— 那是**误导**。
+     * 所以这里返回 `null`，界面显示「暂无」。
+     */
+    private fun weightedStatistics(
+        courses: List<Course>,
+        excludedSemester: String?,
+        records: List<CourseRecord>,
+        rule: GpaRule,
+    ): WeightedStatistics {
+        // 与 GPA 同一批课：排除当前学期
+        val eligibleCourseIds = courses
+            .filter { excludedSemester == null || it.semester != excludedSemester }
+            .map { it.id }
+            .toSet()
+
+        // 每门课取「现有成绩」（最新那条），再筛掉学分 ≤ 0 的
+        val currentRecords = CourseRecordStatistics.currentRecordsByCourse(records)
+            .values
+            .filter { it.courseId in eligibleCourseIds }
+        val eligible = CourseRecordStatistics.eligibleForWeighted(currentRecords)
+
+        return WeightedStatistics(
+            averageScore = CourseRecordStatistics.weightedAverageScore(eligible),
+            gradePoint = CourseRecordStatistics.weightedGradePoint(eligible, rule),
+        )
+    }
 }
+
+/**
+ * 加权统计结果
+ *
+ * @param averageScore 加权平均分（null = 没有可统计的成绩记录）
+ * @param gradePoint 加权绩点（null = 没有可统计的成绩记录）
+ */
+data class WeightedStatistics(
+    val averageScore: Double? = null,
+    val gradePoint: Double? = null,
+)
 
 data class MeUiState(
     /** 目标 GPA（用户输入） */
@@ -156,6 +234,19 @@ data class MeUiState(
     val gpaRule: GpaRule = GpaRule.DEFAULT,
     /** GPA 计算结果（null = 没有有效成绩） */
     val gpaSummary: GpaSummary? = null,
+    /**
+     * 加权平均分（Phase 30）
+     *
+     * null = 没有录过成绩记录 —— 界面显示「暂无」，**不是 0**。
+     */
+    val weightedAverageScore: Double? = null,
+    /**
+     * 加权绩点（Phase 30）
+     *
+     * 与 [gpaSummary] 的普通 GPA 口径不同：这里是**按学分加权**的，
+     * 而且只统计有成绩记录的课程。null = 没有可统计的数据。
+     */
+    val weightedGradePoint: Double? = null,
     /** GF 反推结果（null = 还没算，比如没有 GPA 数据） */
     val reverseResult: GpaReverseResult? = null,
     /** 当前学期（用于显示"已排除 X"） */

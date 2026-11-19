@@ -103,6 +103,55 @@
     <string name="course_new_title">新增课程</string>
     <string name="course_edit_title">编辑课程</string>
 
+    <!-- Phase 30：成绩记录页（course_records） -->
+    <string name="course_record_title">成绩记录</string>
+    <string name="course_record_entry">成绩记录</string>
+    <string name="course_record_entry_desc">查看并录入这门课每一次的成绩</string>
+    <string name="course_record_empty_title">还没有成绩记录</string>
+    <string name="course_record_empty_desc">记录每一次考试的成绩，之后就能对比初学与现在的差距</string>
+    <string name="course_record_add">添加记录</string>
+    <string name="course_record_create_title">新增成绩记录</string>
+    <string name="course_record_edit_title">修改成绩记录</string>
+    <string name="course_record_field_score">分数（0-100）</string>
+    <string name="course_record_field_credit">学分</string>
+    <string name="course_record_field_type">类型</string>
+    <string name="course_record_field_time">记录时间</string>
+    <string name="course_record_field_note">备注</string>
+    <string name="course_record_type_initial">初学</string>
+    <string name="course_record_type_midterm">期中</string>
+    <string name="course_record_type_final">期末</string>
+    <string name="course_record_type_makeup">补考</string>
+    <string name="course_record_type_unknown">未知类型</string>
+    <string name="course_record_error_score_empty">请填写分数</string>
+    <string name="course_record_error_score_not_number">分数必须是数字</string>
+    <string name="course_record_error_score_range">分数必须在 0~100 之间</string>
+    <string name="course_record_error_credit_empty">请填写学分</string>
+    <string name="course_record_error_credit_invalid">学分必须是不小于 0 的数字</string>
+    <string name="course_record_delete_confirm_title">删除这条成绩记录？</string>
+    <string name="course_record_delete_confirm_desc">删除后无法恢复</string>
+    <string name="course_record_pick_date">改日期</string>
+    <string name="course_record_pick_time">改时间</string>
+    <string name="course_record_compare_title">初学 vs 现有</string>
+    <string name="course_record_compare_empty">还没有成绩记录</string>
+    <string name="course_record_compare_single">只有一条记录，再记一次才能对比</string>
+    <string name="course_record_compare_initial_label">初学</string>
+    <string name="course_record_compare_current_label">现有</string>
+    <string name="course_record_compare_score_diff">分数差 %1$s</string>
+    <string name="course_record_compare_grade_point_diff">绩点差 %1$s</string>
+    <string name="course_record_compare_score_pair">%1$s → %2$s</string>
+    <string name="course_record_compare_grade_point_pair">%1$s → %2$s</string>
+    <string name="course_record_grade_point_value">%1$.1f</string>
+    <string name="course_record_score_value">%1$s</string>
+
+    <!-- Phase 30：「我」页加权统计（加权平均分 / 加权绩点） -->
+    <string name="me_weighted_title">加权统计</string>
+    <string name="me_weighted_average_score">加权平均分</string>
+    <string name="me_weighted_grade_point">加权绩点</string>
+    <string name="me_weighted_empty">暂无</string>
+    <string name="me_weighted_desc">按学分加权，只统计录了成绩记录的课程</string>
+    <string name="me_weighted_score_value">%1$.2f</string>
+    <string name="me_weighted_grade_point_value">%1$.2f</string>
+
     <!-- Phase 14：统一空态文案 -->
     <string name="empty_tasks_title">还没有任务</string>
     <string name="empty_tasks_desc">创建第一条任务，把要做的事放进象限里</string>

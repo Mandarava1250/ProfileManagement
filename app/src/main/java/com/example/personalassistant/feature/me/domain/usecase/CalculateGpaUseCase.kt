@@ -48,10 +48,18 @@ import javax.inject.Inject
  * @param recordsByCourse 成绩记录（courseId → 该课的全部记录）；
  *        **某门课有记录时用记录（取最新那条），没有才回落到 `courses`**。
  *        默认空 Map = 全部走 `courses`（改造前的行为）
+ *
+ * ## 为什么是 `open`
+ *
+ * 项目约定「Fake 优先、不引 mockk / mockito」——
+ * 「我」页的 ViewModel 测试要验证「`recordsByCourse` 真的传进来了」，
+ * 就得能**看见**这次调用的入参。
+ * 把类与 [invoke] 标成 `open`，测试就能继承它、记下入参再调 `super` ——
+ * 零 mock 依赖，也不用把纯函数拆成接口（那会把 Hilt 绑定图也搅进来）。
  */
-class CalculateGpaUseCase @Inject constructor() {
+open class CalculateGpaUseCase @Inject constructor() {
 
-    operator fun invoke(
+    open operator fun invoke(
         courses: List<Course>,
         excludedSemester: String?,
         rule: GpaRule = GpaRule.DEFAULT,
