@@ -184,4 +184,37 @@ class GpaRuleTest {
         assertFalse("5.0 制下 5.1 仍然越界", r.isGradePointInRange(5.1))
         assertFalse("负绩点非法", r.isGradePointInRange(-0.1))
     }
+
+    // ===== Phase 30：小数分数的换算（Double 重载） =====
+
+    @Test
+    fun `scoreToGradePoint 小数版与整数版对整数分数结果一致`() {
+        // 分数段下界都是整数 → 两个版本判定的是同一批分数
+        val r = GpaRule.DEFAULT
+        (0..100).forEach { score ->
+            assertEquals(
+                "分数 $score 在两个重载下必须一致",
+                r.scoreToGradePoint(score),
+                r.scoreToGradePoint(score.toDouble()),
+                0.0,
+            )
+        }
+    }
+
+    @Test
+    fun `scoreToGradePoint 小数版不四舍五入`() {
+        // 89.5 四舍五入成 90 → 4.0，但按分数段语义它落在 80 段 → 3.0
+        val r = GpaRule.DEFAULT
+        assertEquals(3.0, r.scoreToGradePoint(89.5), 0.0)
+        assertEquals(3.0, r.scoreToGradePoint(89.999), 0.0)
+        assertEquals(4.0, r.scoreToGradePoint(90.0), 0.0)
+        assertEquals(4.0, r.scoreToGradePoint(90.001), 0.0)
+    }
+
+    @Test
+    fun `scoreToGradePoint 小数版低于最低段落落回 scaleMin`() {
+        val r = GpaRule.DEFAULT
+        assertEquals(0.0, r.scoreToGradePoint(59.9), 0.0)
+        assertEquals(0.0, r.scoreToGradePoint(0.0), 0.0)
+    }
 }

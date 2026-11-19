@@ -1,7 +1,9 @@
 package com.example.personalassistant.feature.timetable.di
 
+import com.example.personalassistant.feature.timetable.data.repository.CourseRecordRepositoryImpl
 import com.example.personalassistant.feature.timetable.data.repository.TimetableRepositoryImpl
 import com.example.personalassistant.feature.timetable.data.repository.TimeSlotRepositoryImpl
+import com.example.personalassistant.feature.timetable.domain.repository.CourseRecordRepository
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import com.example.personalassistant.feature.timetable.domain.repository.TimeSlotRepository
 import dagger.Binds
@@ -28,4 +30,11 @@ abstract class TimetableModule {
     abstract fun bindTimeSlotRepository(
         impl: TimeSlotRepositoryImpl
     ): TimeSlotRepository
+
+    /** Phase 30：成绩记录仓储（`course_records`） */
+    @Binds
+    @Singleton
+    abstract fun bindCourseRecordRepository(
+        impl: CourseRecordRepositoryImpl
+    ): CourseRecordRepository
 }

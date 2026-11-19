@@ -1,10 +1,13 @@
 package com.example.personalassistant.feature.timetable.data.mapper
 
+import com.example.personalassistant.core.academic.CourseRecordType
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseWithSessionRow
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.timetable.domain.model.Course
+import com.example.personalassistant.feature.timetable.domain.model.CourseRecord
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 
@@ -141,11 +144,50 @@ fun SemesterEntity.toDomain(): Semester = Semester(
     isCurrent = isCurrent,
     createdAt = createdAt,
 )
-
 fun Semester.toEntity(): SemesterEntity = SemesterEntity(
     name = name,
     startDate = startDate,
     endDate = endDate,
     isCurrent = isCurrent,
     createdAt = createdAt,
+)
+
+/**
+ * 成绩记录 Entity ↔ Domain 互转（Phase 30）
+ *
+ * ## 类型字符串认不出来时怎么办
+ *
+ * 库里存的 `type` 可能是无法识别的字符串（老备份被手改过、未来的新版本写了新类型）。
+ * 这里**不猜** —— 认不出来就是 `null`，由领域层表达成「未知类型」。
+ *
+ * 猜一个（比如默认 `INITIAL`）会让这条记录被当成「初学成绩」参与对比 ——
+ * 那是**静默算错**，而 `null` 只是让这条记录不进「初学」候选，损失小得多。
+ */
+fun CourseRecordEntity.toDomain(): CourseRecord = CourseRecord(
+    id = id,
+    courseId = courseId,
+    semester = semester,
+    score = score,
+    credit = credit,
+    type = CourseRecordType.fromStorage(type),
+    recordedAt = recordedAt,
+    note = note,
+)
+
+/**
+ * 成绩记录 Domain → Entity（Phase 30）
+ *
+ * `type` 为 `null`（未知类型）时**写回原始字符串都写不出来** ——
+ * 这里落成空串，表示「类型未知」。它只可能出现在「读进来是未知 → 原样写回去」的路径上，
+ * 正常流程不会产生这种行（新建记录时类型一定是四个已知值之一）。
+ */
+fun CourseRecord.toEntity(): CourseRecordEntity = CourseRecordEntity(
+    id = id,
+    courseId = courseId,
+    semester = semester,
+    score = score,
+    credit = credit,
+    type = type?.storageValue.orEmpty(),
+    recordedAt = recordedAt,
+    note = note,
 )

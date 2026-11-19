@@ -73,6 +73,31 @@ data class GpaRule(
     }
 
     /**
+     * 把百分制分数翻成绩点（分数**可以是小数**）
+     *
+     * ## 为什么需要这个重载
+     *
+     * `course_records.score` 存的是 `Double`（百分制分数，允许 89.5 这种小数），
+     * 而 [scoreToGradePoint] 只收 `Int`。调用方若自己写 `roundToInt()` 就会出错：
+     * **89.5 四舍五入成 90 → 4.0 绩点**，而按分数段语义 89.5 落在「80 段」→ 3.0。
+     * 一分之差就是 1.0 绩点的差距，不能靠四舍五入。
+     *
+     * ## 与 Int 版**完全等价**
+     *
+     * 分数段的下界（[GradeMapping.minScore]）都是整数，所以
+     * 「`score >= 段下界`」在两个版本里判定的是**同一批分数**：
+     * - `89.9`：Int 版取 89（落在 80 段）；Double 版 89.9 ≥ 80 且 < 90（同样落在 80 段）✓
+     * - `90.0`：Int 版 90 ≥ 90（落在 90 段）；Double 版同理 ✓
+     *
+     * 换句话说，Double 版**不截断、不四舍五入**，只是把「落在哪一段」这件事
+     * 做得更精确。
+     */
+    fun scoreToGradePoint(score: Double): Double {
+        val sorted = gradingScale.sortedByDescending { it.minScore }
+        return sorted.firstOrNull { score >= it.minScore }?.gradePoint ?: scaleMin
+    }
+
+    /**
      * 把绩点翻成最近的百分制分数下界（用于反查 UI 显示）
      *
      * 多个分数段映射到同一个绩点时取其中最高的 minScore（最贴近该绩点的分数）。

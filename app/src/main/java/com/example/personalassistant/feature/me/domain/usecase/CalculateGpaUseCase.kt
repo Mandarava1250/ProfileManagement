@@ -2,6 +2,8 @@ package com.example.personalassistant.feature.me.domain.usecase
 
 import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.timetable.domain.model.Course
+import com.example.personalassistant.feature.timetable.domain.model.CourseRecord
+import com.example.personalassistant.feature.timetable.domain.usecase.CourseRecordStatistics
 import javax.inject.Inject
 
 /**
@@ -24,6 +26,16 @@ import javax.inject.Inject
  * GPA 却算不出来。规则里的 `scaleMax` 就是这条上限的唯一真相源，
  * 落库侧（课程编辑页）与计算侧（本类）必须用同一把尺子。
  *
+ * ## Phase 30：成绩记录**优先**，没有才回落 `courses`
+ *
+ * 有了 `course_records` 之后，一门课的成绩以「最新那条记录」为准。
+ * 但**不能只认记录** —— 老用户（以及导入老备份的用户）可能整门课都没有记录，
+ * 那时必须回落到 `courses.gradePoint` / `courses.credit`。
+ *
+ * ⚠️ **这条回落是硬要求**：不回落的话，老用户装上新版 GPA 直接变 0，
+ * 那是能把用户吓到的回归。「这门课有没有记录」由 [recordsByCourse] 决定，
+ * 没传这个参数（默认空 Map）时行为与改造前**完全一致**。
+ *
  * ## 边界
  * - 没有任何课贡献有效数据时返回 `null`（UI 显示"暂无成绩"）
  * - 至少一门课有效才返回计算结果
@@ -33,6 +45,9 @@ import javax.inject.Inject
  * @param excludedSemester 要排除的学期名（通常传当前学期 `Semester.isCurrent` 的那个）；
  *        `null` 表示"不按学期排除"（如学期为空的早期用户）
  * @param rule 学校绩点规则（决定绩点合法区间）；默认 4.0 制
+ * @param recordsByCourse 成绩记录（courseId → 该课的全部记录）；
+ *        **某门课有记录时用记录（取最新那条），没有才回落到 `courses`**。
+ *        默认空 Map = 全部走 `courses`（改造前的行为）
  */
 class CalculateGpaUseCase @Inject constructor() {
 
@@ -40,10 +55,11 @@ class CalculateGpaUseCase @Inject constructor() {
         courses: List<Course>,
         excludedSemester: String?,
         rule: GpaRule = GpaRule.DEFAULT,
+        recordsByCourse: Map<Long, List<CourseRecord>> = emptyMap(),
     ): GpaSummary? {
         val eligible = courses.asSequence()
             .filter { course -> excludedSemester == null || course.semester != excludedSemester }
-            .mapNotNull { it.toEligiblePair(rule) }
+            .mapNotNull { it.toEligiblePair(rule, recordsByCourse) }
             .toList()
 
         if (eligible.isEmpty()) return null
@@ -64,11 +80,33 @@ class CalculateGpaUseCase @Inject constructor() {
     /**
      * 把课程转成可纳入计算的 (credit, gradePoint) 二元组
      *
+     * **有成绩记录时以记录为准**（取 `recordedAt` 最新的那条），
+     * 没有记录才回落到 `courses` 自己的 `credit` / `gradePoint`。
+     *
      * 不满足下列任一条件返回 `null`：
      *  - credit 不为 null 且 > 0
-     *  - gradePoint 不为 null 且落在规则允许的区间内（`[0, rule.scaleMax]`）
+     *  - gradePoint 落在规则允许的区间内（`[0, rule.scaleMax]`）
+     *
+     * ## 记录侧的绩点是**实时换算**的
+     *
+     * 记录表里没有绩点列，绩点由 `score` 按**当前**规则换算 ——
+     * 用户改了学校制式，成绩立刻按新制式重算。
      */
-    private fun Course.toEligiblePair(rule: GpaRule): Pair<Double, Double>? {
+    private fun Course.toEligiblePair(
+        rule: GpaRule,
+        recordsByCourse: Map<Long, List<CourseRecord>>,
+    ): Pair<Double, Double>? {
+        val record = recordsByCourse[id]
+            ?.let { CourseRecordStatistics.currentRecord(it) }
+        if (record != null) {
+            val recordCredit = record.credit
+            if (recordCredit <= 0.0) return null
+            val recordGradePoint = rule.scoreToGradePoint(record.score)
+            if (!rule.isGradePointInRange(recordGradePoint)) return null
+            return recordCredit to recordGradePoint
+        }
+
+        // 回落：这门课没有成绩记录 → 用 courses 自己的成绩（改造前的行为）
         val c = credit ?: return null
         val g = gradePoint ?: return null
         if (c <= 0.0) return null

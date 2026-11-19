@@ -92,7 +92,9 @@ class Migration_21_22Test {
     }
 
     @Test
-    fun `App 数据库版本已经升到 22`() {
-        assertEquals(22, APP_DATABASE_VERSION)
+    fun `App 数据库版本至少已经升到 22`() {
+        // Phase 30 又升到了 23 —— 这里只要求「至少到 22」，
+        // 精确的版本断言放在 Migration_22_23Test 里（版本号只该由最新那个迁移来守）。
+        assertTrue(APP_DATABASE_VERSION >= 22)
     }
 }

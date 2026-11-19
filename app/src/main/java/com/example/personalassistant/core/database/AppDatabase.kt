@@ -34,6 +34,8 @@ import com.example.personalassistant.feature.task.data.local.TaskTagDao
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordDao
+import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
@@ -51,12 +53,12 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 22
+const val APP_DATABASE_VERSION = 23
 
 /**
  * App 主数据库
  *
- * 20 张表：
+ * 21 张表：
  * 1. courses          - 课程
  * 2. semesters        - 学期
  * 3. tasks            - 任务（Phase 16：加清单归属 / 父任务 / 金额 / 时间段 / 完成时间 / 置顶 7 列）
@@ -77,6 +79,7 @@ const val APP_DATABASE_VERSION = 22
  * 18. coin_pools      - 零钱池（批次 C：账户零用钱余额，可负；accountId 唯一 + 外键 → user_profiles）
  * 19. coin_pool_settlements - 零钱池日切结算流水（批次 D：每天一行；accountId+date 唯一 + 外键 → user_profiles）
  * 20. course_sessions - 课时（Phase 28 P1：一门课的多个上课时段；courseId 外键 → courses，删课连带删）
+ * 21. course_records  - 成绩记录（Phase 30：一门课的多次成绩；courseId 外键 → courses，删课连带删）
  *
  * ⚠️ schema 变更必须按以下流程：
  *   1. 修改对应 Entity
@@ -91,6 +94,8 @@ const val APP_DATABASE_VERSION = 22
         SemesterEntity::class,
         // 课表 · 课时（Phase 28 P1：一门课多课时）
         CourseSessionEntity::class,
+        // 课表 · 成绩记录（Phase 30：一门课多成绩）
+        CourseRecordEntity::class,
         // 任务（Phase 16：sub_tasks 已并入 tasks）
         TaskEntity::class,
         TaskListEntity::class,
@@ -137,12 +142,15 @@ const val APP_DATABASE_VERSION = 22
     // （空串 = 沿用课程级），并把课程级的值回填进存量课时。
     // v22（Phase 29 周次下沉到课时）：course_sessions 加 weeks 一列（**可空**，null = 沿用课程级）。
     // 刻意不设 NOT NULL：存量行天然是 NULL = 沿用课程级，**不需要回填**，渲染结果与迁移前一致。
+    // v23（Phase 30 学业链数据层）：新建 course_records（成绩记录，一门课多成绩；
+    // courseId 外键 → courses，删课连带删）。并把存量 courses 的成绩搬成 INITIAL 记录。
     version = APP_DATABASE_VERSION,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun courseDao(): CourseDao
     abstract fun courseSessionDao(): CourseSessionDao
+    abstract fun courseRecordDao(): CourseRecordDao
     abstract fun semesterDao(): SemesterDao
     abstract fun taskDao(): TaskDao
     abstract fun taskListDao(): TaskListDao
@@ -189,6 +197,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_19_20,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
+                MIGRATION_22_23,
             )
     }
 }
