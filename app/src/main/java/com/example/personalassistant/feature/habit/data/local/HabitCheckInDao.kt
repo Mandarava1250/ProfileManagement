@@ -40,6 +40,16 @@ interface HabitCheckInDao {
     )
     suspend fun getRange(habitId: Long, start: Long, end: Long): List<HabitCheckInEntity>
 
+    /**
+     * 某习惯的**全部**打卡记录（不限时间范围）。
+     *
+     * Phase 30：「历史最长连续纪录」要跨全部历史算，
+     * 而 [observeRange] 只能查一个时间窗 —— 纪录被年份窗口截断，
+     * 就变成了「今年的最长」而不是「历史最长」。
+     */
+    @Query("SELECT * FROM habit_checkins WHERE habitId = :habitId ORDER BY `date` ASC")
+    fun observeAllForHabit(habitId: Long): Flow<List<HabitCheckInEntity>>
+
     /** 某一天所有习惯的打卡记录（「今日」列表用） */
     @Query("SELECT * FROM habit_checkins WHERE `date` = :date")
     fun observeByDate(date: Long): Flow<List<HabitCheckInEntity>>

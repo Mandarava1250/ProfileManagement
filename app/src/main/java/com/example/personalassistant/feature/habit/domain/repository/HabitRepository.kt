@@ -50,6 +50,15 @@ interface HabitRepository {
     /** 观察某习惯在闭区间 [start, end] 内的打卡记录 */
     fun observeCheckIns(habitId: Long, start: Long, end: Long): Flow<List<HabitCheckIn>>
 
+    /**
+     * 观察某习惯的**全部**打卡记录（不限时间范围）。
+     *
+     * Phase 30：「历史最长连续纪录」要跨全部历史算 ——
+     * [observeCheckIns] 只能查一个时间窗（习惯页按年 / 月取），
+     * 纪录被那个窗口截断就变成了「今年的最长」。
+     */
+    fun observeAllCheckIns(habitId: Long): Flow<List<HabitCheckIn>>
+
     /** 观察某一天**所有习惯**的打卡记录（「今日」列表用） */
     fun observeCheckInsOn(date: Long): Flow<List<HabitCheckIn>>
 

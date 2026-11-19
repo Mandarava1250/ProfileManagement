@@ -4,6 +4,7 @@ package com.example.personalassistant.feature.habit.domain.model
  * Phase 23：习惯统计（聚合输出）
  *
  * - [streak]：连续达成的周期数（天 / 周，见 [streakUnit]）
+ * - [longestStreak]：历史最长连续纪录（**打卡口径**，单位恒为天）
  * - [monthCells]：月度打卡表（每一天一格）
  * - [heatmapWeeks]：年度热力图（按周切分，每格一天）
  */
@@ -11,6 +12,15 @@ data class HabitStats(
     val habit: Habit,
     val streak: Int,
     val streakUnit: StreakUnit,
+    /**
+     * 历史最长连续纪录（打卡口径：当天有打卡记录且 count > 0 就算一天）。
+     *
+     * 与 [streak] 的口径不同：[streak] 数的是「连续**达成目标**的天数」，
+     * 这里数的是「连续**打卡**的天数」—— 打了卡但没凑够目标也算一天。
+     *
+     * 单位恒为「天」：每周 N 次的习惯，打卡粒度仍然是天。
+     */
+    val longestStreak: Int,
     /** 今天已累计次数 */
     val todayCount: Int,
     /** 今天是否达成目标 */

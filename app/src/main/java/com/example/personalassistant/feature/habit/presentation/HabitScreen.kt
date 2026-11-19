@@ -39,11 +39,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.SectionLabel
 import com.example.personalassistant.core.ui.components.ThinDivider
@@ -188,9 +191,20 @@ fun HabitScreen(
                             text = stats.habit.name,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
+                            // 名字可能很长 —— 让它自己收缩，别把后面的统计挤出屏幕
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Text(
                             text = " · 本周达成 ${(state.weekCompletionRate(today) * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // Phase 30：历史最长连续纪录 —— 当前连续会被断掉，纪录不会，
+                        // 它是用户「我坚持过多久」的那份底气，所以跟当前连续并排显示。
+                        Text(
+                            text = " · ${stringResource(R.string.habit_longest_streak, stats.longestStreak)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

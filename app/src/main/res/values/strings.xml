@@ -71,6 +71,10 @@
     <string name="calendar_view_week">周视图</string>
     <string name="calendar_view_day">日视图</string>
 
+    <!-- 习惯 -->
+    <!-- Phase 30：习惯页统计区的「历史最长连续纪录」 -->
+    <string name="habit_longest_streak">最长连续 %1$d 天</string>
+
     <!-- Notification Channels -->
     <string name="channel_course_name">课程提醒</string>
     <string name="channel_course_desc">上课前 N 分钟自动提醒</string>

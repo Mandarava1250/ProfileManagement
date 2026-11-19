@@ -72,6 +72,9 @@ class HabitRepositoryImpl @Inject constructor(
     ): Flow<List<HabitCheckIn>> =
         checkInDao.observeRange(habitId, start, end).map { list -> list.map { it.toDomain() } }
 
+    override fun observeAllCheckIns(habitId: Long): Flow<List<HabitCheckIn>> =
+        checkInDao.observeAllForHabit(habitId).map { list -> list.map { it.toDomain() } }
+
     override fun observeCheckInsOn(date: Long): Flow<List<HabitCheckIn>> =
         checkInDao.observeByDate(date).map { list -> list.map { it.toDomain() } }
 

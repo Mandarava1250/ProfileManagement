@@ -66,6 +66,12 @@ class FakeHabitRepository : HabitRepository {
     override fun observeCheckIns(habitId: Long, start: Long, end: Long): Flow<List<HabitCheckIn>> =
         checkInsState.map { list -> list.filter { it.habitId == habitId && it.date in start..end } }
 
+    /** 全部历史打卡记录（Phase 30：最长连续纪录不能被时间窗截断） */
+    override fun observeAllCheckIns(habitId: Long): Flow<List<HabitCheckIn>> =
+        checkInsState.map { list ->
+            list.filter { it.habitId == habitId }.sortedBy { it.date }
+        }
+
     override fun observeCheckInsOn(date: Long): Flow<List<HabitCheckIn>> =
         checkInsState.map { list -> list.filter { it.date == date } }
 

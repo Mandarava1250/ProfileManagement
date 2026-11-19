@@ -11,6 +11,10 @@ import javax.inject.Inject
 /**
  * Phase 23：观察单个习惯的统计（连续天数 / 月度打卡表 / 年度热力图）。
  *
+ * Phase 30：加了一条**全部历史**的打卡流 —— 「历史最长连续纪录」要跨年算，
+ * 靠 [HabitRepository.observeCheckIns] 那个年份窗口是算不出来的
+ * （窗口截断后得到的只是「今年的最长」）。
+ *
  * @param habitId 习惯 id
  * @param year 热力图与月度表显示的年份
  * @param month 月度表显示的月份（1..12）
@@ -33,8 +37,9 @@ class ObserveHabitStatsUseCase @Inject constructor(
         return combine(
             repository.observeHabitById(habitId),
             repository.observeCheckIns(habitId, rangeStart, rangeEnd),
-        ) { habit, checkIns ->
-            habit?.let { buildHabitStats(it, checkIns, year, month, today) }
+            repository.observeAllCheckIns(habitId),
+        ) { habit, checkIns, allCheckIns ->
+            habit?.let { buildHabitStats(it, checkIns, allCheckIns, year, month, today) }
         }
     }
 }

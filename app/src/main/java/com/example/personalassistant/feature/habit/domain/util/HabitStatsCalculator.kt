@@ -97,6 +97,85 @@ fun computeWeeklyStreak(
 }
 
 /**
+ * 连续**打卡**天数（打卡口径：当天有打卡记录且 count > 0 就算一天）。
+ *
+ * ## 与 [computeDailyStreak] 的口径差别
+ *
+ * - [computeDailyStreak] 数的是「连续**达成目标**的天数」（count ≥ targetCount）——
+ *   这是习惯页顶栏那句「连续 N 天」用的口径。
+ * - 这里数的是「连续**打卡**的天数」（count > 0）—— 打了卡但没凑够目标，也算一天。
+ *
+ * 「历史最长连续纪录」用后者：用户对「我连着多少天没断过」的直觉是
+ * 「每天都来了」，而不是「每天都达标」—— 没达标的日子毕竟还是打了卡。
+ *
+ * ## 语义
+ *
+ * - **今天还没打卡不算断**：从**昨天**开始往前数 —— 今天还有机会，
+ *   提前判「断了」会让用户晚上打卡前一直看着 0。
+ * - 相邻两天日期差 1 天才接得上；差 2 天（隔一天）就断成两段。
+ *
+ * @param dayCounts 日期（当天 00:00 毫秒）→ 当天累计次数
+ * @param today 今天 00:00 的毫秒时间戳
+ */
+fun computeCheckInStreak(
+    dayCounts: Map<Long, Int>,
+    today: Long,
+): Int {
+    val checkInDates = dayCounts.toCheckInDates()
+    if (checkInDates.isEmpty()) return 0
+    val todayDate = HabitDates.toLocalDate(today)
+    // 今天还没打卡 → 以昨天为终点（今天还有机会）
+    val end = if (todayDate in checkInDates) todayDate else todayDate.minusDays(1)
+    var streak = 0
+    var cursor = end
+    while (cursor in checkInDates) {
+        streak++
+        cursor = cursor.minusDays(1)
+    }
+    return streak
+}
+
+/**
+ * 历史最长连续纪录（打卡口径）。
+ *
+ * 把所有打卡日按日期升序排掉空日，切成若干「连续段」
+ * （相邻两天日期差恰好 1 天的区间），取最长的一段的长度。
+ *
+ * ## 为什么「当前连续」本身也算一段
+ *
+ * 用户今天正在连着第 30 天时，这一段就是当前连续 —— 它必须能刷新纪录，
+ * 否则用户明明正在创造纪录却看不到数字变大。
+ * 实现上把当前段一起取 max（[computeCheckInStreak] 算出来的那段），
+ * 把这条口径明明白白写进代码，而不是靠「它碰巧也在历史各段里」这种隐式保证。
+ *
+ * ## 为什么按「天」而不是按「周」
+ *
+ * 每周 N 次的习惯，打卡粒度仍然是「天」—— 记录本来就是一天一条，
+ * 不因为目标是每周的就改成按周算（否则「每周 3 次」的习惯没法说「连着多少天」）。
+ *
+ * @param dayCounts **全部历史**的 日期 → 当天累计次数
+ *   （不能只给一年的时间窗 —— 纪录被窗口截断就变成了「今年的最长」）
+ * @param today 今天 00:00 的毫秒时间戳
+ */
+fun computeLongestStreak(
+    dayCounts: Map<Long, Int>,
+    today: Long,
+): Int {
+    val dates = dayCounts.toCheckInDates().sorted()
+    var longest = 0
+    var run = 0
+    var previous: LocalDate? = null
+    for (date in dates) {
+        // 与前一天恰好差 1 天才接得上，否则另起一段
+        run = if (previous != null && previous.plusDays(1) == date) run + 1 else 1
+        if (run > longest) longest = run
+        previous = date
+    }
+    // 当前连续本身也算一段
+    return maxOf(longest, computeCheckInStreak(dayCounts, today))
+}
+
+/**
  * 按周聚合：周一 00:00 → 该周累计次数。
  */
 fun aggregateByWeek(dayCounts: Map<Long, Int>): Map<Long, Int> {
@@ -191,7 +270,9 @@ fun heatmapLevel(count: Int, targetCount: Int, met: Boolean): Int {
  * 把「习惯 + 打卡记录」组装成统计结果（纯函数，方便单测）。
  *
  * @param habit 习惯定义
- * @param checkIns 该习惯的打卡记录（时间范围内）
+ * @param checkIns 该习惯在**显示窗口**内的打卡记录（月度表 / 热力图用）
+ * @param allCheckIns 该习惯的**全部历史**打卡记录（最长连续纪录用）
+ *   —— 纪录不能被年份窗口截断，否则就变成了「今年的最长」而不是「历史最长」
  * @param year 月度表 / 热力图显示的年份
  * @param month 月度表显示的月份（1..12）
  * @param today 今天 00:00 的毫秒时间戳
@@ -199,11 +280,13 @@ fun heatmapLevel(count: Int, targetCount: Int, met: Boolean): Int {
 fun buildHabitStats(
     habit: Habit,
     checkIns: List<HabitCheckIn>,
+    allCheckIns: List<HabitCheckIn>,
     year: Int,
     month: Int,
     today: Long,
 ): HabitStats {
     val dayCounts = checkIns.associate { it.date to it.count }
+    val allDayCounts = allCheckIns.associate { it.date to it.count }
     val weekly = habit.targetType == HabitTargetType.WEEKLY
     val streak = if (weekly) {
         computeWeeklyStreak(
@@ -219,6 +302,7 @@ fun buildHabitStats(
         habit = habit,
         streak = streak,
         streakUnit = if (weekly) StreakUnit.WEEK else StreakUnit.DAY,
+        longestStreak = computeLongestStreak(allDayCounts, today),
         todayCount = todayCount,
         todayMet = isTargetMet(todayCount, habit.targetCount),
         monthCells = buildMonthGrid(year, month, dayCounts, habit.targetCount, weekly),
@@ -247,3 +331,15 @@ private fun metFlag(
 /** 把「毫秒 → 次数」的映射按本地日期归一 */
 private fun Map<Long, Int>.toLocalDateCounts(): Map<LocalDate, Int> =
     entries.associate { HabitDates.toLocalDate(it.key) to it.value }
+
+/**
+ * 打卡日的日期集合（count > 0 的日子）。
+ *
+ * count = 0 的行在 DAO 里减到 0 时会被删掉，但备份导入可能留下这种行 ——
+ * 统一按「这天没打卡」处理，否则会算出一个「打过卡但次数是 0」的假连续段。
+ */
+private fun Map<Long, Int>.toCheckInDates(): Set<LocalDate> =
+    entries
+        .filter { it.value > 0 }
+        .map { HabitDates.toLocalDate(it.key) }
+        .toSet()
