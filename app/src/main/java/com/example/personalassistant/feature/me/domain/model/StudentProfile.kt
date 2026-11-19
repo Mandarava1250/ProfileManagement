@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.me.domain.model
 
+import com.example.personalassistant.core.academic.GpaRule
+
 /**
  * 「我」档案（领域模型）
  *

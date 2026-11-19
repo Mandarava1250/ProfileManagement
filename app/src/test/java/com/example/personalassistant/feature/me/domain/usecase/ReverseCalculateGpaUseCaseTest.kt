@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.me.domain.usecase
 
-import com.example.personalassistant.feature.me.domain.model.GpaRule
-import com.example.personalassistant.feature.me.domain.model.GradeMapping
+import com.example.personalassistant.core.academic.GpaRule
+import com.example.personalassistant.core.academic.GradeMapping
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

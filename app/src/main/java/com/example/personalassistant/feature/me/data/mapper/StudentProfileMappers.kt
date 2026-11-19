@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.me.data.mapper
 
+import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
-import com.example.personalassistant.feature.me.domain.model.GpaRule
 import com.example.personalassistant.feature.me.domain.model.StudentProfile
 import kotlinx.serialization.json.Json
 

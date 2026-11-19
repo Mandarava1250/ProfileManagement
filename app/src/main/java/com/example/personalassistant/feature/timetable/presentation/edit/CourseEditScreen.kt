@@ -267,12 +267,27 @@ fun CourseEditScreen(
                 OutlinedTextField(
                     value = state.gradePointText,
                     onValueChange = viewModel::updateGradePointText,
-                    label = { Text("绩点 0.0-4.0") },
+                    label = { Text("绩点 0.0-${state.gpaRule.scaleMax}") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 百分制分数 → 按学校规则自动换算绩点（Phase 30）
+            OutlinedTextField(
+                value = state.scoreText,
+                onValueChange = viewModel::updateScoreText,
+                label = { Text("百分制分数（自动换算绩点）") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = state.gradePointFromScore?.let { gp ->
+                    { Text("按学校规则换算：${"%.1f".format(gp)} 绩点") }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Spacer(Modifier.height(12.dp))
 

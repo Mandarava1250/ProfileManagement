@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.timetable.presentation.edit
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.academic.GpaRuleProvider
 import com.example.personalassistant.core.ui.theme.CoursePalette
 import com.example.personalassistant.feature.timetable.domain.model.CourseConflict
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
@@ -47,6 +48,7 @@ class CourseEditViewModel @Inject constructor(
     private val upsertCourseUseCase: UpsertCourseUseCase,
     private val observeTimeSlotSchedule: ObserveTimeSlotScheduleUseCase,
     private val reminderRescheduler: CourseReminderRescheduler,
+    private val gpaRuleProvider: GpaRuleProvider,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CourseEditUiState())
@@ -65,6 +67,12 @@ class CourseEditViewModel @Inject constructor(
         viewModelScope.launch {
             observeTimeSlotSchedule().collect { schedule ->
                 _uiState.update { it.copy(availableTimeSlots = schedule) }
+            }
+        }
+        // 持续观察 GPA 规则（用户在「我」页改了学校制式，绩点上限与分数换算要跟着变）
+        viewModelScope.launch {
+            gpaRuleProvider.observeCurrentGpaRule().collect { rule ->
+                _uiState.update { it.copy(gpaRule = rule) }
             }
         }
     }
@@ -179,7 +187,32 @@ class CourseEditViewModel @Inject constructor(
     fun updateReminderMinutes(v: Int) = _uiState.update { it.copy(reminderMinutes = v) }
     fun updateNote(v: String) = _uiState.update { it.copy(note = v) }
     fun updateCreditText(v: String) = _uiState.update { it.copy(creditText = v) }
-    fun updateGradePointText(v: String) = _uiState.update { it.copy(gradePointText = v) }
+
+    /**
+     * 填百分制分数 → 按学校规则**自动换算**绩点
+     *
+     * 分数非法（不是整数 / 超出 0-100）时保持原绩点不变 —— 打字打到一半的中间态
+     * 不该把已经填好的绩点冲掉。
+     */
+    fun updateScoreText(v: String) = _uiState.update { state ->
+        val converted = v.trim().toIntOrNull()
+            ?.takeIf { it in 0..100 }
+            ?.let { state.gpaRule.scoreToGradePoint(it) }
+        state.copy(
+            scoreText = v,
+            gradePointText = converted?.toString() ?: state.gradePointText,
+        )
+    }
+
+    /**
+     * 手填绩点 → 清掉分数
+     *
+     * 分数是**派生**出来的（由规则换算），手动改绩点后两者会互相打架 ——
+     * 与其让用户猜哪个生效，不如直接清掉分数，只留绩点。
+     */
+    fun updateGradePointText(v: String) = _uiState.update { state ->
+        state.copy(gradePointText = v, scoreText = "")
+    }
 
     // ===== 课时列表 =====
 

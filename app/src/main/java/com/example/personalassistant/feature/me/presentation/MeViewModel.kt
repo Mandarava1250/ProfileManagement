@@ -2,7 +2,7 @@ package com.example.personalassistant.feature.me.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.personalassistant.feature.me.domain.model.GpaRule
+import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.me.domain.model.StudentProfile
 import com.example.personalassistant.feature.me.domain.repository.StudentProfileRepository
 import com.example.personalassistant.feature.me.domain.usecase.CalculateGpaUseCase
@@ -63,7 +63,8 @@ class MeViewModel @Inject constructor(
             val current = profileRepository.getProfile(accountId) ?: defaultProfile()
             profileRepository.upsertProfile(
                 current.copy(
-                    gpaTarget = target.coerceIn(0.0, MAX_GPA_INPUT),
+                    // 目标 GPA 的上限跟学校制式走 —— 4.0 制不该能填 5.0
+                    gpaTarget = target.coerceIn(0.0, current.gpaRule.scaleMax),
                     updatedAt = System.currentTimeMillis(),
                 )
             )
@@ -114,6 +115,8 @@ class MeViewModel @Inject constructor(
         val gpaSummary = calculateGpa(
             courses = courses,
             excludedSemester = currentSemesterName,
+            // 上限跟学校制式走 —— 5.0 制的 4.5 绩点不该被当成越界丢掉
+            rule = gpaRule,
         )
 
         // ===== GF 反推（按伙伴给的公式） =====
@@ -143,11 +146,6 @@ class MeViewModel @Inject constructor(
             currentSemesterName = currentSemesterName,
             resumeText = resumeText,
         )
-    }
-
-    companion object {
-        /** 输入框上限：放宽到 5.0 以兼容 5.0 制学校（rule.scaleMax 才是硬上限） */
-        const val MAX_GPA_INPUT = 5.0
     }
 }
 

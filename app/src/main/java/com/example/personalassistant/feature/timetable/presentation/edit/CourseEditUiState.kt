@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.timetable.presentation.edit
 
+import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
@@ -92,8 +93,30 @@ data class CourseEditUiState(
     /** 学分（Phase 12 新增；空字符串 = 未填，落库为 null） */
     val creditText: String = "",
 
-    /** 绩点 0.0-4.0（Phase 12 新增；空字符串 = 未填，落库为 null） */
+    /**
+     * 绩点（Phase 12 新增；空字符串 = 未填，落库为 null）
+     *
+     * 合法区间由 [gpaRule] 决定 —— 5.0 制的学校录 4.5 是合法的，
+     * 写死 4.0 上限会让这类成绩直接消失。
+     */
     val gradePointText: String = "",
+
+    /**
+     * 百分制分数（Phase 30 新增；空字符串 = 未填）
+     *
+     * 填了分数就按学校规则**自动换算**绩点（[GpaRule.scoreToGradePoint]），
+     * 不用用户自己查换算表心算。手动改绩点仍然允许 —— 规则覆盖不了所有情况
+     * （比如 P/F 课、答辩课）。
+     */
+    val scoreText: String = "",
+
+    /**
+     * 当前学校的绩点规则（Phase 30 新增）
+     *
+     * 来自「我」档案（`GpaRuleProvider`），决定绩点合法区间 + 分数换算。
+     * 拿不到时回落到 4.0 制默认规则。
+     */
+    val gpaRule: GpaRule = GpaRule.DEFAULT,
 
     val availableSemesters: List<String> = emptyList(),
 
@@ -174,10 +197,23 @@ data class CourseEditUiState(
             note = note.trim().ifBlank { null },
             // 空串 → null，非法输入（非数字）→ null（不让用户因手滑写坏 DB）
             credit = creditText.trim().toDoubleOrNull()?.takeIf { it > 0.0 },
-            gradePoint = gradePointText.trim().toDoubleOrNull()?.takeIf { it in 0.0..4.0 },
+            // 上界跟学校制式走（rule.scaleMax），不写死 4.0
+            gradePoint = gradePointText.trim().toDoubleOrNull()
+                ?.takeIf { gpaRule.isGradePointInRange(it) },
             sessions = domainSessions,
         )
     }
+
+    /**
+     * 由百分制分数换算出的绩点
+     *
+     * null = 分数没填 / 不是合法整数 / 超出 0-100。
+     * 供 UI 显示「85 分 → 4.0」这样的提示用。
+     */
+    val gradePointFromScore: Double?
+        get() = scoreText.trim().toIntOrNull()
+            ?.takeIf { it in 0..100 }
+            ?.let { gpaRule.scoreToGradePoint(it) }
 }
 
 /**

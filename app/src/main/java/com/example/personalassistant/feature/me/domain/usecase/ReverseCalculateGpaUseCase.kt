@@ -1,6 +1,6 @@
 package com.example.personalassistant.feature.me.domain.usecase
 
-import com.example.personalassistant.feature.me.domain.model.GpaRule
+import com.example.personalassistant.core.academic.GpaRule
 import javax.inject.Inject
 
 /**

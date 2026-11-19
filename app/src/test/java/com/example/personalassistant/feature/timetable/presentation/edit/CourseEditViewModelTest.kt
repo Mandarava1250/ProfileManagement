@@ -1,5 +1,9 @@
 package com.example.personalassistant.feature.timetable.presentation.edit
 
+import com.example.personalassistant.core.academic.FakeGpaRuleProvider
+import com.example.personalassistant.core.academic.GradeMapping
+import com.example.personalassistant.core.academic.GpaRule
+import com.example.personalassistant.core.academic.GpaRuleProvider
 import com.example.personalassistant.feature.timetable.data.repository.FakeTimetableRepository
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
@@ -37,6 +41,8 @@ import org.junit.Test
  * - 保存整门课**一次性**提交
  * - 冲突定位到具体课时（错误回写到那一行）
  * - 保存成功后重排课程提醒闹钟
+ * - Phase 30：百分制分数 → 绩点自动换算（非法分数不冲掉已填绩点 /
+ *   手填绩点清空分数 / 绩点区间跟学校制式走）
  *
  * 不引入 mockk：仓储用现成的 [FakeTimetableRepository]，其余手写 fake。
  */
@@ -101,6 +107,23 @@ class CourseEditViewModelTest {
         isCurrent = true,
     )
 
+    /**
+     * 5.0 制规则（绩点上限 5.0）
+     *
+     * 用来验证「绩点上限 / 分数换算跟学校制式走」——
+     * 写死 4.0 上限会让 5.0 制的成绩直接消失。
+     */
+    private val rule5 = GpaRule(
+        scaleMax = 5.0,
+        scaleMin = 0.0,
+        gradingScale = listOf(
+            GradeMapping(90, 5.0),
+            GradeMapping(80, 4.0),
+            GradeMapping(70, 3.0),
+            GradeMapping(60, 2.0),
+        ),
+    )
+
     private fun course(
         id: Long = 0L,
         name: String = "高数",
@@ -128,11 +151,13 @@ class CourseEditViewModelTest {
     private fun viewModel(
         repository: FakeTimetableRepository,
         rescheduler: FakeCourseReminderRescheduler = FakeCourseReminderRescheduler(),
+        gpaRuleProvider: GpaRuleProvider = FakeGpaRuleProvider(),
     ) = CourseEditViewModel(
         repository = repository,
         upsertCourseUseCase = UpsertCourseUseCase(repository),
         observeTimeSlotSchedule = ObserveTimeSlotScheduleUseCase(FakeTimeSlotRepository(schedule)),
         reminderRescheduler = rescheduler,
+        gpaRuleProvider = gpaRuleProvider,
     )
 
     /**
@@ -959,5 +984,157 @@ class CourseEditViewModelTest {
         val session = vm.uiState.value.sessions[0]
         assertEquals("单独设置过的教师要保留", "外教 Tom", session.teacher)
         assertEquals("单独设置过的地点要保留", "外教楼 301", session.location)
+    }
+
+    // ===== Phase 30：百分制分数 → 绩点自动换算 =====
+
+    @Test
+    fun `填分数按默认 4_0 制换算绩点`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateScoreText("85")
+        advanceUntilIdle()
+
+        assertEquals("85 分 → 3.0 绩点", "3.0", vm.uiState.value.gradePointText)
+        assertEquals("分数原样保留", "85", vm.uiState.value.scoreText)
+    }
+
+    @Test
+    fun `填 95 分换算成满绩 4_0`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateScoreText("95")
+        advanceUntilIdle()
+
+        assertEquals("95 分 → 4.0 绩点", "4.0", vm.uiState.value.gradePointText)
+    }
+
+    @Test
+    fun `非法分数不冲掉已填的绩点`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        // 先填一个合法分数，把绩点定在 3.0
+        vm.updateScoreText("85")
+        advanceUntilIdle()
+        assertEquals("前置条件：85 分 → 3.0 绩点", "3.0", vm.uiState.value.gradePointText)
+
+        // 再填一个非法分数 —— 打字打到一半的中间态不该把已填的绩点冲掉
+        vm.updateScoreText("abc")
+        advanceUntilIdle()
+
+        assertEquals("非法分数不该动已填的绩点", "3.0", vm.uiState.value.gradePointText)
+        assertEquals("分数照原样记录", "abc", vm.uiState.value.scoreText)
+    }
+
+    @Test
+    fun `空分数不冲掉已填的绩点`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateScoreText("85")
+        advanceUntilIdle()
+        assertEquals("前置条件：85 分 → 3.0 绩点", "3.0", vm.uiState.value.gradePointText)
+
+        vm.updateScoreText("")
+        advanceUntilIdle()
+
+        assertEquals("空分数不该动已填的绩点", "3.0", vm.uiState.value.gradePointText)
+        assertEquals("分数被清空", "", vm.uiState.value.scoreText)
+    }
+
+    @Test
+    fun `5_0 制下分数按 5_0 制换算绩点`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo, gpaRuleProvider = FakeGpaRuleProvider(rule5))
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateScoreText("95")
+        advanceUntilIdle()
+
+        assertEquals("5.0 制下 95 分 → 5.0 绩点", "5.0", vm.uiState.value.gradePointText)
+    }
+
+    @Test
+    fun `手填绩点会清掉分数`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateScoreText("85")
+        advanceUntilIdle()
+        assertEquals("前置条件：85 分 → 3.0 绩点", "3.0", vm.uiState.value.gradePointText)
+
+        // 分数是派生出来的，手填绩点后两者会打架 —— 直接清掉分数
+        vm.updateGradePointText("3.5")
+        advanceUntilIdle()
+
+        assertEquals("手填绩点后分数要清空", "", vm.uiState.value.scoreText)
+        assertEquals("手填的绩点保留", "3.5", vm.uiState.value.gradePointText)
+    }
+
+    @Test
+    fun `5_0 制下 4_5 绩点能落库`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo, gpaRuleProvider = FakeGpaRuleProvider(rule5))
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateName("高数")
+        vm.updateSemester(semester.name)
+        vm.updateCreditText("3.0")
+        vm.updateGradePointText("4.5")
+        advanceUntilIdle()
+
+        // 上界跟学校制式走：5.0 制下 4.5 不该被判越界丢掉
+        val course = vm.uiState.value.toCourse(defaultColor = 0)
+        assertNotNull("5.0 制下 4.5 绩点不该被判越界丢掉", course.gradePoint)
+        assertEquals(4.5, course.gradePoint!!, 1e-9)
+    }
+
+    @Test
+    fun `4_0 制下 4_5 绩点落库时被判越界丢掉`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo) // 默认 4.0 制
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateName("高数")
+        vm.updateSemester(semester.name)
+        vm.updateCreditText("3.0")
+        vm.updateGradePointText("4.5")
+        advanceUntilIdle()
+
+        // 4.0 制下 4.5 越界 → 落库为 null（既有语义不变）
+        val course = vm.uiState.value.toCourse(defaultColor = 0)
+        assertNull("4.0 制下 4.5 绩点越界 → 落库为 null", course.gradePoint)
+    }
+
+    @Test
+    fun `gradePointFromScore 派生绩点非法分数返回 null`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateScoreText("85")
+        advanceUntilIdle()
+        assertEquals(3.0, vm.uiState.value.gradePointFromScore!!, 1e-9)
+
+        vm.updateScoreText("abc")
+        advanceUntilIdle()
+        assertNull("非法分数派生不出绩点", vm.uiState.value.gradePointFromScore)
     }
 }

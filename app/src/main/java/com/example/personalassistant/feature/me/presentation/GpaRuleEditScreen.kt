@@ -37,10 +37,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.personalassistant.core.academic.GpaRule
+import com.example.personalassistant.core.academic.GradeMapping
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
-import com.example.personalassistant.feature.me.domain.model.GpaRule
-import com.example.personalassistant.feature.me.domain.model.GradeMapping
 
 /**
  * GPA 规则编辑页
