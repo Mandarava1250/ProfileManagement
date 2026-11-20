@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.Flow
  *   带 accountId 反而错 —— 每条都有 ⚠️ 注释标注。
  * - Phase 30 的 [getCategoryByIdAnyAccount]：只用来回答「这个分类是不是别的账户的」，
  *   不产出业务数据（合并分类的拒绝原因判定）。
+ * - Phase 30 的 [getAllRecurringExpenses]：每日生成任务要覆盖**所有账户**的固定支出
+ *   （用户几天没开 App 时，只处理当前账户会让别的账户永远生成不出来）；
+ *   每条固定支出自带 accountId，流水写回它自己的账户账本，不会串账。
  * 新增跨账户方法时必须同步改这份名单，否则下一个人无法判断是有意还是漏了。
  *
  * 漏掉一条的后果不是崩溃而是**静默串账**：A 账户的支出会吃掉 B 账户的日预算。
@@ -404,6 +407,102 @@ interface FinanceDao {
     /** 备份导入专用：清空全表 */
     @Query("DELETE FROM category_budgets")
     suspend fun clearCategoryBudgets()
+
+    // ==================== Phase 30 记账改造：固定支出 ====================
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringExpense(expense: RecurringExpenseEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringExpenses(items: List<RecurringExpenseEntity>)
+
+    @Update
+    suspend fun updateRecurringExpense(expense: RecurringExpenseEntity)
+
+    /** 带 accountId 守卫：别的账户的固定支出 id 也取不到，防跨账户改删 */
+    @Query("DELETE FROM recurring_expenses WHERE accountId = :accountId AND id = :id")
+    suspend fun deleteRecurringExpense(accountId: Long, id: Long)
+
+    /** 当前账户的固定支出（按到期日排序） */
+    @Query("SELECT * FROM recurring_expenses WHERE accountId = :accountId ORDER BY dayOfMonth, id")
+    fun observeRecurringExpenses(accountId: Long): Flow<List<RecurringExpenseEntity>>
+
+    @Query("SELECT * FROM recurring_expenses WHERE id = :id")
+    suspend fun getRecurringExpenseById(id: Long): RecurringExpenseEntity?
+
+    /** 带 accountId 守卫的读取（编辑固定支出时用，防止改到别的账户的行） */
+    @Query("SELECT * FROM recurring_expenses WHERE accountId = :accountId AND id = :id")
+    suspend fun getRecurringExpenseByIdAndAccount(
+        accountId: Long,
+        id: Long,
+    ): RecurringExpenseEntity?
+
+    /** 启停固定支出（只改 enabled + updatedAt，不碰其它列） */
+    @Query(
+        "UPDATE recurring_expenses SET enabled = :enabled, updatedAt = :updatedAt " +
+            "WHERE accountId = :accountId AND id = :id"
+    )
+    suspend fun setRecurringExpenseEnabled(
+        accountId: Long,
+        id: Long,
+        enabled: Boolean,
+        updatedAt: Long,
+    )
+
+    /** 引用计数按账户统计：删分类前用它挡住「还有固定支出挂在上面」 */
+    @Query(
+        """
+        SELECT COUNT(*) FROM recurring_expenses
+        WHERE accountId = :accountId AND categoryId = :categoryId
+        """
+    )
+    suspend fun countRecurringExpensesByCategory(accountId: Long, categoryId: Long): Int
+
+    /**
+     * 生成固定支出流水（**事务**）：读水位线 → 写流水 → 推进水位线
+     *
+     * ## 为什么必须是一个事务
+     *
+     * 幂等检查（水位线 == 当前账期月 → 跳过）与写入必须**原子**：
+     * 先查后写分成两步的话，两个并发的每日任务可能都通过检查 → 生成两笔。
+     * Room 的 `@Transaction` 用的是排他事务，写者之间天然串行 → 只可能有一笔成功。
+     *
+     * @param cycleYearMonth 这笔流水所属的账期月（幂等键）
+     * @return true = 本次真的生成了一笔；false = 已经生成过 / 固定支出已不存在
+     */
+    @Transaction
+    suspend fun generateRecurringExpenseTransaction(
+        expenseId: Long,
+        cycleYearMonth: String,
+        transaction: TransactionEntity,
+        now: Long,
+    ): Boolean {
+        // 事务内重新读一次：不能信任调用方手里那份快照（它可能是过期的）
+        val current = getRecurringExpenseById(expenseId) ?: return false
+        if (current.lastGeneratedYearMonth == cycleYearMonth) return false
+        insertTransaction(transaction)
+        updateRecurringExpense(
+            current.copy(
+                lastGeneratedYearMonth = cycleYearMonth,
+                updatedAt = now,
+            ),
+        )
+        return true
+    }
+
+    /**
+     * 生成任务用的读：**跨账户全量**（白名单理由见类注释）
+     *
+     * 每日任务没有「当前账户」的概念 —— 用户可能几天没打开 App，
+     * 只处理当前账户会让其它账户的固定支出**永远生成不出来**。
+     * 每条固定支出自带 accountId，流水写回它自己的账户账本，不会串账。
+     */
+    @Query("SELECT * FROM recurring_expenses")
+    suspend fun getAllRecurringExpenses(): List<RecurringExpenseEntity>
+
+    /** 备份导入专用：清空全表 */
+    @Query("DELETE FROM recurring_expenses")
+    suspend fun clearRecurringExpenses()
 
     // ==================== 每日零钱池 ====================
 

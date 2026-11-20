@@ -10,7 +10,7 @@ import com.example.personalassistant.core.backup.snapshot.BackupSnapshotProvider
  * 本类不读 9 个 DAO，直接返回测试预设的 [CurrentDbSnapshot]，让 VM 的 diff 阶段拿到可控输入。
  *
  * ## 用法
- * - 默认 `snapshotValue = CurrentDbSnapshot()`（22 张表全空，diff 结果 22 个全空 TableDiff）
+ * - 默认 `snapshotValue = CurrentDbSnapshot()`（23 张表全空，diff 结果 23 个全空 TableDiff）
  * - 测试可调 [setSnapshot] 注入特定快照（验证 toAdd / toOverwrite / FK 级联）
  *
  * ## 设计取舍

@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
 import com.example.personalassistant.feature.habit.data.local.HabitEntity
@@ -82,6 +83,8 @@ class BackupExporter @Inject constructor(
                 writeCategories(zipOut, payload.categories, checksums)
                 // Phase 30 记账改造：分类预算表 —— categories 的子表，必须在 categories 之后写
                 writeCategoryBudgets(zipOut, payload.categoryBudgets, checksums)
+                // Phase 30 记账改造：固定支出表 —— categories 的子表，同样在 categories 之后写
+                writeRecurringExpenses(zipOut, payload.recurringExpenses, checksums)
                 writeMonthlyBudgets(zipOut, payload.monthlyBudgets, checksums)
                 writeDailyPools(zipOut, payload.dailyPools, checksums)
                 writeTransactions(zipOut, payload.transactions, checksums)
@@ -216,6 +219,17 @@ class BackupExporter @Inject constructor(
     private fun writeCategoryBudgets(zipOut: ZipOutputStream, data: List<CategoryBudgetEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "category_budgets",
             json.encodeToString(ListSerializer(CategoryBudgetEntity.serializer()), data).toByteArray(Charsets.UTF_8),
+            checksums)
+
+    /**
+     * Phase 30 记账改造：固定支出表（`categories` 的子表）
+     *
+     * 写出去的顺序必须与 [com.example.personalassistant.core.backup.model.BackupManifest.DEFAULT_TABLES]
+     * 一致 —— `recurring_expenses` 排在 `categories` 之后（父表先写）。
+     */
+    private fun writeRecurringExpenses(zipOut: ZipOutputStream, data: List<RecurringExpenseEntity>, checksums: MutableMap<String, String>) =
+        writeBytes(zipOut, "recurring_expenses",
+            json.encodeToString(ListSerializer(RecurringExpenseEntity.serializer()), data).toByteArray(Charsets.UTF_8),
             checksums)
 
     private fun writeMonthlyBudgets(zipOut: ZipOutputStream, data: List<MonthlyBudgetEntity>, checksums: MutableMap<String, String>) =

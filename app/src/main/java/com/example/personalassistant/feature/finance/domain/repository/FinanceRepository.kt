@@ -8,6 +8,7 @@ import com.example.personalassistant.feature.finance.domain.model.DailyPool
 import com.example.personalassistant.feature.finance.domain.model.AccountBalanceSum
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
+import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.model.GlobalMonthlySums
@@ -364,14 +365,58 @@ interface FinanceRepository {
      * @return 本次结算的结果（结算了几天、累加了多少、结算后余额多少）
      */
     suspend fun settleCoinPool(settledDate: LocalDate): CoinPoolSettlement
+
+    // ===== Phase 30 记账改造：固定支出 =====
+
+    /**
+     * 当前账户的固定支出（按到期日排序）
+     *
+     * 账户隔离同其它 observe* 方法：内部 flatMapLatest 到当前账户流，切账户自动换账本。
+     */
+    fun observeRecurringExpenses(): Flow<List<RecurringExpense>>
+
+    /**
+     * 新增 / 更新固定支出
+     *
+     * 写路径统一取当前账户快照（`entity.copy(accountId = 当前账户)`），
+     * 调用方**不要**自己塞 accountId —— 塞错了就是跨账户串账。
+     *
+     * @return 落库后的 id
+     */
+    suspend fun upsertRecurringExpense(expense: RecurringExpense): Long
+
+    /** 删除固定支出（已生成的流水不动） */
+    suspend fun deleteRecurringExpense(id: Long)
+
+    /** 启停固定支出（停用后不再生成新的流水，已生成的流水不动） */
+    suspend fun setRecurringExpenseEnabled(id: Long, enabled: Boolean)
+
+    /**
+     * 生成到期的固定支出流水（**幂等**）
+     *
+     * - 幂等键 = 账期月：同一条固定支出在同一账期月只会有一笔
+     * - 到期日按**账期口径**算（`BillingCycle.yearMonthOf`），不是自然月
+     * - 停用的固定支出不生成
+     * - 覆盖**所有账户**（每日任务没有「当前账户」的概念）
+     *
+     * @param today 任意时刻（用于判断到期日是否已到）
+     * @return 本次实际生成的笔数
+     */
+    suspend fun generateRecurringExpenses(today: Long): Int
 }
 
 /** 分类仍有交易引用，无法删除 */
 class CategoryInUseException(
     val categoryId: Long,
     val transactionCount: Int,
+    /** 该分类下还挂着多少条固定支出（Phase 30 记账改造新增） */
+    val recurringExpenseCount: Int = 0,
 ) : IllegalStateException(
-    "分类 $categoryId 还有 $transactionCount 笔交易，无法删除"
+    if (recurringExpenseCount > 0) {
+        "分类 $categoryId 还有 $transactionCount 笔交易、$recurringExpenseCount 条固定支出，无法删除"
+    } else {
+        "分类 $categoryId 还有 $transactionCount 笔交易，无法删除"
+    },
 )
 
 /**

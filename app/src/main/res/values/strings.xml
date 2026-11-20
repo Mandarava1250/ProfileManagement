@@ -82,6 +82,23 @@
     <string name="finance_category_merge_confirm">合并</string>
     <string name="finance_category_merge_cancel">取消</string>
 
+    <!-- Phase 30 记账改造：固定支出（每月自动发生的支出） -->
+    <string name="finance_recurring_title">固定支出</string>
+    <string name="finance_recurring_add">新增</string>
+    <string name="finance_recurring_edit">编辑</string>
+    <string name="finance_recurring_delete">删除</string>
+    <string name="finance_recurring_save">保存</string>
+    <string name="finance_recurring_cancel">取消</string>
+    <string name="finance_recurring_empty">还没有固定支出。房租、会员费、话费这类每月固定要花的钱，登记一次就会自动进账本。</string>
+    <string name="finance_recurring_day">每月 %1$d 号</string>
+    <string name="finance_recurring_preview_title">下次自动生成</string>
+    <string name="finance_recurring_preview_item">%1$s · %2$s · %3$s</string>
+    <string name="finance_recurring_editor_title">固定支出</string>
+    <string name="finance_recurring_name_hint">名称（如房租）</string>
+    <string name="finance_recurring_amount_hint">每月金额</string>
+    <string name="finance_recurring_day_hint">每月几号（1-31）</string>
+    <string name="finance_recurring_category_label">分类</string>
+
     <!-- 日历 -->
     <string name="calendar_title">日历</string>
     <string name="calendar_add_event">添加事件</string>

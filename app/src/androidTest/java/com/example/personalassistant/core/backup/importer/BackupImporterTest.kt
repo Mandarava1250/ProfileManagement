@@ -11,6 +11,7 @@ import com.example.personalassistant.core.backup.model.BackupResult
 import com.example.personalassistant.core.backup.validator.BackupValidator
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
@@ -374,6 +375,112 @@ class BackupImporterTest {
         assertEquals(88.0, records[0].score, 0.0001)
         // 旧行 id=99 必须已经不在（没被 REPLACE 保留下来）
         assertTrue("旧成绩 id=99 不应残留", records.none { it.id == 99L })
+    }
+
+    /**
+     * Phase 30 记账改造：固定支出登记必须真的写回 Room。
+     *
+     * 漏掉这张表的后果：备份里明明有「房租 2000/月」，恢复后却一条都没有 ——
+     * 而用户在恢复界面上看到的是「成功」，完全察觉不到。
+     */
+    @Test
+    fun importWritesRecurringExpensesIntoRoom(): Unit = runBlocking {
+        val payload = BackupPayload(
+            userProfiles = listOf(UserProfileEntity(id = 1L, name = "默认账户")),
+            categories = listOf(CategoryEntity(id = 1L, name = "房租", type = 1)),
+            recurringExpenses = listOf(
+                RecurringExpenseEntity(
+                    id = 5L,
+                    accountId = 1L,
+                    categoryId = 1L,
+                    name = "房租",
+                    amount = 2000.0,
+                    dayOfMonth = 1,
+                    enabled = true,
+                    lastGeneratedYearMonth = "2026-10",
+                    createdAt = 1_700_000_000_000L,
+                    updatedAt = 1_700_000_000_000L,
+                ),
+            ),
+        )
+
+        val r = importer.import(ByteArrayInputStream(exportToBytes(payload)))
+        assertTrue("导入应成功，实际=$r", r is BackupResult.Success)
+
+        // ====== 1) 固定支出写回 Room ======
+        val expenses = db.financeDao().getAllRecurringExpenses()
+        assertEquals("固定支出应写回 Room", 1, expenses.size)
+        assertEquals(5L, expenses[0].id)
+        assertEquals(1L, expenses[0].accountId)
+        assertEquals(1L, expenses[0].categoryId)
+        assertEquals("房租", expenses[0].name)
+        assertEquals(2000.0, expenses[0].amount, 0.0001)
+        assertEquals(1, expenses[0].dayOfMonth)
+        assertEquals(true, expenses[0].enabled)
+        // 水位线也要写回来：丢了它 → 恢复后同一个账期月会重复生成一笔
+        assertEquals("2026-10", expenses[0].lastGeneratedYearMonth)
+    }
+
+    /**
+     * 导入前必须**无条件清空**固定支出表。
+     *
+     * 与成绩记录同口径：留着旧行的话，残留的行会指向「id 相同但内容已换掉」的分类，
+     * 用户看到的是「上个月的房租登记」却挂在「这个月的分类」上 —— 静默错数据。
+     *
+     * 另外：本事务开头关了外键检查（PRAGMA foreign_keys = OFF），
+     * 所以 `ON DELETE RESTRICT` 不会兜底 —— 必须显式清。
+     */
+    @Test
+    fun importClearsOldRecurringExpensesBeforeWriting(): Unit = runBlocking {
+        // 预置：一条旧固定支出（挂在分类 1 上）
+        db.userProfileDao().insert(UserProfileEntity(id = 1L, name = "默认账户"))
+        db.financeDao().insertCategory(CategoryEntity(id = 1L, name = "旧分类", type = 1))
+        db.financeDao().insertRecurringExpense(
+            RecurringExpenseEntity(
+                id = 99L,
+                accountId = 1L,
+                categoryId = 1L,
+                name = "旧房租",
+                amount = 1500.0,
+                dayOfMonth = 5,
+                enabled = true,
+                createdAt = 1_600_000_000_000L,
+                updatedAt = 1_600_000_000_000L,
+            ),
+        )
+        assertEquals(
+            "前置条件：库里应有 1 条旧固定支出",
+            1,
+            db.financeDao().getAllRecurringExpenses().size,
+        )
+
+        // 导入一份新备份：同 id 的分类（内容换了）+ 新固定支出
+        val payload = BackupPayload(
+            userProfiles = listOf(UserProfileEntity(id = 1L, name = "默认账户")),
+            categories = listOf(CategoryEntity(id = 1L, name = "新分类", type = 1)),
+            recurringExpenses = listOf(
+                RecurringExpenseEntity(
+                    id = 7L,
+                    accountId = 1L,
+                    categoryId = 1L,
+                    name = "房租",
+                    amount = 2000.0,
+                    dayOfMonth = 1,
+                    enabled = true,
+                    createdAt = 1_700_000_000_000L,
+                    updatedAt = 1_700_000_000_000L,
+                ),
+            ),
+        )
+        val r = importer.import(ByteArrayInputStream(exportToBytes(payload)))
+        assertTrue("导入应成功，实际=$r", r is BackupResult.Success)
+
+        // ====== 旧固定支出不能残留 ======
+        val expenses = db.financeDao().getAllRecurringExpenses()
+        assertEquals("旧固定支出应被清掉，只剩备份里的 1 条", 1, expenses.size)
+        assertEquals("残留的应是备份里的那条", 7L, expenses[0].id)
+        assertEquals(2000.0, expenses[0].amount, 0.0001)
+        assertTrue("旧固定支出 id=99 不应残留", expenses.none { it.id == 99L })
     }
 
     // ====== helpers ======

@@ -48,10 +48,30 @@ import javax.inject.Inject
  *
  * 结算的语义细节（结算到哪一天、算多少、怎么落库、幂等）见
  * [SettleCoinPoolUseCase]。
+ *
+ * ## Phase 30 记账改造：固定支出的自动生成也挂在**定时路径**上
+ *
+ * ```text
+ * invoke() → ① 生成到期的固定支出流水（幂等）
+ *         → ② 结算零钱池（结算到昨天）
+ *         → ③ 刷新今天的日额度
+ * ```
+ *
+ * ### 为什么不用新起一个 Worker
+ *
+ * 每日 Worker 的调度链路已经现成（00:01 触发 + 冷启动兜底 + 开机重排），
+ * 复用它就不用维护第二套调度；而 Worker 那一行**一行都不用改**（它调的就是定时路径）。
+ *
+ * ### 为什么放在「零钱池自动刷新」开关判断**之前**
+ *
+ * 那个开关管的是「每天自动刷新零钱池」，与固定支出是**两件独立的事** ——
+ * 用户关掉零钱池自动刷新，房租该记还是要记。
+ * 放在开关之后的话，关掉开关的用户会**永远收不到**固定支出的自动流水。
  */
 class RefreshDailyPoolUseCase @Inject constructor(
     private val repository: FinanceRepository,
     private val settleCoinPool: SettleCoinPoolUseCase,
+    private val generateRecurringExpenses: GenerateRecurringExpensesUseCase,
 ) {
     /**
      * 定时刷新（DailyPoolRefreshWorker / 冷启动用）
@@ -62,6 +82,8 @@ class RefreshDailyPoolUseCase @Inject constructor(
      * 「没预算 → no-op」处理（保持 Repository 是唯一判定点，避免两处各判一遍）。
      */
     suspend operator fun invoke(today: Long = System.currentTimeMillis()) {
+        // Phase 30 记账改造：固定支出自动生成（与零钱池开关无关，所以放在开关判断之前）
+        generateRecurringExpenses(today)
         val budget = repository.observeCurrentMonthBudget().first()
         if (budget != null && !budget.isAutoRefresh) return
         // 批次 D：先结算昨天的零钱池，再刷新今天的日额度。

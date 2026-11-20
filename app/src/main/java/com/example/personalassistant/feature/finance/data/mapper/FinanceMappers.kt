@@ -5,6 +5,7 @@ import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
@@ -13,6 +14,7 @@ import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
 import com.example.personalassistant.feature.finance.domain.model.DayExpenseSum
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
+import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 
@@ -119,6 +121,34 @@ internal fun CategoryBudget.toEntity(): CategoryBudgetEntity = CategoryBudgetEnt
     categoryId = categoryId,
     yearMonth = yearMonth,
     amount = amount,
+)
+
+// ===== RecurringExpense =====
+
+internal fun RecurringExpenseEntity.toDomain(): RecurringExpense = RecurringExpense(
+    id = id,
+    accountId = accountId,
+    categoryId = categoryId,
+    name = name,
+    amount = amount,
+    dayOfMonth = dayOfMonth,
+    enabled = enabled,
+    lastGeneratedYearMonth = lastGeneratedYearMonth,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+internal fun RecurringExpense.toEntity(): RecurringExpenseEntity = RecurringExpenseEntity(
+    id = id,
+    accountId = accountId,
+    categoryId = categoryId,
+    name = name,
+    amount = amount,
+    dayOfMonth = dayOfMonth,
+    enabled = enabled,
+    lastGeneratedYearMonth = lastGeneratedYearMonth,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
 )
 
 // ===== DailyPool =====

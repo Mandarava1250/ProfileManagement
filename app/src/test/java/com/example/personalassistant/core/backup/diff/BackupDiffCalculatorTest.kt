@@ -15,6 +15,7 @@ import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
 import com.example.personalassistant.feature.habit.data.local.HabitEntity
@@ -44,7 +45,7 @@ import org.junit.Test
  * - 默认策略必须是 ADD（最保守，绝不静默覆盖用户数据）
  * - 联合主键表（task_tag_cross_ref）不能走 id 等价
  * - sampleRowIds 的上限与去重
- * - 22 张表的完整性与顺序（与 [BackupManifest.DEFAULT_TABLES] 对齐）
+ * - 23 张表的完整性与顺序（与 [BackupManifest.DEFAULT_TABLES] 对齐）
  * - 外键拓扑表 [BackupDiffCalculator.TABLE_FK_GRAPH] 自身的一致性
  *
  * Phase 16：sub_tasks 已删表（子任务并入 tasks.parentTaskId），
@@ -140,6 +141,16 @@ class BackupDiffCalculatorTest {
         categoryId = categoryId,
         yearMonth = "2026-09",
         amount = 300.0,
+    )
+
+    /** Phase 30 记账改造：固定支出（挂在分类 1 上） */
+    private fun recurringExpense(id: Long, categoryId: Long = 1L) = RecurringExpenseEntity(
+        id = id,
+        categoryId = categoryId,
+        name = "房租$id",
+        amount = 2000.0,
+        dayOfMonth = 1,
+        enabled = true,
     )
 
     private fun transaction(id: Long, categoryId: Long = 1L) = TransactionEntity(
@@ -241,7 +252,7 @@ class BackupDiffCalculatorTest {
     // ---------- 完整性 ----------
 
     @Test
-    fun `compute 空备份空库 产出 22 张表且全部为空`() {
+    fun `compute 空备份空库 产出 23 张表且全部为空`() {
         val preview = compute(BackupPayload())
 
         assertEquals(
@@ -249,7 +260,7 @@ class BackupDiffCalculatorTest {
             BackupManifest.DEFAULT_TABLES.size,
             preview.perTable.size,
         )
-        assertEquals(22, preview.perTable.size)
+        assertEquals(23, preview.perTable.size)
         assertEquals(0, preview.totalToAdd)
         assertEquals(0, preview.totalToOverwrite)
         assertEquals(0, preview.totalSkippedTables)
@@ -449,7 +460,7 @@ class BackupDiffCalculatorTest {
     }
 
     @Test
-    fun `22 张表都能各自算出差异`() {
+    fun `23 张表都能各自算出差异`() {
         val payload = BackupPayload(
             userProfiles = listOf(profile(1)),
             semesters = listOf(semester(1)),
@@ -467,6 +478,8 @@ class BackupDiffCalculatorTest {
             categories = listOf(category(1)),
             // Phase 30 记账改造：分类预算（挂在分类 1 上）
             categoryBudgets = listOf(categoryBudget(1)),
+            // Phase 30 记账改造：固定支出（挂在分类 1 上）
+            recurringExpenses = listOf(recurringExpense(1)),
             monthlyBudgets = listOf(monthlyBudget(1)),
             dailyPools = listOf(dailyPool(1)),
             transactions = listOf(transaction(1)),
@@ -482,10 +495,10 @@ class BackupDiffCalculatorTest {
         )
         val preview = compute(payload)
 
-        assertEquals(22, preview.perTable.size)
+        assertEquals(23, preview.perTable.size)
         assertEquals(
             "每张表各 1 行全新数据",
-            22,
+            23,
             preview.totalToAdd,
         )
         preview.perTable.forEach { diff ->

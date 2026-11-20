@@ -189,6 +189,16 @@ class BackupDiffCalculator @Inject constructor() {
             currentIds = current.categoryBudgets.map { it.id }.toSet(),
             idOf = { it.id },
         )
+        // Phase 30 记账改造：固定支出表（categories 的子表）
+        //
+        // 按 **id** 判等 —— 与其它表同口径：固定支出的业务唯一键是
+        // 「一条登记」，id 才是这张表的行标识，备份往返时 id 稳定。
+        val recurringExpensesDiff = diffById(
+            tableName = "recurring_expenses",
+            backup = payload.recurringExpenses,
+            currentIds = current.recurringExpenses.map { it.id }.toSet(),
+            idOf = { it.id },
+        )
         val monthlyBudgetsDiff = diffById(
             tableName = "monthly_budgets",
             backup = payload.monthlyBudgets,
@@ -278,6 +288,8 @@ class BackupDiffCalculator @Inject constructor() {
             categoriesDiff,
             // Phase 30 记账改造：分类预算 —— 位置必须与 DEFAULT_TABLES 一致（categories 之后）
             categoryBudgetsDiff,
+            // Phase 30 记账改造：固定支出 —— 位置必须与 DEFAULT_TABLES 一致（categories 之后）
+            recurringExpensesDiff,
             monthlyBudgetsDiff,
             dailyPoolsDiff,
             transactionsDiff,
@@ -487,6 +499,11 @@ class BackupDiffCalculator @Inject constructor() {
             // `categories` 排在 `category_budgets` **之前**，所以 categories 被 SKIP 时
             // 分类预算会被级联标成 skippedByForeignKey（不会写进指向不存在分类的额度）。
             "category_budgets" to setOf("user_profiles", "categories"),
+            // Phase 30 记账改造：固定支出 —— recurring_expenses.(accountId, categoryId) →
+            // categories.(accountId, id)，另有 accountId → user_profiles.id
+            // `categories` 排在 `recurring_expenses` **之前**，所以 categories 被 SKIP 时
+            // 固定支出会被级联标成 skippedByForeignKey。
+            "recurring_expenses" to setOf("user_profiles", "categories"),
             "monthly_budgets" to setOf("user_profiles"),         // monthly_budgets.accountId
             "daily_pools" to setOf("user_profiles"),             // daily_pools.accountId
             "transactions" to setOf("user_profiles", "categories"), // transactions.accountId + categoryId

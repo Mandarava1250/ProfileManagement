@@ -6,6 +6,7 @@ import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.ImportStrategy
 import com.example.personalassistant.core.backup.model.TableDiff
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -128,9 +129,10 @@ class BackupPreviewViewModelTest {
             // 批次 D：加了 coin_pool_settlements 一张表，18 → 19；
             // Phase 28 P2：加了 course_sessions 一张表，19 → 20；
             // Phase 30：加了 course_records 一张表，20 → 21；
-            // Phase 30 记账改造：加了 category_budgets 一张表，21 → 22
-            "BackupPreview 应包含 22 张表的 perTable",
-            22,
+            // Phase 30 记账改造：加了 category_budgets 一张表，21 → 22；
+            // 同批又加了 recurring_expenses（固定支出），22 → 23
+            "BackupPreview 应包含 23 张表的 perTable",
+            23,
             ready.preview.perTable.size,
         )
         assertEquals(
@@ -382,6 +384,70 @@ class BackupPreviewViewModelTest {
         val diff = ready.preview.perTable.first { it.tableName == "course_records" } as TableDiff<CourseRecordEntity>
         assertEquals("预览里 course_records 应有 1 行新增", 1, diff.toAdd.size)
         assertEquals(42L, diff.toAdd.single().id)
+    }
+
+    /**
+     * Phase 30 记账改造：固定支出表接入备份链路
+     *
+     * ## 为什么这条测试必须断言「内容」而不是「数量」
+     *
+     * [com.example.personalassistant.core.backup.model.BackupPayload.recurringExpenses]
+     * 有 `= emptyList()` 默认值 —— 漏解这张表时**编译照过、运行时静默变成空列表**。
+     * 后果：「恢复备份 → 预览后导入」这条路径会把备份里的固定支出登记整个丢掉，
+     * 而用户在预览屏上看到的也是「0 行」，根本不会察觉。
+     *
+     * 所以这里喂**真的含内容**的 bundle，然后断言解出来的行数与字段值。
+     */
+    @Test
+    fun `decodePayload 解出 recurring_expenses 的真实内容`() = runTest(testDispatcher) {
+        val expense = RecurringExpenseEntity(
+            id = 13L,
+            accountId = 1L,
+            categoryId = 7L,
+            name = "房租",
+            amount = 2000.0,
+            dayOfMonth = 1,
+            enabled = true,
+            lastGeneratedYearMonth = "2026-10",
+            createdAt = 1_700_000_000_000L,
+            updatedAt = 1_700_000_000_000L,
+        )
+        val expenseBytes = json.encodeToString(
+            ListSerializer(RecurringExpenseEntity.serializer()),
+            listOf(expense),
+        ).toByteArray(Charsets.UTF_8)
+        validator.setSuccess(mapOf("recurring_expenses" to expenseBytes))
+
+        val vm = newVm()
+        vm.load(uri = placeholderUri(), inputStreamProvider = fakeStreamProvider)
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue(
+            "load 完成后应处于 Ready，实际=$state",
+            state is BackupPreviewViewModel.PreviewUiState.Ready,
+        )
+        val ready = state as BackupPreviewViewModel.PreviewUiState.Ready
+
+        // ===== 1) payload 里真的有这张表的内容（这才是核心断言）=====
+        assertEquals(
+            "decodePayload 必须解出 recurring_expenses 的 1 行（漏解 = 静默丢固定支出）",
+            1,
+            ready.payload.recurringExpenses.size,
+        )
+        assertEquals(13L, ready.payload.recurringExpenses.single().id)
+        assertEquals(7L, ready.payload.recurringExpenses.single().categoryId)
+        assertEquals("房租", ready.payload.recurringExpenses.single().name)
+        assertEquals(2000.0, ready.payload.recurringExpenses.single().amount, 0.0001)
+        assertEquals(1, ready.payload.recurringExpenses.single().dayOfMonth)
+        assertEquals(true, ready.payload.recurringExpenses.single().enabled)
+        assertEquals("2026-10", ready.payload.recurringExpenses.single().lastGeneratedYearMonth)
+
+        // ===== 2) 预览里这张表也真的有 1 行（不是恒为 0 行）=====
+        val diff = ready.preview.perTable.first { it.tableName == "recurring_expenses" }
+            as TableDiff<RecurringExpenseEntity>
+        assertEquals("预览里 recurring_expenses 应有 1 行新增", 1, diff.toAdd.size)
+        assertEquals(13L, diff.toAdd.single().id)
     }
 
     /**

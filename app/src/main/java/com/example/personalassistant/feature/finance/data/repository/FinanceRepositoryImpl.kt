@@ -22,12 +22,14 @@ import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettle
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
 import com.example.personalassistant.feature.finance.domain.model.GlobalMonthlySums
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
+import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.finance.domain.repository.TransferNotAllowedException
+import com.example.personalassistant.feature.finance.domain.util.RecurringExpenseSchedule
 import com.example.personalassistant.feature.profile.data.AccountRepository
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
 import com.example.personalassistant.feature.settings.FinanceCutoffSettings
@@ -379,8 +381,15 @@ class FinanceRepositoryImpl @Inject constructor(
         val accountId = awaitAccountId()
         // 1. 检查引用数（按账户统计：别的账户引用同一 categoryId 不该挡住本账户删分类）
         val count = financeDao.countTransactionsByCategory(accountId, id)
-        if (count > 0) {
-            throw CategoryInUseException(categoryId = id, transactionCount = count)
+        // Phase 30 记账改造：固定支出也引用分类（外键 RESTRICT），
+        // 一起挡掉 —— 否则数据库层会抛 SQLiteConstraintException，用户只看到「崩了」。
+        val recurringCount = financeDao.countRecurringExpensesByCategory(accountId, id)
+        if (count > 0 || recurringCount > 0) {
+            throw CategoryInUseException(
+                categoryId = id,
+                transactionCount = count,
+                recurringExpenseCount = recurringCount,
+            )
         }
         // 2. 删除（带 accountId 守卫）
         val entity = financeDao.getCategoryById(accountId, id) ?: return@withContext
@@ -942,10 +951,134 @@ class FinanceRepositoryImpl @Inject constructor(
             )
         }
 
+    // ===================== Phase 30 记账改造：固定支出 =====================
+
+    override fun observeRecurringExpenses(): Flow<List<RecurringExpense>> =
+        accountIdFlow.flatMapLatest { accountId ->
+            financeDao.observeRecurringExpenses(accountId)
+        }.map { list -> list.map { it.toDomain() } }
+
+    /**
+     * 新增 / 更新固定支出
+     *
+     * ## 为什么更新时**要**把水位线从库里捞回来
+     *
+     * UI 手里那份对象通常没有水位线（它是从列表里挑出来改的，改完再交回来）。
+     * 整行覆盖的话水位线会被写成 null → 「已经生成到哪个账期」的信息丢了
+     * → 下一次运行会把已经生成过的账期**再生成一遍**。
+     * 所以这里以库里的那份为准（水位线 + createdAt 都不许被调用方覆盖）。
+     */
+    override suspend fun upsertRecurringExpense(expense: RecurringExpense): Long =
+        withContext(dispatcher) {
+            val accountId = awaitAccountId()
+            val now = System.currentTimeMillis()
+            val existing = if (expense.id > 0L) {
+                financeDao.getRecurringExpenseByIdAndAccount(accountId, expense.id)
+            } else {
+                null
+            }
+            val entity = expense.copy(
+                id = existing?.id ?: 0L,
+                accountId = accountId,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+                lastGeneratedYearMonth = existing?.lastGeneratedYearMonth
+                    ?: expense.lastGeneratedYearMonth,
+            ).toEntity()
+            if (existing == null) {
+                financeDao.insertRecurringExpense(entity)
+            } else {
+                financeDao.updateRecurringExpense(entity)
+                entity.id
+            }
+        }
+
+    override suspend fun deleteRecurringExpense(id: Long) = withContext(dispatcher) {
+        val accountId = awaitAccountId()
+        financeDao.deleteRecurringExpense(accountId, id)
+    }
+
+    override suspend fun setRecurringExpenseEnabled(id: Long, enabled: Boolean) =
+        withContext(dispatcher) {
+            val accountId = awaitAccountId()
+            financeDao.setRecurringExpenseEnabled(
+                accountId = accountId,
+                id = id,
+                enabled = enabled,
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
+
+    /**
+     * 生成到期的固定支出流水（幂等）
+     *
+     * ## 幂等怎么做
+     *
+     * 幂等键 = **账期月**。到期日按账期口径算（[RecurringExpenseSchedule]），
+     * 每条固定支出在每个账期月只会有一笔 —— 真正的「只写一次」由
+     * [com.example.personalassistant.feature.finance.data.local.FinanceDao.generateRecurringExpenseTransaction]
+     * 在**同一个 Room 事务**里保证（读水位线 → 写流水 → 推进水位线）。
+     *
+     * ## 为什么跨账户
+     *
+     * 每日任务没有「当前账户」的概念 —— 用户可能好几天没打开 App，
+     * 只处理当前账户会让其它账户的固定支出**永远生成不出来**。
+     * 每条固定支出自带 accountId，流水写回它自己的账户账本，不会串账。
+     *
+     * ## ⚠️ 生成的流水**不扣**当日零钱池
+     *
+     * 零钱池是「今天还能花多少」的日常额度；房租这种固定支出已经被月度预算覆盖，
+     * 再扣一次会把「今日剩余」打成负数，还会顺手改写历史那天的池子余额。
+     * 月度报表是直接汇总流水的，固定支出照样算进去。
+     */
+    override suspend fun generateRecurringExpenses(today: Long): Int = withContext(dispatcher) {
+        val zone = ZoneId.systemDefault()
+        val policy = cutoffPolicyFlow.first()
+        val todayDate = Instant.ofEpochMilli(today).atZone(zone).toLocalDate()
+        val now = System.currentTimeMillis()
+
+        var generated = 0
+        for (entity in financeDao.getAllRecurringExpenses()) {
+            if (!entity.enabled) continue
+            val plans = RecurringExpenseSchedule.plansFor(
+                expense = entity.toDomain(),
+                policy = policy,
+                today = todayDate,
+                zone = zone,
+            )
+            for (plan in plans) {
+                val tx = TransactionEntity(
+                    accountId = entity.accountId,
+                    amount = entity.amount,
+                    type = TransactionType.EXPENSE.storageValue,
+                    categoryId = entity.categoryId,
+                    // 流水记在**到期日**当天（00:00），流水列表按天分组时才对得上
+                    date = plan.dueDate.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    note = entity.name,
+                    createdAt = now,
+                    source = SOURCE_RECURRING,
+                )
+                if (financeDao.generateRecurringExpenseTransaction(
+                        expenseId = entity.id,
+                        cycleYearMonth = plan.cycleYearMonth,
+                        transaction = tx,
+                        now = now,
+                    )
+                ) {
+                    generated++
+                }
+            }
+        }
+        generated
+    }
+
     companion object {
         private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
 
         /** 转账流水的 source 值（与「手动」「零钱池扣除」同一命名空间） */
         private const val SOURCE_TRANSFER = "转账"
+
+        /** 固定支出自动生成的流水 source 值 */
+        private const val SOURCE_RECURRING = "固定支出"
     }
 }

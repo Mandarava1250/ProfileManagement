@@ -4,6 +4,7 @@ import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupManifest
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import kotlinx.serialization.builtins.ListSerializer
@@ -56,7 +57,7 @@ class BackupExporterTest {
     }
 
     @Test
-    fun `export 22 张表 JSON 都写入`() {
+    fun `export 23 张表 JSON 都写入`() {
         val exporter = BackupExporter(json())
         val outputStream = ByteArrayOutputStream()
         val result = exporter.export(BackupPayload(), outputStream)
@@ -73,7 +74,7 @@ class BackupExporterTest {
             }
         }
 
-        // 验证 22 张表的 JSON 都存在
+        // 验证 23 张表的 JSON 都存在
         // （Phase 16：-sub_tasks +task_lists +event_categories +student_profile；
         //   Phase 23：+habits +habit_checkins；
         //   批次 C：+coin_pools；
@@ -201,6 +202,62 @@ class BackupExporterTest {
         assertEquals(92.5, decoded[0].score, 0.0001)
         assertEquals(4.0, decoded[0].credit, 0.0001)
         assertEquals("FINAL", decoded[0].type)
+    }
+
+    /**
+     * Phase 30 记账改造：固定支出表必须真的被写进 ZIP（漏一处 = 备份丢数据）
+     *
+     * 断言的是**内容**（不只是「文件存在」）——
+     * 空数组也能写出一个文件，那说明数据根本没进去。
+     */
+    @Test
+    fun `export 写出的 recurring_expenses 内容与输入一致`() {
+        val exporter = BackupExporter(json())
+        val expense = RecurringExpenseEntity(
+            id = 12L,
+            accountId = 1L,
+            categoryId = 3L,
+            name = "房租",
+            amount = 2000.0,
+            dayOfMonth = 1,
+            enabled = true,
+            lastGeneratedYearMonth = "2026-10",
+            createdAt = 1_700_000_000_000L,
+            updatedAt = 1_700_000_000_000L,
+        )
+        val outputStream = ByteArrayOutputStream()
+        val result = exporter.export(
+            BackupPayload(recurringExpenses = listOf(expense)),
+            outputStream,
+        )
+        assertTrue(result is BackupResult.Success)
+
+        var jsonBytes: ByteArray? = null
+        ZipInputStream(ByteArrayInputStream(outputStream.toByteArray())).use { zipIn ->
+            var entry = zipIn.nextEntry
+            while (entry != null) {
+                if (entry.name == "data/recurring_expenses.json") {
+                    jsonBytes = zipIn.readBytes()
+                }
+                entry = zipIn.nextEntry
+            }
+        }
+        assertNotNull("必须写出 data/recurring_expenses.json", jsonBytes)
+
+        val decoded = json().decodeFromString(
+            ListSerializer(RecurringExpenseEntity.serializer()),
+            jsonBytes!!.toString(Charsets.UTF_8),
+        )
+        assertEquals(1, decoded.size)
+        assertEquals(expense, decoded[0])
+        // 关键字段逐个钉住（避免「塞进去了但值串了」）
+        assertEquals(3L, decoded[0].categoryId)
+        assertEquals("房租", decoded[0].name)
+        assertEquals(2000.0, decoded[0].amount, 0.0001)
+        assertEquals(1, decoded[0].dayOfMonth)
+        assertEquals(true, decoded[0].enabled)
+        // 水位线必须一起备份：丢了它 → 恢复后同一个账期月会重复生成
+        assertEquals("2026-10", decoded[0].lastGeneratedYearMonth)
     }
 
     @Test

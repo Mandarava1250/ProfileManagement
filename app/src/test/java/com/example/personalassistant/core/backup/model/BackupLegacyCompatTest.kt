@@ -318,14 +318,14 @@ class BackupLegacyCompatTest {
     // ---------- 表清单不变量 ----------
 
     @Test
-    fun `DEFAULT_TABLES 为 22 张且顺序与内容固定`() {
-        assertEquals(22, BackupManifest.DEFAULT_TABLES.size)
+    fun `DEFAULT_TABLES 为 23 张且顺序与内容固定`() {
+        assertEquals(23, BackupManifest.DEFAULT_TABLES.size)
         assertEquals("user_profiles", BackupManifest.DEFAULT_TABLES.first())
         // 批次 D：coin_pool_settlements 是叶子表，排在最后
         assertEquals("coin_pool_settlements", BackupManifest.DEFAULT_TABLES.last())
         assertEquals(
-            "表清单去重后仍应是 22 项",
-            22,
+            "表清单去重后仍应是 23 项",
+            23,
             BackupManifest.DEFAULT_TABLES.distinct().size,
         )
         // 外键依赖顺序：父表必须在子表之前（habits → habit_checkins）
@@ -365,10 +365,16 @@ class BackupLegacyCompatTest {
             "category_budgets 必须排在 categories 之后",
             tables.indexOf("categories") < tables.indexOf("category_budgets"),
         )
+        // Phase 30 记账改造：recurring_expenses.(accountId, categoryId) → categories.(accountId, id)，
+        // 同样是 categories 的子表 → 父表必须在前
+        assertTrue(
+            "recurring_expenses 必须排在 categories 之后",
+            tables.indexOf("categories") < tables.indexOf("recurring_expenses"),
+        )
     }
 
     @Test
-    fun `manifest 带全部 22 张表可 round-trip`() {
+    fun `manifest 带全部 23 张表可 round-trip`() {
         val manifest = BackupManifest(
             application = "com.example.personalassistant",
             formatVersion = BackupFormatVersion.FORMAT_VERSION,

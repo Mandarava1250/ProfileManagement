@@ -71,6 +71,7 @@ import com.example.personalassistant.feature.finance.presentation.FinanceUiState
 import com.example.personalassistant.feature.finance.presentation.FinanceViewModel
 import com.example.personalassistant.feature.finance.presentation.add.AddTransactionSheet
 import com.example.personalassistant.feature.finance.presentation.budget.BudgetSheet
+import com.example.personalassistant.feature.finance.presentation.recurring.RecurringExpenseSheet
 import com.example.personalassistant.feature.finance.presentation.category.CategoryManagementScreen
 import com.example.personalassistant.feature.finance.presentation.components.AccountSummaryCard
 import com.example.personalassistant.feature.finance.presentation.components.CoinPoolCard
@@ -145,6 +146,8 @@ fun FinanceScreen(
     var showSheet by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<Transaction?>(null) }
     var showBudgetSheet by remember { mutableStateOf(false) }
+    // Phase 30 记账改造：固定支出管理（房租 / 会员费这类每月自动发生的支出）
+    var showRecurringSheet by remember { mutableStateOf(false) }
     var showCategoryScreen by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     // Phase 5：转账面板
@@ -300,6 +303,14 @@ fun FinanceScreen(
                                         showBudgetSheet = true
                                     },
                                 )
+                                // Phase 30 记账改造：固定支出入口
+                                DropdownMenuItem(
+                                    text = { Text("固定支出") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showRecurringSheet = true
+                                    },
+                                )
                             }
                         }
                     },
@@ -372,6 +383,10 @@ fun FinanceScreen(
     }
     if (showBudgetSheet) {
         BudgetSheet(onDismiss = { showBudgetSheet = false })
+    }
+    // Phase 30 记账改造：固定支出管理
+    if (showRecurringSheet) {
+        RecurringExpenseSheet(onDismiss = { showRecurringSheet = false })
     }
 
     // 7b：导入 CSV Dialog（粘贴文本）

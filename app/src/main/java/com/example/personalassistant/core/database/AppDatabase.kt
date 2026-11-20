@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.finance.data.local.CoinPoolSettleme
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.habit.data.local.HabitCheckInDao
 import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
@@ -54,12 +55,12 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 24
+const val APP_DATABASE_VERSION = 25
 
 /**
  * App 主数据库
  *
- * 22 张表：
+ * 23 张表：
  * 1. courses          - 课程
  * 2. semesters        - 学期
  * 3. tasks            - 任务（Phase 16：加清单归属 / 父任务 / 金额 / 时间段 / 完成时间 / 置顶 7 列）
@@ -82,6 +83,7 @@ const val APP_DATABASE_VERSION = 24
  * 20. course_sessions - 课时（Phase 28 P1：一门课的多个上课时段；courseId 外键 → courses，删课连带删）
  * 21. course_records  - 成绩记录（Phase 30：一门课的多次成绩；courseId 外键 → courses，删课连带删）
  * 22. category_budgets - 分类预算（Phase 30 记账改造：某分类某月的额度；复合外键 → categories，删分类连带删）
+ * 23. recurring_expenses - 固定支出（Phase 30 记账改造：每月自动发生的支出；复合外键 → categories）
  *
  * ⚠️ schema 变更必须按以下流程：
  *   1. 修改对应 Entity
@@ -126,6 +128,8 @@ const val APP_DATABASE_VERSION = 24
         CoinPoolSettlementEntity::class,
         // 记账（Phase 30 记账改造：分类预算）
         CategoryBudgetEntity::class,
+        // 记账（Phase 30 记账改造：固定支出）
+        RecurringExpenseEntity::class,
     ],
     // v10（Phase 5）：transactions.transferAccountId + user_profiles.initialBalance
     // v11（Phase 12）：courses.credit + courses.gradePoint + student_profile 表
@@ -150,6 +154,9 @@ const val APP_DATABASE_VERSION = 24
     // courseId 外键 → courses，删课连带删）。并把存量 courses 的成绩搬成 INITIAL 记录。
     // v24（Phase 30 记账改造）：新建 category_budgets（分类预算，某分类某月的额度；
     // 复合外键 → categories(accountId, id)，删分类连带删）。不搬老数据（新表 + 开关默认关）。
+    // v25（Phase 30 记账改造）：新建 recurring_expenses（固定支出，每月自动发生的支出；
+    // 复合外键 → categories(accountId, id) + accountId → user_profiles）。
+    // 不搬老数据（新表 + 新功能）。
     version = APP_DATABASE_VERSION,
     exportSchema = true
 )
@@ -205,6 +212,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_21_22,
                 MIGRATION_22_23,
                 MIGRATION_23_24,
+                MIGRATION_24_25,
             )
     }
 }

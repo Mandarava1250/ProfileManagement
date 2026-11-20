@@ -9,6 +9,7 @@ import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettle
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
 import com.example.personalassistant.feature.finance.domain.model.GlobalMonthlySums
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
+import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
@@ -16,9 +17,12 @@ import com.example.personalassistant.feature.finance.domain.repository.CategoryM
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.finance.domain.repository.TransferNotAllowedException
 import com.example.personalassistant.feature.finance.domain.util.CoinPoolSettlementCalculator
+import com.example.personalassistant.feature.finance.domain.util.RecurringExpenseSchedule
+import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -45,6 +49,26 @@ class FakeFinanceRepository : FinanceRepository {
     private val dailyPoolsState = MutableStateFlow<List<DailyPool>>(emptyList())
     private val coinPoolsState = MutableStateFlow<List<CoinPool>>(emptyList())
     private var nextCoinPoolId = 1L
+
+    // ===== Phase 30 记账改造：固定支出 =====
+    private val recurringExpensesState = MutableStateFlow<List<RecurringExpense>>(emptyList())
+    private var nextRecurringExpenseId = 1L
+
+    /**
+     * 账期口径（Fake 里可编程）。
+     *
+     * 真实现从 DataStore 读，Fake 没有那套依赖 → 做成可写的属性，
+     * 测试要验证「截止日不为 1 时本月是账期月」时直接改它。
+     */
+    var cutoffPolicy: MonthCutoffPolicy = MonthCutoffPolicy()
+
+    /**
+     * 自动生成的固定支出流水记录（测试断言用）。
+     *
+     * 为什么需要它：[Transaction] 领域模型**不带 accountId**（账户隔离在仓库层做），
+     * 所以 Fake 里没法从流水本身看出它属于哪个账户 —— 这里单独记一份。
+     */
+    val generatedRecurringTransactions = mutableListOf<GeneratedRecurringTransaction>()
 
     private var nextCategoryId = 1L
     private var nextTxId = 1L
@@ -702,6 +726,9 @@ class FakeFinanceRepository : FinanceRepository {
         globalMonthlySumsState.value = null
         pairIdByTxId.clear()
         categoryAccountById.clear()
+        recurringExpensesState.value = emptyList()
+        generatedRecurringTransactions.clear()
+        nextRecurringExpenseId = 1L
         currentAccountId = 1L
         nextCategoryId = 1L
         nextTxId = 1L
@@ -794,6 +821,121 @@ class FakeFinanceRepository : FinanceRepository {
         return addTransaction(type, amount, categoryId, note, date, attachmentUri = null)
     }
 
+    // ===== Phase 30 记账改造：固定支出 =====
+
+    override fun observeRecurringExpenses(): Flow<List<RecurringExpense>> =
+        recurringExpensesState
+
+    override suspend fun upsertRecurringExpense(expense: RecurringExpense): Long {
+        val id = if (expense.id > 0L) expense.id else nextRecurringExpenseId++
+        val existing = recurringExpensesState.value.firstOrNull { it.id == id }
+        val now = System.currentTimeMillis()
+        // 与真实现一致：水位线与 createdAt 以**库里那份**为准，
+        // 调用方手里那份对象多半没有水位线（UI 改完就交回来）。
+        val stored = expense.copy(
+            id = id,
+            accountId = currentAccountId,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            lastGeneratedYearMonth = existing?.lastGeneratedYearMonth
+                ?: expense.lastGeneratedYearMonth,
+        )
+        recurringExpensesState.value =
+            recurringExpensesState.value.filterNot { it.id == id } + stored
+        return id
+    }
+
+    override suspend fun deleteRecurringExpense(id: Long) {
+        recurringExpensesState.value = recurringExpensesState.value.filterNot { it.id == id }
+    }
+
+    override suspend fun setRecurringExpenseEnabled(id: Long, enabled: Boolean) {
+        recurringExpensesState.value = recurringExpensesState.value.map {
+            if (it.id == id) it.copy(enabled = enabled) else it
+        }
+    }
+
+    override suspend fun generateRecurringExpenses(today: Long): Int {
+        val zone = ZoneId.systemDefault()
+        val todayDate = Instant.ofEpochMilli(today).atZone(zone).toLocalDate()
+        var generated = 0
+        for (expense in recurringExpensesState.value) {
+            if (!expense.enabled) continue
+            val plans = RecurringExpenseSchedule.plansFor(
+                expense = expense,
+                policy = cutoffPolicy,
+                today = todayDate,
+                zone = zone,
+            )
+            for (plan in plans) {
+                // 幂等：水位线已经是这个账期月 → 不再生成
+                val current = recurringExpensesState.value.firstOrNull { it.id == expense.id }
+                    ?: continue
+                if (current.lastGeneratedYearMonth == plan.cycleYearMonth) continue
+                val txId = nextTxId++
+                transactionsState.value = transactionsState.value + Transaction(
+                    id = txId,
+                    amount = expense.amount,
+                    type = TransactionType.EXPENSE,
+                    categoryId = expense.categoryId,
+                    date = plan.dueDate.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    note = expense.name,
+                    createdAt = System.currentTimeMillis(),
+                    source = "固定支出",
+                )
+                recurringExpensesState.value = recurringExpensesState.value.map {
+                    if (it.id == expense.id) {
+                        it.copy(lastGeneratedYearMonth = plan.cycleYearMonth)
+                    } else {
+                        it
+                    }
+                }
+                generatedRecurringTransactions += GeneratedRecurringTransaction(
+                    expenseId = expense.id,
+                    accountId = expense.accountId,
+                    cycleYearMonth = plan.cycleYearMonth,
+                    dueDate = plan.dueDate,
+                    amount = expense.amount,
+                    transactionId = txId,
+                )
+                generated++
+            }
+        }
+        return generated
+    }
+
+    /**
+     * 造一条固定支出登记（可指定所属账户，测跨账户用）
+     *
+     * 走 [upsertRecurringExpense] 等价路径，但允许指定 accountId ——
+     * 真实现里账户由「当前账户」决定，而跨账户场景需要一个非当前账户的登记。
+     */
+    suspend fun seedRecurringExpense(
+        accountId: Long,
+        categoryId: Long,
+        name: String,
+        amount: Double,
+        dayOfMonth: Int,
+        enabled: Boolean = true,
+        createdAt: Long = System.currentTimeMillis(),
+        lastGeneratedYearMonth: String? = null,
+    ): Long {
+        val id = nextRecurringExpenseId++
+        recurringExpensesState.value = recurringExpensesState.value + RecurringExpense(
+            id = id,
+            accountId = accountId,
+            categoryId = categoryId,
+            name = name,
+            amount = amount,
+            dayOfMonth = dayOfMonth,
+            enabled = enabled,
+            lastGeneratedYearMonth = lastGeneratedYearMonth,
+            createdAt = createdAt,
+            updatedAt = createdAt,
+        )
+        return id
+    }
+
     private companion object {
         /** Fake 里的转账分类占位 id（真库靠查表拿，Fake 不需要外键） */
         const val TRANSFER_CATEGORY_ID = -2L
@@ -802,3 +944,18 @@ class FakeFinanceRepository : FinanceRepository {
         const val CURRENT_ACCOUNT_ID = 1L
     }
 }
+
+/**
+ * Phase 30 记账改造：Fake 里「自动生成的固定支出流水」记录
+ *
+ * 单独记一份的原因：[Transaction] 领域模型**不带 accountId**，
+ * 跨账户断言（「A 的固定支出不在 B 生成」）需要知道每笔流水属于哪个账户。
+ */
+data class GeneratedRecurringTransaction(
+    val expenseId: Long,
+    val accountId: Long,
+    val cycleYearMonth: String,
+    val dueDate: LocalDate,
+    val amount: Double,
+    val transactionId: Long,
+)

@@ -95,6 +95,8 @@ open class BackupCurrentSnapshotProvider @Inject constructor(
             categories = runCatching { financeDao.getAllCategories() }.getOrDefault(emptyList()),
             // Phase 30 记账改造：分类预算（categories 的子表）
             categoryBudgets = runCatching { financeDao.getAllCategoryBudgets() }.getOrDefault(emptyList()),
+            // Phase 30 记账改造：固定支出（categories 的子表）
+            recurringExpenses = runCatching { financeDao.getAllRecurringExpenses() }.getOrDefault(emptyList()),
             monthlyBudgets = runCatching { financeDao.getAllMonthlyBudgets() }.getOrDefault(emptyList()),
             dailyPools = runCatching { financeDao.getAllDailyPools() }.getOrDefault(emptyList()),
             transactions = runCatching { financeDao.getAllTransactions() }.getOrDefault(emptyList()),

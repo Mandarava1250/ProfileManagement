@@ -24,6 +24,7 @@ import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
+import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
 import com.example.personalassistant.feature.habit.data.local.HabitEntity
@@ -164,7 +165,7 @@ class BackupPreviewViewModel @Inject constructor(
     }
 
     /**
-     * 把 [ValidationBundle] 中的 21 张表 JSON 字节解码成 [BackupPayload]
+     * 把 [ValidationBundle] 中的 23 张表 JSON 字节解码成 [BackupPayload]
      *
      * 顺序与 [BackupManifest.DEFAULT_TABLES] 完全对应；与 [BackupImporter] 中的
      * 内部 `importValidatedBundle` 等价实现，但走自己的代码路径避免耦合。
@@ -220,6 +221,12 @@ class BackupPreviewViewModel @Inject constructor(
             categoryBudgets = bytes(
                 "category_budgets",
                 ListSerializer(CategoryBudgetEntity.serializer()),
+            ),
+            // Phase 30 记账改造：固定支出表 —— 漏解这张表 = 预览里它恒为 0 行，
+            // 「恢复备份 → 预览后导入」这条路径会把备份里的固定支出登记整个丢掉。
+            recurringExpenses = bytes(
+                "recurring_expenses",
+                ListSerializer(RecurringExpenseEntity.serializer()),
             ),
             monthlyBudgets = bytes(
                 "monthly_budgets",
