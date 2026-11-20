@@ -126,6 +126,9 @@
     <string name="event_detail_title">事件详情</string>
     <string name="budget_settings_title">预算设置</string>
     <string name="category_management_title">分类管理</string>
+    <!-- Phase 30 记账改造：分类管理页按「支出 / 收入」分组（拖拽排序限定在组内） -->
+    <string name="category_group_expense">支出分类</string>
+    <string name="category_group_income">收入分类</string>
     <string name="global_search_title">全局搜索</string>
     <string name="gpa_rule_title">GPA 规则</string>
     <string name="appearance_title">外观</string>

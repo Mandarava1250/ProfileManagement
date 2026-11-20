@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.presentation.components.ColorPickerSheet
 import com.example.personalassistant.feature.finance.presentation.components.IconPickerSheet
 import kotlinx.coroutines.launch
@@ -226,26 +227,51 @@ fun CategoryManagementScreen(
                     .padding(padding),
                 state = listState,
             ) {
-                items(visibleCategories, key = { it.id }) { cat ->
-                    val isThisDragging = draggingId == cat.id
-                    val translationY = if (isThisDragging) {
-                        with(density) { dragOffsetY.toDp() }
-                    } else {
-                        0.dp
+                // Phase 30：按「支出 / 收入」分组渲染
+                //
+                // 拖拽排序**限定在组内** —— 没有分界的话，用户拖到边界就拖不动了，
+                // 会以为功能坏了。标题把两组划开，拖不动时也心知肚明。
+                listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { groupType ->
+                    val group = visibleCategories.filter { it.type == groupType }
+                    if (group.isNotEmpty()) {
+                        item(key = "header_$groupType") {
+                            Text(
+                                text = stringResource(
+                                    if (groupType == TransactionType.EXPENSE) {
+                                        R.string.category_group_expense
+                                    } else {
+                                        R.string.category_group_income
+                                    }
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        items(group, key = { it.id }) { cat ->
+                            val isThisDragging = draggingId == cat.id
+                            val translationY = if (isThisDragging) {
+                                with(density) { dragOffsetY.toDp() }
+                            } else {
+                                0.dp
+                            }
+                            CategoryRow(
+                                category = cat,
+                                onDelete = { pendingDelete = cat },
+                                onEditIcon = { iconEditingFor = cat },
+                                onRename = { renameTarget = cat },
+                                onChangeColor = { colorEditingFor = cat },
+                                onMerge = { mergeSourceFor = cat },
+                                isDragging = isThisDragging,
+                                translationY = translationY,
+                                onDragStart = { currentDragStart(cat) },
+                                onDrag = { delta -> currentDrag(delta) },
+                                onDragEnd = { currentDragEnd() },
+                            )
+                        }
                     }
-                    CategoryRow(
-                        category = cat,
-                        onDelete = { pendingDelete = cat },
-                        onEditIcon = { iconEditingFor = cat },
-                        onRename = { renameTarget = cat },
-                        onChangeColor = { colorEditingFor = cat },
-                        onMerge = { mergeSourceFor = cat },
-                        isDragging = isThisDragging,
-                        translationY = translationY,
-                        onDragStart = { currentDragStart(cat) },
-                        onDrag = { delta -> currentDrag(delta) },
-                        onDragEnd = { currentDragEnd() },
-                    )
                 }
             }
         }

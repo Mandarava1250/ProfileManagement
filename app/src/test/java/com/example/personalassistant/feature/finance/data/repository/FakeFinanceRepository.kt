@@ -12,6 +12,7 @@ import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
+import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
@@ -312,6 +313,11 @@ class FakeFinanceRepository : FinanceRepository {
     }
 
     override suspend fun deleteCategory(id: Long) {
+        val target = categoriesState.value.firstOrNull { it.id == id } ?: return
+        // Phase 30：内置分类不可删除（与真实现同款守卫 —— 否则 JVM 单测测不出这个洞）
+        if (target.isDefault) {
+            throw BuiltInCategoryException(categoryId = id, categoryName = target.name)
+        }
         val used = transactionsState.value.any { it.categoryId == id }
         if (used) throw CategoryInUseException(id, transactionsState.value.count { it.categoryId == id })
         categoriesState.value = categoriesState.value.filter { it.id != id }

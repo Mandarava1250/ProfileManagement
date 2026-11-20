@@ -25,6 +25,7 @@ import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
+import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
@@ -393,6 +394,14 @@ class FinanceRepositoryImpl @Inject constructor(
         }
         // 2. 删除（带 accountId 守卫）
         val entity = financeDao.getCategoryById(accountId, id) ?: return@withContext
+        // Phase 30：内置分类不可删除 —— 数据层兜底
+        //
+        // 这条规则以前只活在 UI 层（分类管理页对内置分类不显示删除按钮）。
+        // UI 不是防线：备份导入、将来的自动化都能绕过它删掉内置分类，
+        // 而内置分类只在建库/新建账户时 seed，删掉就没有任何路径会补回来。
+        if (entity.isDefault) {
+            throw BuiltInCategoryException(categoryId = id, categoryName = entity.name)
+        }
         financeDao.deleteCategory(entity)
     }
 

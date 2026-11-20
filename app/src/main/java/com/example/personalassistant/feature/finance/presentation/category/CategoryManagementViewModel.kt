@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
+import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteCategoryUseCase
@@ -140,6 +141,11 @@ class CategoryManagementViewModel @Inject constructor(
                             _feedback.value = when (e) {
                                 is CategoryInUseException -> Feedback.Warning(
                                     message = "${intent.category.name} 还有 ${e.transactionCount} 笔交易，无法删除",
+                                    cause = e,
+                                )
+                                // Phase 30：内置分类不可删除（数据层兜底，UI 层本来就不给删按钮）
+                                is BuiltInCategoryException -> Feedback.Warning(
+                                    message = "${e.categoryName} 是内置分类，无法删除",
                                     cause = e,
                                 )
                                 else -> Feedback.Error(
