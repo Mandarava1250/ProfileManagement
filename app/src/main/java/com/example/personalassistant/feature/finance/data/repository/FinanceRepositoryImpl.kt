@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.finance.data.repository
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementPlan
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
+import com.example.personalassistant.feature.finance.data.local.CategorySortOrder
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
@@ -24,6 +25,7 @@ import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
+import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.finance.domain.repository.TransferNotAllowedException
 import com.example.personalassistant.feature.profile.data.AccountRepository
@@ -383,6 +385,161 @@ class FinanceRepositoryImpl @Inject constructor(
         // 2. 删除（带 accountId 守卫）
         val entity = financeDao.getCategoryById(accountId, id) ?: return@withContext
         financeDao.deleteCategory(entity)
+    }
+
+    // ===================== Phase 30 记账改造：分类合并 =====================
+
+    /**
+     * 合并分类（原子）。
+     *
+     * ## 校验顺序（顺序即优先级：先挡掉最荒谬的）
+     *
+     * 1. 源 = 目标 → 自己合自己毫无意义，先挡
+     * 2. 源必须存在于**当前账户** → 不存在 / 属于别的账户（两者给不同提示）
+     * 3. 目标必须存在于**当前账户**
+     * 4. 源不能是内置分类 → 见下方「内置分类为什么不能被合并掉」
+     * 5. 源与目标类型必须一致（支出 vs 收入）
+     *
+     * ## 内置分类为什么不能被合并掉（**没有**放宽「内置分类不可删除」的规则）
+     *
+     * 现有规则是「内置分类（`isDefault = true`）不可删除，仅可改名」。
+     * 合并会把源分类**删掉**，那等于**放宽**了这条规则。
+     * 结论是**不放宽**，理由：
+     *
+     * - **不可恢复**：内置分类只在「首次建库」与「新建账户」时 seed
+     *   （见 [DefaultCategories]），用户合并掉一次「餐饮」之后，
+     *   分类选择器里就永远没有「餐饮」了，且没有任何路径会把它补回来。
+     *   用户只能手工新建一个同名分类 —— 图标、颜色、`isDefault` 全都不等价。
+     * - **反方向已经覆盖了真实需求**：用户最常见的合并方向是
+     *   「自定义分类 → 内置分类」（奶茶 → 餐饮），那个方向**不受限制**。
+     *   被限制的只有「内置 → 别的」，而那个方向很少是用户真正想要的。
+     *
+     * ⚠️ 顺带发现的既有缺陷：普通「删除分类」路径（[deleteCategory]）**没有** `isDefault` 守卫，
+     * 「内置分类不可删除」目前**只在 UI 层**生效（[com.example.personalassistant.feature.finance.presentation.category.CategoryRow]
+     * 不给内置分类显示删除按钮）。本轮**不改**那条路径（超出本任务范围，且会改变既有行为），
+     * 但合并路径自己带了守卫。
+     */
+    override suspend fun mergeCategory(
+        sourceId: Long,
+        targetId: Long,
+        renameTargetToSource: Boolean,
+    ): Unit = withContext(dispatcher) {
+        val accountId = awaitAccountId()
+
+        // 1. 源 = 目标
+        if (sourceId == targetId) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.SAME_CATEGORY,
+                "不能把分类合并到它自己",
+            )
+        }
+
+        // 2. 源必须存在于当前账户
+        val source = financeDao.getCategoryById(accountId, sourceId)
+            ?: throw awaitMergeRejection(
+                id = sourceId,
+                notFoundReason = CategoryMergeNotAllowedException.Reason.SOURCE_NOT_FOUND,
+                role = "源",
+            )
+
+        // 3. 目标必须存在于当前账户
+        val target = financeDao.getCategoryById(accountId, targetId)
+            ?: throw awaitMergeRejection(
+                id = targetId,
+                notFoundReason = CategoryMergeNotAllowedException.Reason.TARGET_NOT_FOUND,
+                role = "目标",
+            )
+
+        // 4. 内置分类不能被合并掉（见本方法 KDoc）
+        if (source.isDefault) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.SOURCE_IS_DEFAULT,
+                "内置分类「${source.name}」不能被合并掉",
+            )
+        }
+
+        // 5. 类型必须一致
+        if (source.type != target.type) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.TYPE_MISMATCH,
+                "支出分类不能与收入分类合并",
+            )
+        }
+
+        // 6. 真正的写入（DAO 事务方法：流水改指向 + 预算合并 + 改名 + 删源，全成功或全回滚）
+        financeDao.mergeCategoryAtomically(
+            accountId = accountId,
+            source = source,
+            target = target,
+            renameTargetToSource = renameTargetToSource,
+        )
+    }
+
+    /**
+     * 分类查不到时的拒绝原因判定：**不存在** vs **属于别的账户**。
+     *
+     * 这两种情况的 UI 处置完全不同：
+     * - 不存在 → 「这个分类已经不在了」（刷新一下就好）
+     * - 属于别的账户 → 「切换到那个账户再合并」（**必须换上下文**，重选目标没用）
+     *
+     * 所以要多查一次不带账户过滤的 [FinanceDao.getCategoryByIdAnyAccount] 才能区分。
+     */
+    private suspend fun awaitMergeRejection(
+        id: Long,
+        notFoundReason: CategoryMergeNotAllowedException.Reason,
+        role: String,
+    ): CategoryMergeNotAllowedException {
+        val elsewhere = financeDao.getCategoryByIdAnyAccount(id)
+        return if (elsewhere != null) {
+            CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.DIFFERENT_ACCOUNT,
+                "${role}分类属于别的账户，不能参与合并",
+            )
+        } else {
+            CategoryMergeNotAllowedException(notFoundReason, "${role}分类不存在")
+        }
+    }
+
+    // ===================== Phase 30 记账改造：拖拽排序 =====================
+
+    /**
+     * 组内拖拽排序：把 [type] 分组的分类按 [orderedIds] 排序，并重新编号 `sortOrder`。
+     *
+     * ## 为什么要重新编号成 0,1,2,…
+     *
+     * 拖拽只会改「谁在前谁在后」，但 `sortOrder` 的原始值可能是任意整数
+     * （内置分类是 0-7，用户新建的默认 99，还有历史遗留的重复值）。
+     * 若只做相对交换，重复的 `sortOrder` 会一直在 ——
+     * 而 `ORDER BY sortOrder` 对相同值的行**不保证稳定**，
+     * 分类列表就会「每次进页面顺序都不一样」。
+     * 重新编号顺手把这个坑填了。
+     *
+     * ## 为什么只动被拖的那一组
+     *
+     * 「不同组之间互不影响」：`sortOrder` 的值域是按 type 分段的，
+     * 支出组重排不应该动收入组的值。反过来说，收入组的重复 `sortOrder`
+     * 要等用户拖收入组时才会被修好 —— 这是刻意的：
+     * 一次拖拽只改它该改的那一组，不做「顺手清理」。
+     */
+    override suspend fun reorderCategories(
+        type: TransactionType,
+        orderedIds: List<Long>,
+    ): Unit = withContext(dispatcher) {
+        val accountId = awaitAccountId()
+        val group = financeDao.getCategoriesByType(accountId, type.storageValue)
+        if (group.isEmpty()) return@withContext
+
+        val groupIds = group.map { it.id }
+        val groupIdSet = groupIds.toSet()
+        // 只接受属于本组的 id（防调用方传了别的组/别的账户的 id）
+        val known = orderedIds.filter { it in groupIdSet }
+        // 本轮没被拖到的分类按原相对顺序补到末尾（保证一个都不丢）
+        val missing = groupIds.filter { it !in known.toSet() }
+        val finalOrder = known + missing
+        if (finalOrder.isEmpty()) return@withContext
+
+        val orders = finalOrder.mapIndexed { index, id -> CategorySortOrder(id = id, sortOrder = index) }
+        financeDao.updateCategorySortOrders(accountId, orders)
     }
 
     // ===================== 月度预算 =====================

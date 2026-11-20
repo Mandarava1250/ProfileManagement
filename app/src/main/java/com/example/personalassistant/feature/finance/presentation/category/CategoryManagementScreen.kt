@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -29,12 +30,15 @@ import com.example.personalassistant.core.ui.components.AppTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +56,8 @@ import kotlinx.coroutines.launch
  * - 每行文本可点 → [RenameCategoryDialog]
  * - 每行色块可点 → [ColorPickerSheet]
  * - 每行 Edit 按钮 → [IconPickerSheet]（沿用旧能力）
+ * - 每行「合并」按钮 → [MergeCategoryDialog]（Phase 30 记账改造）
+ * - 每行左侧手柄长按拖动 → **组内**排序（Phase 30 记账改造）
  *
  * Snackbar 反馈：根据 [Feedback] 三档选用合适的提示（当前统一 Success/Warning/Error 提示文案）。
  */
@@ -70,6 +76,8 @@ fun CategoryManagementScreen(
     var iconEditingFor by remember { mutableStateOf<Category?>(null) }
     var renameTarget by remember { mutableStateOf<Category?>(null) }
     var colorEditingFor by remember { mutableStateOf<Category?>(null) }
+    // Phase 30 记账改造：合并的源分类
+    var mergeSourceFor by remember { mutableStateOf<Category?>(null) }
 
     LaunchedEffect(feedback) {
         feedback?.let { fb ->
@@ -79,6 +87,110 @@ fun CategoryManagementScreen(
             }
         }
     }
+
+    // ================================================================
+    // Phase 30 记账改造：拖拽排序
+    // ================================================================
+
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    // 正在被拖的那一行 + 它跟手的视觉偏移
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    // 本次拖拽期间的**本地顺序**（扁平 id 列表）
+    var localOrder by remember { mutableStateOf<List<Long>>(emptyList()) }
+
+    val byId = remember(categories) { categories.associateBy { it.id } }
+    // 拖拽中按本地顺序显示（其它行因此「让位」）
+    //
+    // ⚠️ 拖拽**结束后**也继续用 localOrder，直到数据库把新顺序送回来。
+    // 否则松手那一瞬间画面会「闪回」旧顺序（数据库写入是异步的）——
+    // 清单侧的任务列表用 VM 持有 localOrder 解决同一个问题，这里同理。
+    val visibleCategories: List<Category> = if (localOrder.isEmpty()) {
+        categories
+    } else {
+        localOrder.mapNotNull { byId[it] }
+    }
+
+    // 数据库里的顺序变了（拖拽落库后 / 合并删了分类后）→ 同步本地顺序
+    LaunchedEffect(categories) {
+        if (draggingId == null) {
+            localOrder = categories.map { it.id }
+        }
+    }
+
+    // 某一行在列表里的高度（像素）—— 用来判断「拖过半行就换位」
+    val itemHeight: (Long) -> Int = { id ->
+        listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.size ?: 0
+    }
+
+    val onRowDragStart: (Category) -> Unit = { cat ->
+        draggingId = cat.id
+        dragOffsetY = 0f
+        localOrder = categories.map { it.id }
+    }
+
+    val onRowDrag: (Float) -> Unit = { delta ->
+        dragOffsetY += delta
+        val dragged = draggingId
+        // ⚠️ 不能用 `return@onRowDrag`：赋值给变量的 lambda 不是 inline lambda，
+        // 带标签的 return 在那里是非法语法。改成嵌套 if。
+        val draggedType = if (dragged != null) byId[dragged]?.type else null
+        if (dragged != null && draggedType != null) {
+            // 一次拖拽可能连着越过好几行 —— 用循环把能换的都换了
+            var guard = 0
+            while (guard++ < 32) {
+                val order = localOrder
+                // **只在同一类型分组内**换位（支出组内排、收入组内排）
+                val group = order.filter { byId[it]?.type == draggedType }
+                val index = group.indexOf(dragged)
+                if (index < 0) break
+                // 向下
+                val nextId = group.getOrNull(index + 1)
+                val nextHeight = nextId?.let { itemHeight(it) } ?: 0
+                if (nextId != null && dragOffsetY > 0f &&
+                    CategoryReorder.shouldSwap(dragOffsetY, nextHeight)
+                ) {
+                    localOrder = order.swapPositions(dragged, nextId)
+                    // 布局跟着上移了一行 —— 补偿掉视觉偏移，被拖的行才不会跳一下
+                    dragOffsetY -= nextHeight
+                    continue
+                }
+                // 向上
+                val prevId = group.getOrNull(index - 1)
+                val prevHeight = prevId?.let { itemHeight(it) } ?: 0
+                if (prevId != null && dragOffsetY < 0f &&
+                    CategoryReorder.shouldSwap(dragOffsetY, prevHeight)
+                ) {
+                    localOrder = order.swapPositions(dragged, prevId)
+                    dragOffsetY += prevHeight
+                    continue
+                }
+                break
+            }
+        }
+    }
+
+    val onRowDragEnd: () -> Unit = {
+        val dragged = draggingId
+        if (dragged != null) {
+            val type = byId[dragged]?.type
+            if (type != null) {
+                // 只提交**被拖的那个分组**的顺序 —— 别的组互不影响
+                val groupIds = localOrder.filter { byId[it]?.type == type }
+                viewModel.reorderCategories(type, groupIds)
+            }
+        }
+        draggingId = null
+        dragOffsetY = 0f
+        // ⚠️ 不清 localOrder：落库是异步的，清了会让画面闪回旧顺序。
+        // 它会在数据库把新顺序送回来时由 LaunchedEffect(categories) 刷新。
+    }
+
+    // 手势只在分类 id 变化时重启，但回调必须永远拿到最新的一份
+    val currentDragStart by rememberUpdatedState(onRowDragStart)
+    val currentDrag by rememberUpdatedState(onRowDrag)
+    val currentDragEnd by rememberUpdatedState(onRowDragEnd)
 
     Scaffold(
         topBar = {
@@ -112,14 +224,27 @@ fun CategoryManagementScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
+                state = listState,
             ) {
-                items(categories, key = { it.id }) { cat ->
+                items(visibleCategories, key = { it.id }) { cat ->
+                    val isThisDragging = draggingId == cat.id
+                    val translationY = if (isThisDragging) {
+                        with(density) { dragOffsetY.toDp() }
+                    } else {
+                        0.dp
+                    }
                     CategoryRow(
                         category = cat,
                         onDelete = { pendingDelete = cat },
                         onEditIcon = { iconEditingFor = cat },
                         onRename = { renameTarget = cat },
                         onChangeColor = { colorEditingFor = cat },
+                        onMerge = { mergeSourceFor = cat },
+                        isDragging = isThisDragging,
+                        translationY = translationY,
+                        onDragStart = { currentDragStart(cat) },
+                        onDrag = { delta -> currentDrag(delta) },
+                        onDragEnd = { currentDragEnd() },
                     )
                 }
             }
@@ -183,6 +308,21 @@ fun CategoryManagementScreen(
                 colorEditingFor = null
             },
             onDismiss = { colorEditingFor = null },
+        )
+    }
+
+    // Phase 30 记账改造：合并分类
+    mergeSourceFor?.let { source ->
+        // 候选目标：同类型、排除自己（跨类型合并会被数据层拒绝，不如不列）
+        val candidates = categories.filter { it.type == source.type && it.id != source.id }
+        MergeCategoryDialog(
+            source = source,
+            candidates = candidates,
+            onDismiss = { mergeSourceFor = null },
+            onConfirm = { target, renameTargetToSource ->
+                viewModel.mergeCategory(source, target, renameTargetToSource)
+                mergeSourceFor = null
+            },
         )
     }
 }

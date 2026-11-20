@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.Flow
  * - Phase 5 的 3 条**跨账户聚合**方法（[getBalanceSums] / [observeAccountBudgetSummaries] /
  *   [getGlobalMonthlySums]），它们的语义就是「把所有账户加起来」，
  *   带 accountId 反而错 —— 每条都有 ⚠️ 注释标注。
+ * - Phase 30 的 [getCategoryByIdAnyAccount]：只用来回答「这个分类是不是别的账户的」，
+ *   不产出业务数据（合并分类的拒绝原因判定）。
  * 新增跨账户方法时必须同步改这份名单，否则下一个人无法判断是有意还是漏了。
  *
  * 漏掉一条的后果不是崩溃而是**静默串账**：A 账户的支出会吃掉 B 账户的日预算。
@@ -170,6 +172,147 @@ interface FinanceDao {
         """
     )
     suspend fun countTransactionsByCategory(accountId: Long, categoryId: Long): Int
+
+    // ==================== Phase 30 记账改造：分类合并 + 拖拽排序 ====================
+
+    /**
+     * 按 id 查分类，**不按账户过滤**。
+     *
+     * ⚠️ 这是一条**跨账户**查询，白名单理由（见类注释的「账户隔离铁律」）：
+     * 它**不产出业务数据**，只用来回答「这个 id 是不是别的账户的分类」——
+     * 合并分类时要把「不存在」与「属于别的账户」区分开，好给用户不同的提示。
+     * 真要拿分类的业务数据，仍然只能用 [getCategoryById]。
+     */
+    @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
+    suspend fun getCategoryByIdAnyAccount(id: Long): CategoryEntity?
+
+    /** 按类型取全部分类（排序用；一次性的读，不进 Flow） */
+    @Query(
+        """
+        SELECT * FROM categories
+        WHERE accountId = :accountId AND type = :type
+        ORDER BY sortOrder, id
+        """
+    )
+    suspend fun getCategoriesByType(accountId: Long, type: Int): List<CategoryEntity>
+
+    /** 把某个分类的所有流水改指向另一个分类（合并用） */
+    @Query(
+        """
+        UPDATE transactions
+        SET categoryId = :targetId
+        WHERE accountId = :accountId AND categoryId = :sourceId
+        """
+    )
+    suspend fun repointTransactionsToCategory(
+        accountId: Long,
+        sourceId: Long,
+        targetId: Long,
+    ): Int
+
+    /** 合并用：取源与目标两个分类在该账户下的全部分类预算行 */
+    @Query(
+        """
+        SELECT * FROM category_budgets
+        WHERE accountId = :accountId AND categoryId IN (:sourceId, :targetId)
+        ORDER BY yearMonth
+        """
+    )
+    suspend fun getCategoryBudgetsForMerge(
+        accountId: Long,
+        sourceId: Long,
+        targetId: Long,
+    ): List<CategoryBudgetEntity>
+
+    /** 按主键删一行分类预算（合并时删掉被吸收的源行） */
+    @Query("DELETE FROM category_budgets WHERE id = :id")
+    suspend fun deleteCategoryBudgetById(id: Long)
+
+    /** 更新单个分类的 sortOrder（拖拽排序用） */
+    @Query(
+        """
+        UPDATE categories
+        SET sortOrder = :sortOrder
+        WHERE accountId = :accountId AND id = :id
+        """
+    )
+    suspend fun updateCategorySortOrder(accountId: Long, id: Long, sortOrder: Int)
+
+    /**
+     * 批量更新分类排序（**事务**）。
+     *
+     * ⚠️ 必须是原子的：中途失败会留下**重复的 sortOrder** ——
+     * 而 `sortOrder` 相同的两行在 `ORDER BY sortOrder` 下的相对顺序由 SQLite
+     * 自行决定（不保证稳定），于是分类列表会「每次进页面顺序都不一样」。
+     */
+    @Transaction
+    suspend fun updateCategorySortOrders(accountId: Long, orders: List<CategorySortOrder>) {
+        orders.forEach { updateCategorySortOrder(accountId, it.id, it.sortOrder) }
+    }
+
+    /**
+     * 合并分类（**事务**）：流水改指向 + 预算合并 + （可选）目标改名 + 删源分类。
+     *
+     * ## 为什么要放在 DAO 的事务方法里
+     *
+     * 「流水改指向」与「删分类」必须同生共死。中间任何一步失败都会留下
+     * **流水指向不存在的分类**（孤儿行）—— 那笔账既查不到分类名，
+     * 又不计入任何按分类的汇总，而 UI 上完全看不出异常。
+     *
+     * `transactions` 的外键是 `ON DELETE RESTRICT`，能挡住「还有流水时删分类」，
+     * 但**挡不住**「改了一半指针再失败」。
+     *
+     * ## 预算怎么合并
+     *
+     * 按**月**处理：
+     * - 目标该月**没有**预算行 → 把源的那行**转移**过去（改 `categoryId`，额度不变）
+     * - 目标该月**已有**预算行 → 额度**累加**到目标，然后把源行删掉
+     *
+     * 理由：用户合并分类的动机通常是「以前的『餐饮』其实该算『日用』」，
+     * 那预算也该并过去，而不是凭空消失。
+     *
+     * ⚠️ 顺序很关键：先处理「目标已有预算」的月份（累加 + 删源行），
+     * 再处理「目标没有预算」的月份（转移）。反过来做会在
+     * `UNIQUE(accountId, categoryId, yearMonth)` 上撞车。
+     */
+    @Transaction
+    suspend fun mergeCategoryAtomically(
+        accountId: Long,
+        source: CategoryEntity,
+        target: CategoryEntity,
+        renameTargetToSource: Boolean,
+    ) {
+        // ===== 1. 分类预算 =====
+        val budgets = getCategoryBudgetsForMerge(accountId, source.id, target.id)
+        val targetByMonth = budgets
+            .filter { it.categoryId == target.id }
+            .associateBy { it.yearMonth }
+        for (row in budgets.filter { it.categoryId == source.id }) {
+            val existing = targetByMonth[row.yearMonth]
+            if (existing == null) {
+                // 目标该月没有预算行 → 整行转移过去（额度不变，id 不变）
+                updateCategoryBudget(row.copy(categoryId = target.id))
+            } else {
+                // 目标该月已有预算 → 额度累加，源行删掉
+                updateCategoryBudget(existing.copy(amount = existing.amount + row.amount))
+                deleteCategoryBudgetById(row.id)
+            }
+        }
+
+        // ===== 2. 流水改指向（此时目标行已存在，外键不会断）=====
+        repointTransactionsToCategory(accountId, source.id, target.id)
+
+        // ===== 3. 可选：把目标改名成源的名字 =====
+        if (renameTargetToSource && target.name != source.name) {
+            updateCategory(target.copy(name = source.name))
+        }
+
+        // ===== 4. 删源分类 =====
+        // 此时已没有任何行指向 source：流水改完了，预算也搬走了。
+        // `transactions` 的 RESTRICT 外键在这里不会拦（没有引用了），
+        // `category_budgets` 的 CASCADE 也不会带走任何东西（源预算行已处理完）。
+        deleteCategory(source)
+    }
 
     // ==================== 月度预算 ====================
 
@@ -1131,4 +1274,17 @@ data class MonthlySummary(
     val monthBucket: Long,
     val expense: Double,
     val income: Double
+)
+
+/**
+ * Phase 30 记账改造：分类排序更新项（分类 id → 新的 sortOrder）。
+ *
+ * 为什么不直接传 `List<CategoryEntity>`：
+ * 那会把整行实体写回去（名字、颜色、图标都被覆盖）——
+ * 拖拽那一刻拿到的实体可能是**旧的**（用户刚改过名字还没落库），
+ * 整行覆盖会把用户的修改悄悄回滚掉。只写 `sortOrder` 一个列就没有这个问题。
+ */
+data class CategorySortOrder(
+    val id: Long,
+    val sortOrder: Int,
 )

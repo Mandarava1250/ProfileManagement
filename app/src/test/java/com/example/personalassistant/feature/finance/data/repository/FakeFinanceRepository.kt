@@ -12,6 +12,7 @@ import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
+import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.finance.domain.repository.TransferNotAllowedException
 import com.example.personalassistant.feature.finance.domain.util.CoinPoolSettlementCalculator
@@ -245,7 +246,20 @@ class FakeFinanceRepository : FinanceRepository {
 
     // ===== Categories =====
 
-    override fun observeCategories(): Flow<List<Category>> = categoriesState
+    /**
+     * 全部分类。
+     *
+     * ⚠️ Phase 30：这里**按 (type, sortOrder, id) 排序**，与真库 DAO 的
+     * `ORDER BY type, sortOrder` 同构 —— 拖拽排序改了 `sortOrder` 之后，
+     * 读出来的顺序必须跟着变，否则「重排生效了没有」在 JVM 里根本测不出来。
+     *
+     * 末尾的 `id` 是稳定兜底：`sortOrder` 相同的行在 SQLite 里相对顺序不保证稳定，
+     * 加个 id 兜底让 Fake 的行为可预测（且与「按插入顺序」的老行为一致）。
+     */
+    override fun observeCategories(): Flow<List<Category>> =
+        categoriesState.map { list ->
+            list.sortedWith(compareBy({ it.type.ordinal }, { it.sortOrder }, { it.id }))
+        }
 
     override fun observeCategoriesByType(type: TransactionType): Flow<List<Category>> =
         categoriesState.map { list -> list.filter { it.type == type } }
@@ -277,6 +291,172 @@ class FakeFinanceRepository : FinanceRepository {
         val used = transactionsState.value.any { it.categoryId == id }
         if (used) throw CategoryInUseException(id, transactionsState.value.count { it.categoryId == id })
         categoriesState.value = categoriesState.value.filter { it.id != id }
+        categoryAccountById.remove(id)
+    }
+
+    // ===== Phase 30 记账改造：分类合并 + 拖拽排序 =====
+
+    /**
+     * 分类 id → 所属账户 id（Phase 30）。
+     *
+     * Fake 一直是「单账本内存模型」，但**账户隔离是本仓库反复强调的铁律**
+     * （`categories.id` 跨账户会重复，只按 id 查会拿错账户的分类）。
+     * 要在 JVM 里测「跨账户合并被拒」，Fake 就必须能表达「这个分类属于别的账户」。
+     *
+     * 做法：单独记一份 `分类 id → 账户 id` 的映射（领域模型 [Category] 不带 accountId）。
+     */
+    private val categoryAccountById = mutableMapOf<Long, Long>()
+
+    /** Fake 里的「当前账户」id（默认 1，与真库默认账户一致） */
+    var currentAccountId: Long = 1L
+
+    /** 造一个分类并指定它属于哪个账户（测跨账户拒绝用） */
+    suspend fun seedCategoryWithAccount(
+        name: String,
+        type: TransactionType,
+        accountId: Long,
+        isDefault: Boolean = false,
+        sortOrder: Int = 0,
+    ): Long {
+        val id = nextCategoryId++
+        categoriesState.value = categoriesState.value + Category(
+            id = id,
+            name = name,
+            type = type,
+            iconName = "Restaurant",
+            color = 0xFFE91E63.toInt(),
+            isDefault = isDefault,
+            sortOrder = sortOrder,
+        )
+        categoryAccountById[id] = accountId
+        return id
+    }
+
+    override suspend fun mergeCategory(
+        sourceId: Long,
+        targetId: Long,
+        renameTargetToSource: Boolean,
+    ) {
+        // 1. 源 = 目标
+        if (sourceId == targetId) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.SAME_CATEGORY,
+                "不能把分类合并到它自己",
+            )
+        }
+        // 2/3. 源与目标必须存在于当前账户
+        val source = requireMergeCategory(sourceId, CategoryMergeNotAllowedException.Reason.SOURCE_NOT_FOUND)
+        val target = requireMergeCategory(targetId, CategoryMergeNotAllowedException.Reason.TARGET_NOT_FOUND)
+        // 4. 内置分类不能被合并掉
+        if (source.isDefault) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.SOURCE_IS_DEFAULT,
+                "内置分类「${source.name}」不能被合并掉",
+            )
+        }
+        // 5. 类型必须一致
+        if (source.type != target.type) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.TYPE_MISMATCH,
+                "支出分类不能与收入分类合并",
+            )
+        }
+
+        // ===== 6. 计算新状态（**先算后写**）=====
+        // 真库这一步在 Room 事务里（`FinanceDao.mergeCategoryAtomically`），
+        // 任一步失败就整体回滚。Fake 里用同样的形状：**先把新状态算出来，
+        // 最后一次性写进去** —— 中间抛异常时库里什么都没变。
+
+        // 6.1 分类预算：目标该月没有预算行 → 整行转移；有 → 额度累加 + 删源行
+        var newBudgets = categoryBudgetsState.value
+        val sourceBudgets = newBudgets.filter { it.categoryId == sourceId }
+        for (row in sourceBudgets) {
+            val existing = newBudgets.firstOrNull {
+                it.categoryId == targetId && it.yearMonth == row.yearMonth
+            }
+            if (existing == null) {
+                newBudgets = newBudgets.map {
+                    if (it.id == row.id) it.copy(categoryId = targetId) else it
+                }
+            } else {
+                newBudgets = newBudgets.map {
+                    when {
+                        it.id == existing.id -> it.copy(amount = it.amount + row.amount)
+                        it.id == row.id -> null
+                        else -> it
+                    }
+                }.filterNotNull()
+            }
+        }
+
+        // 6.2 流水改指向（测试钩子可以在这里抛，模拟真库的 FK 违约）
+        if (failOnRepointTransactions) {
+            throw IllegalStateException("模拟：流水改指向失败")
+        }
+        val newTransactions = transactionsState.value.map {
+            if (it.categoryId == sourceId) it.copy(categoryId = targetId) else it
+        }
+
+        // 6.3 可选：目标改名成源的名字
+        val newCategories = categoriesState.value
+            .let { list ->
+                if (renameTargetToSource && target.name != source.name) {
+                    list.map { if (it.id == targetId) it.copy(name = source.name) else it }
+                } else {
+                    list
+                }
+            }
+            // 6.4 删源分类
+            .filter { it.id != sourceId }
+
+        // ===== 7. 一次性写入 =====
+        categoryBudgetsState.value = newBudgets
+        transactionsState.value = newTransactions
+        categoriesState.value = newCategories
+        categoryAccountById.remove(sourceId)
+    }
+
+    /**
+     * 测试钩子：让合并在「流水改指向」那一步抛异常。
+     *
+     * 用来验证**原子性**：失败时分类不能被删、流水不能被改指向。
+     * 真库那条链由 androidTest（`CategoryMergeDaoTest`）用真 FK 违约验证。
+     */
+    var failOnRepointTransactions: Boolean = false
+
+    /**
+     * 取合并要用的分类，并顺带把「不存在」与「属于别的账户」区分开。
+     */
+    private fun requireMergeCategory(
+        id: Long,
+        notFoundReason: CategoryMergeNotAllowedException.Reason,
+    ): Category {
+        val category = categoriesState.value.firstOrNull { it.id == id }
+            ?: throw CategoryMergeNotAllowedException(notFoundReason, "分类 $id 不存在")
+        val owner = categoryAccountById[id] ?: currentAccountId
+        if (owner != currentAccountId) {
+            throw CategoryMergeNotAllowedException(
+                CategoryMergeNotAllowedException.Reason.DIFFERENT_ACCOUNT,
+                "分类 $id 属于别的账户，不能参与合并",
+            )
+        }
+        return category
+    }
+
+    override suspend fun reorderCategories(type: TransactionType, orderedIds: List<Long>) {
+        val group = categoriesState.value.filter { it.type == type }
+        if (group.isEmpty()) return
+        val groupIds = group.map { it.id }
+        val groupIdSet = groupIds.toSet()
+        val known = orderedIds.filter { it in groupIdSet }
+        val knownSet = known.toSet()
+        val missing = groupIds.filter { it !in knownSet }
+        val finalOrder = known + missing
+        val orderById = finalOrder.withIndex().associate { (index, id) -> id to index }
+        categoriesState.value = categoriesState.value.map { category ->
+            val newOrder = orderById[category.id]
+            if (newOrder == null) category else category.copy(sortOrder = newOrder)
+        }
     }
 
     // ===== Monthly Budget =====
@@ -521,6 +701,8 @@ class FakeFinanceRepository : FinanceRepository {
         balanceSumsState.value = emptyList()
         globalMonthlySumsState.value = null
         pairIdByTxId.clear()
+        categoryAccountById.clear()
+        currentAccountId = 1L
         nextCategoryId = 1L
         nextTxId = 1L
         nextBudgetId = 1L
@@ -556,7 +738,11 @@ class FakeFinanceRepository : FinanceRepository {
     // ===== 测试辅助 helpers（7b 加） =====
 
     /** 快速建一个支出分类，返回 id */
-    suspend fun seedExpenseCategory(name: String): Long {
+    suspend fun seedExpenseCategory(
+        name: String,
+        sortOrder: Int = 0,
+        isDefault: Boolean = false,
+    ): Long {
         val id = nextCategoryId++
         categoriesState.value = categoriesState.value + Category(
             id = id,
@@ -564,7 +750,28 @@ class FakeFinanceRepository : FinanceRepository {
             type = TransactionType.EXPENSE,
             iconName = "Restaurant",
             color = 0xFFE91E63.toInt(),
+            isDefault = isDefault,
+            sortOrder = sortOrder,
         )
+        categoryAccountById[id] = currentAccountId
+        return id
+    }
+
+    /** 快速建一个收入分类，返回 id（测「组内排序互不影响」用） */
+    suspend fun seedIncomeCategory(
+        name: String,
+        sortOrder: Int = 0,
+    ): Long {
+        val id = nextCategoryId++
+        categoriesState.value = categoriesState.value + Category(
+            id = id,
+            name = name,
+            type = TransactionType.INCOME,
+            iconName = "AccountBalanceWallet",
+            color = 0xFF4DB6AC.toInt(),
+            sortOrder = sortOrder,
+        )
+        categoryAccountById[id] = currentAccountId
         return id
     }
 

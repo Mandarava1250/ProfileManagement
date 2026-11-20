@@ -5,7 +5,9 @@ import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteCategoryUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.MergeCategoryUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.ReorderCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.UpsertCategoryUseCase
 import com.example.personalassistant.feature.finance.presentation.util.Feedback
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,8 @@ class CategoryManagementViewModelTest {
             observeCategories = ObserveCategoriesUseCase(repo),
             upsertCategory = UpsertCategoryUseCase(repo),
             deleteCategory = DeleteCategoryUseCase(repo),
+            mergeCategoryUseCase = MergeCategoryUseCase(repo),
+            reorderCategoriesUseCase = ReorderCategoriesUseCase(repo),
         )
     }
 
@@ -189,5 +193,83 @@ class CategoryManagementViewModelTest {
         assertEquals(original.name, updated.name)
         val fb = vm.feedback.value
         assertTrue(fb is Feedback.Success)
+    }
+
+    // ============ Phase 30 记账改造：分类合并 ============
+
+    @Test
+    fun `mergeCategory merges source into target and writes Success feedback`() = runTest(testDispatcher) {
+        val sourceId = repo.seedExpenseCategory("奶茶")
+        val targetId = repo.seedExpenseCategory("餐饮")
+        repo.seedTransaction(TransactionType.EXPENSE, 12.0, sourceId, "奶茶", 1000L)
+        val source = repo.observeCategories().first().first { it.id == sourceId }
+        val target = repo.observeCategories().first().first { it.id == targetId }
+
+        vm.mergeCategory(source, target)
+        advanceUntilIdle()
+
+        val categories = repo.observeCategories().first()
+        assertEquals("源分类应被删", 1, categories.size)
+        assertEquals(targetId, categories.single().id)
+        assertEquals(
+            "流水的分类应改指向目标",
+            targetId,
+            repo.observeAllTransactions().first().single().categoryId,
+        )
+        val fb = vm.feedback.value
+        assertTrue("feedback 应当是 Success, got $fb", fb is Feedback.Success)
+    }
+
+    @Test
+    fun `mergeCategory rejection surfaces Warning feedback`() = runTest(testDispatcher) {
+        val categoryId = repo.seedExpenseCategory("奶茶")
+        val category = repo.observeCategories().first().first { it.id == categoryId }
+
+        // 源 = 目标 → 被数据层拒绝
+        vm.mergeCategory(category, category)
+        advanceUntilIdle()
+
+        val fb = vm.feedback.value
+        assertTrue("业务规则拒绝应当是 Warning, got $fb", fb is Feedback.Warning)
+        assertTrue((fb as Feedback.Warning).message.contains("自己"))
+        assertEquals("分类不该被删", 1, repo.observeCategories().first().size)
+    }
+
+    @Test
+    fun `mergeCategory rejection for cross account explains switching account`() = runTest(testDispatcher) {
+        val sourceId = repo.seedExpenseCategory("奶茶")
+        val targetId = repo.seedCategoryWithAccount(
+            name = "别账的餐饮",
+            type = TransactionType.EXPENSE,
+            accountId = 99L,
+        )
+        val source = repo.observeCategories().first().first { it.id == sourceId }
+        val target = repo.observeCategories().first().first { it.id == targetId }
+
+        vm.mergeCategory(source, target)
+        advanceUntilIdle()
+
+        val fb = vm.feedback.value
+        assertTrue("got $fb", fb is Feedback.Warning)
+        assertTrue((fb as Feedback.Warning).message.contains("账户"))
+    }
+
+    // ============ Phase 30 记账改造：拖拽排序 ============
+
+    @Test
+    fun `reorderCategories persists the new group order`() = runTest(testDispatcher) {
+        val a = repo.seedExpenseCategory("A", sortOrder = 0)
+        val b = repo.seedExpenseCategory("B", sortOrder = 1)
+
+        vm.reorderCategories(TransactionType.EXPENSE, listOf(b, a))
+        advanceUntilIdle()
+
+        assertEquals(
+            "顺序应已落库",
+            listOf("B", "A"),
+            repo.observeCategories().first().map { it.name },
+        )
+        val fb = vm.feedback.value
+        assertTrue("got $fb", fb is Feedback.Success)
     }
 }

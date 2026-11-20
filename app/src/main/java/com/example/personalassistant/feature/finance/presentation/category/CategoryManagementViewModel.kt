@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
+import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteCategoryUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.MergeCategoryUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.ReorderCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.UpsertCategoryUseCase
 import com.example.personalassistant.feature.finance.presentation.util.Feedback
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +31,10 @@ import javax.inject.Inject
  *
  * D-β：所有公开方法最终都进入 [process] reducer；公开签名保留，旧测试不破。
  *
+ * Phase 30 记账改造新增：
+ * - [mergeCategory] 分类合并（把源分类的流水与预算并进目标分类）
+ * - [reorderCategories] 组内拖拽排序落库
+ *
  * Feedback：原 `MutableStateFlow<String?>` 改为 `MutableStateFlow<Feedback?>`，
  * 三档语义见 [com.example.personalassistant.feature.finance.presentation.util.Feedback]。
  */
@@ -36,6 +43,10 @@ class CategoryManagementViewModel @Inject constructor(
     observeCategories: ObserveCategoriesUseCase,
     private val upsertCategory: UpsertCategoryUseCase,
     private val deleteCategory: DeleteCategoryUseCase,
+    // 下面两个 UseCase 带 `UseCase` 后缀：公开方法名（mergeCategory / reorderCategories）
+    // 与字段同名会让人分不清「这是字段还是方法」，后缀是本文件里最省事的消歧方式。
+    private val mergeCategoryUseCase: MergeCategoryUseCase,
+    private val reorderCategoriesUseCase: ReorderCategoriesUseCase,
 ) : ViewModel() {
 
     /** 全部分类 */
@@ -81,6 +92,24 @@ class CategoryManagementViewModel @Inject constructor(
     /** C-A：改颜色 */
     fun changeColor(category: Category, color: Int) {
         process(Intent.ChangeColor(category, color))
+    }
+
+    /**
+     * Phase 30 记账改造：把 [source] 分类合并进 [target] 分类。
+     *
+     * @param renameTargetToSource 是否把目标分类改名成源的名字（默认 false = 保持目标名）
+     */
+    fun mergeCategory(source: Category, target: Category, renameTargetToSource: Boolean = false) {
+        process(Intent.MergeCategory(source, target, renameTargetToSource))
+    }
+
+    /**
+     * Phase 30 记账改造：**组内**拖拽排序落库。
+     *
+     * @param orderedIds 该分组内**完整**的分类 id 顺序（新的顺序）
+     */
+    fun reorderCategories(type: TransactionType, orderedIds: List<Long>) {
+        process(Intent.ReorderCategories(type, orderedIds))
     }
 
     // ============ 内部 reducer ============
@@ -146,7 +175,67 @@ class CategoryManagementViewModel @Inject constructor(
                 }.onSuccess { _feedback.value = Feedback.Success("已更新颜色：${intent.category.name}") }
                     .onFailure { _feedback.value = Feedback.Error("更新颜色失败：${it.message ?: "未知错误"}", cause = it) }
             }
+
+            is Intent.MergeCategory -> viewModelScope.launch {
+                mergeCategoryUseCase(
+                    sourceId = intent.source.id,
+                    targetId = intent.target.id,
+                    renameTargetToSource = intent.renameTargetToSource,
+                ).onSuccess {
+                        _feedback.value = Feedback.Success(
+                            "已把「${intent.source.name}」合并进「${intent.target.name}」",
+                        )
+                    }
+                    .onFailure { e ->
+                        _feedback.value = when (e) {
+                            // 业务规则拒绝 → Warning（用户换个选法就行），不是 Error
+                            is CategoryMergeNotAllowedException -> Feedback.Warning(
+                                message = mergeRejectionMessage(e, intent.source),
+                                cause = e,
+                            )
+                            else -> Feedback.Error(
+                                message = "合并失败：${e.message ?: "未知错误"}",
+                                cause = e,
+                            )
+                        }
+                    }
+            }
+
+            is Intent.ReorderCategories -> viewModelScope.launch {
+                reorderCategoriesUseCase(intent.type, intent.orderedIds)
+                    .onSuccess { _feedback.value = Feedback.Success("分类顺序已更新") }
+                    .onFailure {
+                        _feedback.value = Feedback.Error(
+                            message = "排序保存失败：${it.message ?: "未知错误"}",
+                            cause = it,
+                        )
+                    }
+            }
         }
+    }
+
+    /**
+     * 合并被拒绝时的用户提示（按拒绝原因给不同的处置建议）。
+     *
+     * 为什么不直接用异常里的 message：那些 message 是给日志看的，
+     * 这里要回答用户的下一步动作（「换个目标」/「新建一个分类」/「切换账户」）。
+     */
+    private fun mergeRejectionMessage(
+        e: CategoryMergeNotAllowedException,
+        source: Category,
+    ): String = when (e.reason) {
+        CategoryMergeNotAllowedException.Reason.SAME_CATEGORY ->
+            "不能把分类合并到它自己"
+        CategoryMergeNotAllowedException.Reason.SOURCE_NOT_FOUND ->
+            "源分类已经不存在了"
+        CategoryMergeNotAllowedException.Reason.TARGET_NOT_FOUND ->
+            "目标分类已经不存在了"
+        CategoryMergeNotAllowedException.Reason.DIFFERENT_ACCOUNT ->
+            "只能合并同一个账户里的分类"
+        CategoryMergeNotAllowedException.Reason.TYPE_MISMATCH ->
+            "支出分类不能与收入分类合并"
+        CategoryMergeNotAllowedException.Reason.SOURCE_IS_DEFAULT ->
+            "内置分类「${source.name}」不能被合并掉，请新建一个自定义分类再合并"
     }
 
     /** D-β：所有用户意图的统一入口 */
@@ -161,5 +250,14 @@ class CategoryManagementViewModel @Inject constructor(
         data class SetIcon(val category: Category, val iconName: String) : Intent
         data class Rename(val category: Category, val newName: String) : Intent
         data class ChangeColor(val category: Category, val color: Int) : Intent
+        data class MergeCategory(
+            val source: Category,
+            val target: Category,
+            val renameTargetToSource: Boolean,
+        ) : Intent
+        data class ReorderCategories(
+            val type: TransactionType,
+            val orderedIds: List<Long>,
+        ) : Intent
     }
 }

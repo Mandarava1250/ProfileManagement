@@ -71,6 +71,17 @@
     <string name="finance_category_budget_amount_hint">预算额</string>
     <string name="finance_category_budget_spent">已花 %1$s</string>
 
+    <!-- Phase 30 记账改造：分类合并 + 拖拽排序 -->
+    <string name="finance_category_drag_handle">拖动排序</string>
+    <string name="finance_category_merge_action">合并到其它分类</string>
+    <string name="finance_category_merge_title">合并分类</string>
+    <string name="finance_category_merge_desc">「%1$s」的所有流水与分类预算都会并到目标分类，源分类将被删除。</string>
+    <string name="finance_category_merge_target_label">选择目标分类</string>
+    <string name="finance_category_merge_no_target">没有同类型的其它分类可合并</string>
+    <string name="finance_category_merge_rename_option">同时把目标分类改名为「%1$s」</string>
+    <string name="finance_category_merge_confirm">合并</string>
+    <string name="finance_category_merge_cancel">取消</string>
+
     <!-- 日历 -->
     <string name="calendar_title">日历</string>
     <string name="calendar_add_event">添加事件</string>

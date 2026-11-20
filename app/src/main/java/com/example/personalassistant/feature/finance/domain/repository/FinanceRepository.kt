@@ -210,6 +210,52 @@ interface FinanceRepository {
      */
     suspend fun deleteCategory(id: Long)
 
+    // ===== Phase 30 记账改造：分类合并 =====
+
+    /**
+     * 把**源分类**合并进**目标分类**（原子操作）。
+     *
+     * 语义（一步到位，全成功或全回滚）：
+     * 1. 源分类下的所有流水（`transactions.categoryId`）改指向目标分类
+     * 2. 源分类的分类预算并进目标分类（同月累加；目标该月没有预算行则整行转移）
+     * 3. 源分类被删除
+     *
+     * ## 为什么必须是原子的
+     *
+     * 「流水改指向」与「删分类」之间任何一步失败，都会留下
+     * **流水指向不存在的分类**（孤儿行）—— 那是一笔既查不到分类名、
+     * 又不计入任何分类汇总的账。数据库层面 `transactions` 的外键是
+     * `ON DELETE RESTRICT`，能挡住「还有流水时删分类」，
+     * 但**挡不住**「先改了一半指针再失败」。
+     *
+     * @param renameTargetToSource 是否把目标分类改名成源分类的名字（默认 false = 保持目标名）
+     * @throws CategoryMergeNotAllowedException 前置校验不通过（详见 [CategoryMergeNotAllowedException.Reason]）
+     */
+    suspend fun mergeCategory(
+        sourceId: Long,
+        targetId: Long,
+        renameTargetToSource: Boolean = false,
+    )
+
+    // ===== Phase 30 记账改造：拖拽排序 =====
+
+    /**
+     * **组内**拖拽排序：把 [type] 分组的分类按 [orderedIds] 的顺序重排。
+     *
+     * 落库时 `sortOrder` 会重新编号成**组内连续**的 `0,1,2,…`，
+     * 于是历史遗留的重复/断裂 `sortOrder`（比如两个分类都是 3）也被顺手修好。
+     *
+     * ## 为什么排序是「组内」而不是全局
+     *
+     * `categories` 的读取顺序是 `ORDER BY type, sortOrder` —— 先按类型分组、
+     * 组内再按 `sortOrder`。`sortOrder` 的值域因此是**按 type 分段**的
+     * （内置分类里支出是 0-7、收入是 0）。若允许跨组排序，
+     * 支出组的 0 会和收入组的 0 撞在一起，组内相对顺序就乱了。
+     *
+     * @param orderedIds 该分组内**完整**的分类 id 顺序（新的顺序）
+     */
+    suspend fun reorderCategories(type: TransactionType, orderedIds: List<Long>)
+
     // ===== 月度预算 =====
 
     /** 当月预算（yearMonth = 当月 yyyy-MM） */
@@ -327,6 +373,46 @@ class CategoryInUseException(
 ) : IllegalStateException(
     "分类 $categoryId 还有 $transactionCount 笔交易，无法删除"
 )
+
+/**
+ * Phase 30 记账改造：分类合并被拒绝（原因见 [reason]）。
+ *
+ * ## 为什么用类型区分原因而不是只给一句 message
+ *
+ * UI 要给出**不同的处置建议**：
+ * - 源 = 目标 → 「换个目标」（用户选错了，重选即可）
+ * - 跨类型 → 「支出不能并进收入」（业务规则，用户换个同类目标即可）
+ * - 跨账户 → 「切换到那个账户再合并」（**必须换上下文**，重选没用）
+ * - 内置分类 → 「内置分类不能合并」（用户需要新建一个自定义分类）
+ *
+ * 这些建议没法从一句中文里可靠地解析出来 —— 用枚举分支比解析字符串可靠。
+ */
+class CategoryMergeNotAllowedException(
+    val reason: Reason,
+    message: String,
+) : IllegalStateException(message) {
+
+    /** 拒绝原因（顺序与校验顺序一致） */
+    enum class Reason {
+        /** 源分类与目标分类是同一个（自己合自己是荒谬的） */
+        SAME_CATEGORY,
+
+        /** 源分类不存在 */
+        SOURCE_NOT_FOUND,
+
+        /** 目标分类不存在 */
+        TARGET_NOT_FOUND,
+
+        /** 分类属于别的账户（`categories.id` 跨账户会重复，必须连 `accountId` 一起校验） */
+        DIFFERENT_ACCOUNT,
+
+        /** 源与目标的类型不同（支出 vs 收入）—— 跨类型合并会破坏「按 type 汇总」的口径 */
+        TYPE_MISMATCH,
+
+        /** 源分类是内置分类（`isDefault = true`）—— 内置分类不可被合并掉 */
+        SOURCE_IS_DEFAULT,
+    }
+}
 
 /**
  * Phase 5：转账被拒绝（原因见 [message]）
