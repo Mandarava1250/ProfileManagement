@@ -4084,10 +4084,24 @@ Modifier.selectable(selected = selected, enabled = enabled, onClick = onClick)
 |---|---|---|
 | `CategoryTrendCalculatorTest` | 0 → 8 | 趋势的纯计算：Top 排序、零值占位、多笔累加、区间外忽略 |
 | `SetCategoryBudgetUseCaseTest` | 0 → 6 | 负数拒绝、额度 0 → 清除、覆盖语义 |
+| `FinanceDaoTest`（androidTest，新建） | 0 → 6 | **finance 域第一个真 SQL 回归**：区间右端排他、「分类合计 == 月度总支出」不变式、账户隔离、只算支出 |
 
 - `gradlew :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` → **BUILD SUCCESSFUL**
 - **1606 个 JVM 用例 / 0 失败**（上批 1374 → 本批 1606，P3/P4/P5 新增用例）
-- `app-debug.apk` 已产出；`compileDebugAndroidTestKotlin` 通过（androidTest 需 AVD 才能真跑）
+- `app-debug.apk` 已产出；`compileDebugAndroidTestKotlin` 通过
+- ⚠️ **androidTest 未真跑**：本机 `adb devices` 无连接设备，现成 AVD 只有 `pm_ui36` / `pm_ui37`，
+  与仓库约定的 `pm_api34`（aosp_atd / x86_64 / API 34）不是同一个。
+  按「无设备时在台账里标注未验证」的规矩，`FinanceDaoTest` 与 `CategoryMergeDaoTest` **都还没在设备上真跑过**。
+
+### 为什么 finance 域必须有真 SQL 回归（`FinanceDaoTest`）
+
+在这之前 finance 域 **100% 靠 JVM 的 Fake 兜底** —— Fake 模拟的是「Repository 该返回什么」，
+模拟不了「SQL 真的算对了吗」。SQL 写错（区间算错、账户过滤漏了、收入混进支出）编译不报错、单测也不报错。
+
+本轮补的这枚专门锁一条不变式：**「Top 分类加起来」== 「本月总支出」**。
+这两个数读的是同一批流水、走的是两条不同的 SQL —— 口径一不一致，边界日就被重复计入，
+UI 上表现为「Top 分类比总支出多一块」。这种偏差正是只有真 SQL 才逮得住的。
+
 
 ### 遗留
 
