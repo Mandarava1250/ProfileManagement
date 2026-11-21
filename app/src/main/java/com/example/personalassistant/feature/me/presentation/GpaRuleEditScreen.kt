@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.core.academic.GpaRule
+import com.example.personalassistant.core.academic.GpaRuleInputGuard
 import com.example.personalassistant.core.academic.GradeMapping
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
@@ -58,6 +59,14 @@ fun GpaRuleEditScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var draft by remember(state.gpaRule) { mutableStateOf(state.gpaRule) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    // 输入文本的**本地态**：让用户能自由编辑（含清空、含「4.」这类中间态），
+    // 写回 draft **之前**才过滤 + 夹取（见 [GpaRuleInputGuard]）。
+    //
+    // ⚠️ 以前这里是 `value = draft.scaleMax.toString()` + 直接 copy：
+    // 输入 0 会撞上 `require(scaleMax > 0.0)`，从 onValueChange 抛出去 = **崩 App**。
+    var scaleMaxText by remember(draft.scaleMax) { mutableStateOf(draft.scaleMax.toString()) }
+    var scaleMinText by remember(draft.scaleMin) { mutableStateOf(draft.scaleMin.toString()) }
 
     Scaffold(
         topBar = {
@@ -99,9 +108,10 @@ fun GpaRuleEditScreen(
             )
 
             OutlinedTextField(
-                value = draft.scaleMax.toString(),
+                value = scaleMaxText,
                 onValueChange = { text ->
-                    text.toDoubleOrNull()?.let { draft = draft.copy(scaleMax = it) }
+                    scaleMaxText = text
+                    GpaRuleInputGuard.parseScaleMax(text)?.let { draft = draft.copy(scaleMax = it) }
                 },
                 label = { Text("最高绩点（如 4.0 / 4.3 / 5.0）") },
                 singleLine = true,
@@ -110,9 +120,12 @@ fun GpaRuleEditScreen(
             )
 
             OutlinedTextField(
-                value = draft.scaleMin.toString(),
+                value = scaleMinText,
                 onValueChange = { text ->
-                    text.toDoubleOrNull()?.let { draft = draft.copy(scaleMin = it) }
+                    scaleMinText = text
+                    // 上限跟着 scaleMax 走 —— `require(scaleMin in 0.0..scaleMax)` 挡的就是它
+                    GpaRuleInputGuard.parseScaleMin(text, draft.scaleMax)
+                        ?.let { draft = draft.copy(scaleMin = it) }
                 },
                 label = { Text("最低绩点（不及格线对应）") },
                 singleLine = true,
@@ -150,7 +163,10 @@ fun GpaRuleEditScreen(
             OutlinedButton(
                 onClick = {
                     val newMapping = GradeMapping(
-                        minScore = (draft.gradingScale.minOfOrNull { it.minScore } ?: 60) - 10,
+                        // ⚠️ 必须夹到 0..100：最低段为 0 时再减 10 会变成 -10，
+                        // 而 [GradeMapping] 的 require 会当场抛异常 → 崩 App。
+                        minScore = ((draft.gradingScale.minOfOrNull { it.minScore } ?: 60) - 10)
+                            .coerceIn(GpaRuleInputGuard.MIN_SCORE_RANGE),
                         gradePoint = draft.scaleMin,
                     )
                     draft = draft.copy(gradingScale = draft.gradingScale + newMapping)
@@ -177,6 +193,15 @@ private fun GradeMappingRow(
     onGradePointChange: (Double) -> Unit,
     onDelete: () -> Unit,
 ) {
+    // 输入文本的**本地态**：用户能自由编辑（含清空），写回上层**之前**才过滤 + 夹取。
+    //
+    // ⚠️ 这里原来是把 `it.toIntOrNull()` 直接丢给 `mapping.copy(minScore = ...)`，
+    // 而 [GradeMapping] 的 init 有 `require(minScore in 0..100)` ——
+    // data class 的 copy() 会重跑 init，于是非法值从 onValueChange 回调里抛出去 =
+    // **直接崩 App**（真机实录：输入 600 → IllegalArgumentException）。
+    var minScoreText by remember(mapping.minScore) { mutableStateOf(mapping.minScore.toString()) }
+    var gradePointText by remember(mapping.gradePoint) { mutableStateOf(mapping.gradePoint.toString()) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -188,16 +213,22 @@ private fun GradeMappingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OutlinedTextField(
-            value = mapping.minScore.toString(),
-            onValueChange = { it.toIntOrNull()?.let(onMinScoreChange) },
+            value = minScoreText,
+            onValueChange = { text ->
+                minScoreText = text
+                GpaRuleInputGuard.parseMinScore(text)?.let(onMinScoreChange)
+            },
             label = { Text("≥分数") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f).padding(end = 4.dp),
         )
         OutlinedTextField(
-            value = mapping.gradePoint.toString(),
-            onValueChange = { it.toDoubleOrNull()?.let(onGradePointChange) },
+            value = gradePointText,
+            onValueChange = { text ->
+                gradePointText = text
+                GpaRuleInputGuard.parseGradePoint(text)?.let(onGradePointChange)
+            },
             label = { Text("绩点") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
