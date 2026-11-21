@@ -74,7 +74,7 @@ class BackupSerializer @Inject constructor(
             eventCategories = database.eventCategoryDao().getAll(),
             categories = financeDao.getAllCategories(),
             // Phase 30 记账改造：分类预算 —— 备份不带它，导入后分类额度就整个清零
-            categoryBudgets = financeDao.getAllCategoryBudgets(),
+            categoryBudgets = database.categoryBudgetDao().getAllCategoryBudgets(),
             // Phase 30 记账改造：固定支出 —— 备份不带它，导入后固定支出的登记就整个清零
             recurringExpenses = financeDao.getAllRecurringExpenses(),
             monthlyBudgets = financeDao.getAllMonthlyBudgets(),

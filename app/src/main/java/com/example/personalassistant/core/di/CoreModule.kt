@@ -14,6 +14,7 @@ import com.example.personalassistant.core.database.DatabaseCallbackHolder
 import com.example.personalassistant.core.holiday.data.HolidayDao
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryDao
 import com.example.personalassistant.feature.calendar.data.local.EventDao
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetDao
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
 import com.example.personalassistant.feature.me.data.local.StudentProfileDao
 import com.example.personalassistant.feature.profile.data.local.UserProfileDao
@@ -144,6 +145,12 @@ object CoreModule {
 
     @Provides
     fun provideFinanceDao(db: AppDatabase): FinanceDao = db.financeDao()
+
+    /**
+     * Phase 30 P5：分类预算 DAO 绑定（从 FinanceDao 拆出独立 DAO）。
+     */
+    @Provides
+    fun provideCategoryBudgetDao(db: AppDatabase): CategoryBudgetDao = db.categoryBudgetDao()
 
     /**
      * Phase 12：「我」档案 DAO 绑定（与其它 DAO 模式一致）。

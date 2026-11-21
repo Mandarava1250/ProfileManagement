@@ -37,6 +37,7 @@ class GetMonthlyReportUseCase @Inject constructor(
     private val financeDao: FinanceDao,
     private val currentAccountRepository: CurrentAccountRepository,
     private val settingsRepository: FinanceCutoffSettings,
+    private val insightUseCase: ObserveMonthlyReportInsightUseCase,
 ) {
     /** 记账账期的月截止日策略（1-28 号，默认 1 = 自然月） */
     private val cutoffPolicyFlow: Flow<MonthCutoffPolicy> = combine(
@@ -57,7 +58,11 @@ class GetMonthlyReportUseCase @Inject constructor(
                 // 3. income：observeMonthlyIncome(accountId, ...)
                 // 4. byCategory：getExpenseByCategory(accountId, ...)
                 // 5. trend：getExpenseTrend(accountId, ...)
-                combine(
+                //
+                // ⚠️ 变参 combine **最多 5 路**。Phase 30 P5 的同比 / 环比 / 分类趋势
+                // 需要另外 3 路，所以先在内部合成 5 路的「基础报表」，
+                // 再与 insight（1 路）合成 —— 两层 combine，各自在自己的上限内。
+                val base = combine(
                     financeDao.observeMonthlyBudget(accountId, yearMonth),
                     financeDao.observeMonthlyExpense(accountId, monthStart, monthEndExclusive),
                     financeDao.observeMonthlyIncome(accountId, monthStart, monthEndExclusive),
@@ -71,6 +76,12 @@ class GetMonthlyReportUseCase @Inject constructor(
                         totalIncome = income ?: 0.0,
                         expenseByCategory = byCategory.map { it.toDomain() },
                         monthExpenseTrend = trend.map { it.toDomain() },
+                    )
+                }
+                combine(base, insightUseCase(yearMonth)) { report, insight ->
+                    report.copy(
+                        comparison = insight.comparison,
+                        categoryTrends = insight.categoryTrends,
                     )
                 }
             }

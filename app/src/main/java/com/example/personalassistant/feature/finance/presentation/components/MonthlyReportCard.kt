@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,11 +29,14 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
+import com.example.personalassistant.feature.finance.domain.model.CategoryTrend
+import com.example.personalassistant.feature.finance.domain.model.ExpenseComparison
 import com.example.personalassistant.feature.finance.domain.model.MonthlyReport
 import com.example.personalassistant.feature.finance.presentation.util.IconRegistry
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
@@ -129,6 +133,11 @@ fun MonthlyReportCard(
                 )
             }
 
+            // Phase 30 P5：同比 / 环比（对比数据没算出来时整块不出现）
+            report.comparison?.let { comparison ->
+                ComparisonSection(comparison = comparison)
+            }
+
             // Top 5 支出分类
             if (report.expenseByCategory.isNotEmpty()) {
                 Text(
@@ -164,6 +173,147 @@ fun MonthlyReportCard(
                         .fillMaxWidth()
                         .height(80.dp),
                 )
+            }
+
+            // Phase 30 P5：Top 分类近几期走势（迷你柱状）
+            if (report.categoryTrends.isNotEmpty()) {
+                Text(
+                    text = "分类趋势（近 ${report.categoryTrends.first().periodLabels.size} 个账期）",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+                report.categoryTrends.forEach { trend ->
+                    val cat = categoryById[trend.categoryId]
+                    CategoryTrendRow(
+                        name = cat?.name ?: "未分类",
+                        color = cat?.let { GraphicsColor(it.color) }
+                            ?: LocalAppColors.current.unknownCategory,
+                        trend = trend,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Phase 30 P5：同比 / 环比对比
+ *
+ * 「较上期」回答「是不是这个月特别多」，「较去年」回答「是不是今年一直多」。
+ * 两个都看，才分得清是季节性波动还是长期变贵。
+ */
+@Composable
+private fun ComparisonSection(comparison: ExpenseComparison) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ComparisonChip(
+            modifier = Modifier.weight(1f),
+            label = "较上期 ${comparison.previousLabel}",
+            rate = comparison.previousChangeRate,
+        )
+        ComparisonChip(
+            modifier = Modifier.weight(1f),
+            label = "较去年 ${comparison.yearOverYearLabel}",
+            rate = comparison.yearOverYearChangeRate,
+        )
+    }
+}
+
+/**
+ * 单个对比块
+ *
+ * 变化率为 null（基数为 0）时显示「—」而不是编一个数。
+ * 「花得更多」用支出色、「花得更少」用收入色 —— 与报表里支出/收入的语义色一致。
+ */
+@Composable
+private fun ComparisonChip(
+    label: String,
+    rate: Double?,
+    modifier: Modifier = Modifier,
+) {
+    val increased = (rate ?: 0.0) > 0.0
+    val color = when {
+        rate == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        increased -> LocalAppColors.current.expenseInk
+        else -> LocalAppColors.current.incomeInk
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(AppRadii.card14),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (rate == null) {
+                    "—"
+                } else {
+                    "${if (increased) "+" else ""}${(rate * 100).toInt()}%"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+            )
+        }
+    }
+}
+
+/**
+ * 单个分类近几期的迷你柱状图
+ *
+ * 从左到右 = 从旧到新。柱子高度按**该分类自己的**最大值归一化，
+ * 所以「餐饮花了 300」和「交通花了 30」两条趋势各自看自己的形状，
+ * 不会被大额分类压成一条平线。
+ */
+@Composable
+private fun CategoryTrendRow(
+    name: String,
+    color: GraphicsColor,
+    trend: CategoryTrend,
+    modifier: Modifier = Modifier,
+) {
+    val max = (trend.amounts.maxOrNull() ?: 0.0).coerceAtLeast(0.001)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(64.dp),
+        )
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            trend.amounts.forEach { amount ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 金额为 0 时留一条极矮的底线：
+                            // 让人看出「这一期确实没花」，而不是「数据缺失」
+                            .fillMaxHeight((amount / max).toFloat().coerceIn(0f, 1f).coerceAtLeast(0.03f)),
+                        color = color,
+                        shape = RoundedCornerShape(2.dp),
+                    ) {}
+                }
             }
         }
     }

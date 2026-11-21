@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,6 +56,8 @@ fun FinanceSection(
     onSaveCutoff: () -> Unit,
     onOpenCategory: () -> Unit,
     onOpenBudget: () -> Unit,
+    categoryBudgetEnabled: Boolean,
+    onCategoryBudgetEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -149,6 +152,33 @@ fun FinanceSection(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                // ===== Phase 30 P5：分类预算总开关（默认关）=====
+                //
+                // 设置页是权威入口；预算弹窗里那个是就近的快捷开关，
+                // 两边共享同一个 DataStore 键，改哪边另一边立刻同步。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("按分类预算", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "为餐饮、交通等分类各设一份额度，超了会单独提醒。" +
+                                "关闭时不影响总预算，已设的额度也不会丢。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer8()
+                    Switch(
+                        checked = categoryBudgetEnabled,
+                        onCheckedChange = onCategoryBudgetEnabledChange,
+                    )
+                }
+
+                Spacer8()
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

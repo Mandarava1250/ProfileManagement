@@ -12,6 +12,7 @@ import com.example.personalassistant.core.holiday.di.HolidayReminderScheduler
 import com.example.personalassistant.core.reset.ResetEvent
 import com.example.personalassistant.core.reset.ResetReport
 import com.example.personalassistant.core.reset.ResetRepository
+import com.example.personalassistant.feature.finance.domain.repository.CategoryBudgetSettings
 import com.example.personalassistant.feature.profile.data.AccountRepository
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
 import com.example.personalassistant.feature.profile.data.SetAccountAvatarUseCase
@@ -73,6 +74,7 @@ class SettingsViewModel @Inject constructor(
     private val currentAccountRepository: CurrentAccountRepository,
     private val setAccountAvatar: SetAccountAvatarUseCase,
     private val resetRepository: ResetRepository,
+    private val categoryBudgetSettings: CategoryBudgetSettings,
 ) : ViewModel() {
 
     /** 主题偏好快照（mode + dynamicColor） */
@@ -101,6 +103,36 @@ class SettingsViewModel @Inject constructor(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    // ===== Phase 30 P5：分类预算总开关 =====
+
+    /**
+     * 分类预算总开关（**默认关**）
+     *
+     * 设置页是**权威入口** —— 预算弹窗里那个只是「就近」的快捷开关。
+     * 两边共享同一个 DataStore 键（`finance_category_budget_enabled`），
+     * 所以改哪边，另一边立刻同步。
+     *
+     * 关闭**不删数据**：只是不再显示分类预算区、也不再参与计算；
+     * 用户重新打开时，之前设过的额度还在。
+     *
+     * ⚠️ 依赖方向说明：本模块读 `feature.finance.domain.repository` 的偏好接口，
+     * 与既有的 `feature.settings.sections.FinanceSection` → `feature.finance.domain.BillingCycle`
+     * 是同一条依赖线（设置页渲染记账域的模型与偏好），不是新引入的方向。
+     */
+    val categoryBudgetEnabled: StateFlow<Boolean> = categoryBudgetSettings.categoryBudgetEnabled
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false,
+        )
+
+    fun setCategoryBudgetEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { categoryBudgetSettings.setCategoryBudgetEnabled(enabled) }
+                .onFailure { e -> _statusMessage.value = "设置失败：${e.message}" }
+        }
+    }
 
     // ===== Phase 3：记账账户 =====
 

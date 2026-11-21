@@ -1,7 +1,10 @@
 package com.example.personalassistant.feature.finance.data.repository
 
+import androidx.room.withTransaction
+import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementPlan
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetDao
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategorySortOrder
 import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
@@ -98,6 +101,8 @@ import javax.inject.Singleton
 @Singleton
 class FinanceRepositoryImpl @Inject constructor(
     private val financeDao: FinanceDao,
+    private val categoryBudgetDao: CategoryBudgetDao,
+    private val database: AppDatabase,
     private val currentAccountRepository: CurrentAccountRepository,
     private val accountRepository: AccountRepository,
     private val settingsRepository: FinanceCutoffSettings,
@@ -484,13 +489,64 @@ class FinanceRepositoryImpl @Inject constructor(
             )
         }
 
-        // 6. 真正的写入（DAO 事务方法：流水改指向 + 预算合并 + 改名 + 删源，全成功或全回滚）
-        financeDao.mergeCategoryAtomically(
-            accountId = accountId,
-            source = source,
-            target = target,
-            renameTargetToSource = renameTargetToSource,
-        )
+        // 6. 真正的写入（跨表事务：流水改指向 + 预算合并 + 改名 + 删源，全成功或全回滚）
+        //
+        // ⚠️ 事务为什么在这一层而不是某个 DAO 的默认方法里：
+        // 合并要同时动三张表（transactions / categories / category_budgets），
+        // 而分类预算在 Phase 30 P5 已经拆去了独立的 [CategoryBudgetDao]。
+        // Room 的 `@Transaction` 默认方法**只覆盖同一个 DAO 内部**的调用，
+        // 跨 DAO 的原子性要用 `database.withTransaction { }`（room-ktx）。
+        //
+        // 事务语义没有变：流水改指向与删分类仍然同生共死 ——
+        // 中途失败会整体回滚，不会留下「流水指向不存在的分类」的孤儿行。
+        database.withTransaction {
+            // ===== 1. 分类预算 =====
+            // 按**月**处理：
+            // - 目标该月**没有**预算行 → 把源的那行**转移**过去（改 categoryId，额度不变）
+            // - 目标该月**已有**预算行 → 额度**累加**到目标，然后把源行删掉
+            //
+            // 理由：用户合并分类的动机通常是「以前的『餐饮』其实该算『日用』」，
+            // 那预算也该并过去，而不是凭空消失。
+            //
+            // ⚠️ 顺序很关键：先处理「目标已有预算」的月份（累加 + 删源行），
+            // 再处理「目标没有预算」的月份（转移）。反过来做会在
+            // `UNIQUE(accountId, categoryId, yearMonth)` 上撞车。
+            val budgets = categoryBudgetDao.getCategoryBudgetsForMerge(
+                accountId = accountId,
+                sourceId = source.id,
+                targetId = target.id,
+            )
+            val targetByMonth = budgets
+                .filter { it.categoryId == target.id }
+                .associateBy { it.yearMonth }
+            for (row in budgets.filter { it.categoryId == source.id }) {
+                val existing = targetByMonth[row.yearMonth]
+                if (existing == null) {
+                    // 目标该月没有预算行 → 整行转移过去（额度不变，id 不变）
+                    categoryBudgetDao.updateCategoryBudget(row.copy(categoryId = target.id))
+                } else {
+                    // 目标该月已有预算 → 额度累加，源行删掉
+                    categoryBudgetDao.updateCategoryBudget(
+                        existing.copy(amount = existing.amount + row.amount)
+                    )
+                    categoryBudgetDao.deleteCategoryBudgetById(row.id)
+                }
+            }
+
+            // ===== 2. 流水改指向（此时目标行已存在，外键不会断）=====
+            financeDao.repointTransactionsToCategory(accountId, source.id, target.id)
+
+            // ===== 3. 可选：把目标改名成源的名字 =====
+            if (renameTargetToSource && target.name != source.name) {
+                financeDao.updateCategory(target.copy(name = source.name))
+            }
+
+            // ===== 4. 删源分类 =====
+            // 此时已没有任何行指向 source：流水改完了，预算也搬走了。
+            // `transactions` 的 RESTRICT 外键在这里不会拦（没有引用了），
+            // `category_budgets` 的 CASCADE 也不会带走任何东西（源预算行已处理完）。
+            financeDao.deleteCategory(source)
+        }
     }
 
     /**
@@ -612,7 +668,7 @@ class FinanceRepositoryImpl @Inject constructor(
 
     override fun observeCategoryBudgets(yearMonth: String): Flow<List<CategoryBudget>> =
         accountIdFlow.flatMapLatest { accountId ->
-            financeDao.observeCategoryBudgets(accountId, yearMonth)
+            categoryBudgetDao.observeCategoryBudgets(accountId, yearMonth)
         }.map { list -> list.map { it.toDomain() } }
 
     /**
@@ -649,7 +705,7 @@ class FinanceRepositoryImpl @Inject constructor(
         amount: Double,
     ): Long = withContext(dispatcher) {
         val accountId = awaitAccountId()
-        val existing = financeDao.getCategoryBudget(accountId, yearMonth, categoryId)
+        val existing = categoryBudgetDao.getCategoryBudget(accountId, yearMonth, categoryId)
         val entity = CategoryBudgetEntity(
             id = existing?.id ?: 0L,
             accountId = accountId,
@@ -657,14 +713,14 @@ class FinanceRepositoryImpl @Inject constructor(
             yearMonth = yearMonth,
             amount = amount,
         )
-        financeDao.setCategoryBudget(entity)
+        categoryBudgetDao.setCategoryBudget(entity)
         entity.id
     }
 
     override suspend fun clearCategoryBudget(categoryId: Long, yearMonth: String) =
         withContext(dispatcher) {
             val accountId = awaitAccountId()
-            financeDao.deleteCategoryBudget(accountId, yearMonth, categoryId)
+            categoryBudgetDao.deleteCategoryBudget(accountId, yearMonth, categoryId)
         }
 
     // ===================== 零钱池 =====================

@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.finance.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.personalassistant.core.database.AppDatabase
@@ -52,6 +53,9 @@ class CategoryMergeDaoTest {
     private lateinit var db: AppDatabase
     private val dao: FinanceDao get() = db.financeDao()
 
+    /** Phase 30 P5：分类预算拆去了独立 DAO */
+    private val budgetDao: CategoryBudgetDao get() = db.categoryBudgetDao()
+
     @Before
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
@@ -78,7 +82,7 @@ class CategoryMergeDaoTest {
             ),
         )
 
-        dao.mergeCategoryAtomically(
+        mergeCategory(
             accountId = ACCOUNT_ID,
             source = requireNotNull(dao.getCategoryById(ACCOUNT_ID, source)),
             target = requireNotNull(dao.getCategoryById(ACCOUNT_ID, target)),
@@ -98,7 +102,7 @@ class CategoryMergeDaoTest {
     fun mergeCategoryAccumulatesBudgetsOfSameMonth(): Unit = runBlocking {
         val source = dao.insertCategory(category(id = 0L, name = "奶茶", sortOrder = 0))
         val target = dao.insertCategory(category(id = 0L, name = "餐饮", sortOrder = 1))
-        dao.setCategoryBudget(
+        budgetDao.setCategoryBudget(
             CategoryBudgetEntity(
                 accountId = ACCOUNT_ID,
                 categoryId = source,
@@ -106,7 +110,7 @@ class CategoryMergeDaoTest {
                 amount = 100.0,
             ),
         )
-        dao.setCategoryBudget(
+        budgetDao.setCategoryBudget(
             CategoryBudgetEntity(
                 accountId = ACCOUNT_ID,
                 categoryId = target,
@@ -115,14 +119,14 @@ class CategoryMergeDaoTest {
             ),
         )
 
-        dao.mergeCategoryAtomically(
+        mergeCategory(
             accountId = ACCOUNT_ID,
             source = requireNotNull(dao.getCategoryById(ACCOUNT_ID, source)),
             target = requireNotNull(dao.getCategoryById(ACCOUNT_ID, target)),
             renameTargetToSource = false,
         )
 
-        val budgets = dao.observeCategoryBudgets(ACCOUNT_ID, "2026-09").first()
+        val budgets = budgetDao.observeCategoryBudgets(ACCOUNT_ID, "2026-09").first()
         assertEquals("同月只应剩一行", 1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
         assertEquals("额度应累加", 600.0, budgets.single().amount, 0.0001)
@@ -132,7 +136,7 @@ class CategoryMergeDaoTest {
     fun mergeCategoryMovesBudgetWhenTargetHasNoRowForThatMonth(): Unit = runBlocking {
         val source = dao.insertCategory(category(id = 0L, name = "奶茶", sortOrder = 0))
         val target = dao.insertCategory(category(id = 0L, name = "餐饮", sortOrder = 1))
-        dao.setCategoryBudget(
+        budgetDao.setCategoryBudget(
             CategoryBudgetEntity(
                 accountId = ACCOUNT_ID,
                 categoryId = source,
@@ -141,14 +145,14 @@ class CategoryMergeDaoTest {
             ),
         )
 
-        dao.mergeCategoryAtomically(
+        mergeCategory(
             accountId = ACCOUNT_ID,
             source = requireNotNull(dao.getCategoryById(ACCOUNT_ID, source)),
             target = requireNotNull(dao.getCategoryById(ACCOUNT_ID, target)),
             renameTargetToSource = false,
         )
 
-        val budgets = dao.observeCategoryBudgets(ACCOUNT_ID, "2026-09").first()
+        val budgets = budgetDao.observeCategoryBudgets(ACCOUNT_ID, "2026-09").first()
         assertEquals(1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
         assertEquals(100.0, budgets.single().amount, 0.0001)
@@ -179,7 +183,7 @@ class CategoryMergeDaoTest {
 
         var thrown = false
         try {
-            dao.mergeCategoryAtomically(
+            mergeCategory(
                 accountId = ACCOUNT_ID,
                 source = requireNotNull(dao.getCategoryById(ACCOUNT_ID, source)),
                 target = ghostTarget,
@@ -236,6 +240,51 @@ class CategoryMergeDaoTest {
     }
 
     // ===== helpers =====
+
+    /**
+     * 合并分类（**跨表事务**）
+     *
+     * Phase 30 P5 把分类预算拆去了独立的 [CategoryBudgetDao]，
+     * 而 Room 的 `@Transaction` 默认方法**只覆盖同一个 DAO 内部**——
+     * 跨 DAO 的原子性要用 `db.withTransaction { }`（room-ktx）。
+     *
+     * 这里复刻 `FinanceRepositoryImpl.mergeCategory` 的编排，
+     * 所以这枚测试验的仍然是「真 Room 事务 + 真外键」的行为。
+     */
+    private suspend fun mergeCategory(
+        accountId: Long,
+        source: CategoryEntity,
+        target: CategoryEntity,
+        renameTargetToSource: Boolean,
+    ): Unit = db.withTransaction {
+        // ===== 1. 分类预算 =====
+        val budgets = budgetDao.getCategoryBudgetsForMerge(accountId, source.id, target.id)
+        val targetByMonth = budgets
+            .filter { it.categoryId == target.id }
+            .associateBy { it.yearMonth }
+        for (row in budgets.filter { it.categoryId == source.id }) {
+            val existing = targetByMonth[row.yearMonth]
+            if (existing == null) {
+                budgetDao.updateCategoryBudget(row.copy(categoryId = target.id))
+            } else {
+                budgetDao.updateCategoryBudget(
+                    existing.copy(amount = existing.amount + row.amount)
+                )
+                budgetDao.deleteCategoryBudgetById(row.id)
+            }
+        }
+
+        // ===== 2. 流水改指向 =====
+        dao.repointTransactionsToCategory(accountId, source.id, target.id)
+
+        // ===== 3. 可选：把目标改名成源的名字 =====
+        if (renameTargetToSource && target.name != source.name) {
+            dao.updateCategory(target.copy(name = source.name))
+        }
+
+        // ===== 4. 删源分类 =====
+        dao.deleteCategory(source)
+    }
 
     private fun category(id: Long, name: String, sortOrder: Int) = CategoryEntity(
         id = id,

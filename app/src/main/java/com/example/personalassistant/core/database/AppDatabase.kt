@@ -9,6 +9,7 @@ import com.example.personalassistant.feature.calendar.data.local.EventCategoryDa
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.finance.data.local.CategoryBudgetDao
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
@@ -172,6 +173,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun eventDao(): EventDao
     abstract fun eventCategoryDao(): EventCategoryDao
     abstract fun financeDao(): FinanceDao
+    // Phase 30 P5：分类预算拆成独立 DAO（合并分类的跨表事务由 Repository 用 withTransaction 编排）
+    abstract fun categoryBudgetDao(): CategoryBudgetDao
     abstract fun holidayDao(): HolidayDao
     abstract fun userProfileDao(): UserProfileDao
     abstract fun studentProfileDao(): StudentProfileDao

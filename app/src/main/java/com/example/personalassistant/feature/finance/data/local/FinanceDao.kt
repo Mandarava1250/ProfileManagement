@@ -38,6 +38,25 @@ import kotlinx.coroutines.flow.Flow
  * 事务方法（[recordExpense] 等）不需要额外 accountId 参数 —— 一律从传入 entity 的
  * `accountId` 派生，这样 Repository 只要保证写路径 `copy(accountId = 当前账户)` 就全线一致。
  */
+/**
+ * 分类支出明细行（Phase 30 P5：分类趋势线用）
+ *
+ * ## 为什么不在 SQL 里直接按账期分组
+ *
+ * 账期的起点由「月截止日」决定（可能是 1 号，也可能是 15 号），
+ * SQLite 里算不出「这个日期属于哪个账期」—— 那需要知道 cutoffPolicy。
+ *
+ * 所以这里只取**原始明细**（分类 + 日期 + 金额），
+ * 由 UseCase 用同一套 [BillingCycle.rangeOf] 在内存里按账期归类。
+ * 口径与其它按月聚合的查询**完全一致**，不会出现「两个地方算的账期不一样」。
+ */
+data class CategoryExpenseRow(
+    val categoryId: Long,
+    /** 流水日期（毫秒） */
+    val date: Long,
+    val amount: Double,
+)
+
 @Dao
 interface FinanceDao {
 
@@ -213,24 +232,6 @@ interface FinanceDao {
         targetId: Long,
     ): Int
 
-    /** 合并用：取源与目标两个分类在该账户下的全部分类预算行 */
-    @Query(
-        """
-        SELECT * FROM category_budgets
-        WHERE accountId = :accountId AND categoryId IN (:sourceId, :targetId)
-        ORDER BY yearMonth
-        """
-    )
-    suspend fun getCategoryBudgetsForMerge(
-        accountId: Long,
-        sourceId: Long,
-        targetId: Long,
-    ): List<CategoryBudgetEntity>
-
-    /** 按主键删一行分类预算（合并时删掉被吸收的源行） */
-    @Query("DELETE FROM category_budgets WHERE id = :id")
-    suspend fun deleteCategoryBudgetById(id: Long)
-
     /** 更新单个分类的 sortOrder（拖拽排序用） */
     @Query(
         """
@@ -254,68 +255,21 @@ interface FinanceDao {
     }
 
     /**
-     * 合并分类（**事务**）：流水改指向 + 预算合并 + （可选）目标改名 + 删源分类。
+     * 合并分类的事务**不再**放在这个 DAO 里。
      *
-     * ## 为什么要放在 DAO 的事务方法里
+     * 合并要同时动三张表：`transactions`（改指向）、`categories`（删源）、
+     * `category_budgets`（额度转移 / 累加）。
      *
-     * 「流水改指向」与「删分类」必须同生共死。中间任何一步失败都会留下
-     * **流水指向不存在的分类**（孤儿行）—— 那笔账既查不到分类名，
-     * 又不计入任何按分类的汇总，而 UI 上完全看不出异常。
+     * Phase 30 P5 把分类预算拆去了独立的 [CategoryBudgetDao]，
+     * 而 Room 的 `@Transaction` 默认方法**只覆盖同一个 DAO 内部的调用**——
+     * 跨 DAO 的原子性要用 `database.withTransaction { }`（room-ktx）。
      *
-     * `transactions` 的外键是 `ON DELETE RESTRICT`，能挡住「还有流水时删分类」，
-     * 但**挡不住**「改了一半指针再失败」。
+     * 所以合并事务现在由 `FinanceRepositoryImpl` 在 `withTransaction` 里编排，
+     * 本 DAO 只提供单表原语。
      *
-     * ## 预算怎么合并
-     *
-     * 按**月**处理：
-     * - 目标该月**没有**预算行 → 把源的那行**转移**过去（改 `categoryId`，额度不变）
-     * - 目标该月**已有**预算行 → 额度**累加**到目标，然后把源行删掉
-     *
-     * 理由：用户合并分类的动机通常是「以前的『餐饮』其实该算『日用』」，
-     * 那预算也该并过去，而不是凭空消失。
-     *
-     * ⚠️ 顺序很关键：先处理「目标已有预算」的月份（累加 + 删源行），
-     * 再处理「目标没有预算」的月份（转移）。反过来做会在
-     * `UNIQUE(accountId, categoryId, yearMonth)` 上撞车。
+     * ⚠️ 事务语义**没有变**：流水改指向与删分类仍然同生共死，
+     * 中途失败会整体回滚，不会留下「流水指向不存在的分类」的孤儿行。
      */
-    @Transaction
-    suspend fun mergeCategoryAtomically(
-        accountId: Long,
-        source: CategoryEntity,
-        target: CategoryEntity,
-        renameTargetToSource: Boolean,
-    ) {
-        // ===== 1. 分类预算 =====
-        val budgets = getCategoryBudgetsForMerge(accountId, source.id, target.id)
-        val targetByMonth = budgets
-            .filter { it.categoryId == target.id }
-            .associateBy { it.yearMonth }
-        for (row in budgets.filter { it.categoryId == source.id }) {
-            val existing = targetByMonth[row.yearMonth]
-            if (existing == null) {
-                // 目标该月没有预算行 → 整行转移过去（额度不变，id 不变）
-                updateCategoryBudget(row.copy(categoryId = target.id))
-            } else {
-                // 目标该月已有预算 → 额度累加，源行删掉
-                updateCategoryBudget(existing.copy(amount = existing.amount + row.amount))
-                deleteCategoryBudgetById(row.id)
-            }
-        }
-
-        // ===== 2. 流水改指向（此时目标行已存在，外键不会断）=====
-        repointTransactionsToCategory(accountId, source.id, target.id)
-
-        // ===== 3. 可选：把目标改名成源的名字 =====
-        if (renameTargetToSource && target.name != source.name) {
-            updateCategory(target.copy(name = source.name))
-        }
-
-        // ===== 4. 删源分类 =====
-        // 此时已没有任何行指向 source：流水改完了，预算也搬走了。
-        // `transactions` 的 RESTRICT 外键在这里不会拦（没有引用了），
-        // `category_budgets` 的 CASCADE 也不会带走任何东西（源预算行已处理完）。
-        deleteCategory(source)
-    }
 
     // ==================== 月度预算 ====================
 
@@ -347,66 +301,13 @@ interface FinanceDao {
     )
     fun observeAllBudgets(accountId: Long): Flow<List<MonthlyBudgetEntity>>
 
-    // ==================== 分类预算（Phase 30 记账改造）====================
-
-    /**
-     * 写入分类预算（**覆盖**语义）
-     *
-     * `category_budgets` 上有 `UNIQUE(accountId, categoryId, yearMonth)`，
-     * 所以调用方必须把已有行的 id 带过来（见 `FinanceRepositoryImpl.setCategoryBudget`）——
-     * 否则 REPLACE 会「删旧行 + 插新行」，id 变了、行数还是 1，看起来能跑，
-     * 但依赖 id 的东西（比如备份 diff）会把它当成「删了一行 + 加了一行」。
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun setCategoryBudget(budget: CategoryBudgetEntity)
-
-    /** 批量写入（备份导入用） */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCategoryBudgets(budgets: List<CategoryBudgetEntity>)
-
-    /** 批量更新（备份导入的 OVERWRITE 策略用） */
-    @Update
-    suspend fun updateCategoryBudget(budget: CategoryBudgetEntity)
-
-    /** 本账户本月的全部分类预算 */
-    @Query(
-        """
-        SELECT * FROM category_budgets
-        WHERE accountId = :accountId AND yearMonth = :yearMonth
-        ORDER BY categoryId
-        """
-    )
-    fun observeCategoryBudgets(accountId: Long, yearMonth: String): Flow<List<CategoryBudgetEntity>>
-
-    /** 单个分类的分类预算（写入前查已有行用） */
-    @Query(
-        """
-        SELECT * FROM category_budgets
-        WHERE accountId = :accountId AND yearMonth = :yearMonth AND categoryId = :categoryId
-        """
-    )
-    suspend fun getCategoryBudget(
-        accountId: Long,
-        yearMonth: String,
-        categoryId: Long,
-    ): CategoryBudgetEntity?
-
-    /** 清除某个分类的分类预算（用户把输入框清空 = 不设这个分类的预算） */
-    @Query(
-        """
-        DELETE FROM category_budgets
-        WHERE accountId = :accountId AND yearMonth = :yearMonth AND categoryId = :categoryId
-        """
-    )
-    suspend fun deleteCategoryBudget(accountId: Long, yearMonth: String, categoryId: Long)
-
-    /** 备份快照专用：跨账户全量 */
-    @Query("SELECT * FROM category_budgets")
-    suspend fun getAllCategoryBudgets(): List<CategoryBudgetEntity>
-
-    /** 备份导入专用：清空全表 */
-    @Query("DELETE FROM category_budgets")
-    suspend fun clearCategoryBudgets()
+    // ==================== 分类预算（Phase 30 P5：已拆到 CategoryBudgetDao）====================
+    //
+    // 分类预算表 `category_budgets` 的读写全部迁到了独立的 [CategoryBudgetDao]。
+    // 原因与影响见那个 DAO 的类注释 —— 简要说：
+    //   1. FinanceDao 曾长到 1389 行，服务五张互不相干的表
+    //   2. 分类预算是新表，不该继续寄生在别人的 DAO 里
+    //   3. 合并分类的跨表事务改由 FinanceRepositoryImpl 用 withTransaction 编排
 
     // ==================== Phase 30 记账改造：固定支出 ====================
 
@@ -953,12 +854,24 @@ interface FinanceDao {
         monthEnd: Long,
     ): Flow<Double?>
 
-    /** 按分类汇总（饼图用） */
+    /**
+     * 按分类汇总（饼图 / Top 分类用）
+     *
+     * ## 区间口径：左闭右开
+     *
+     * [end] 是**账期下一期第一天 00:00**（`BillingCycle.rangeOf` 返回的 monthEndExclusive），
+     * 不是「本月最后一刻」。所以条件必须是 `date >= :start AND date < :end`。
+     *
+     * 早先这里写的是 `BETWEEN :start AND :end`（闭区间）——
+     * 那会把恰好落在下一期首日 00:00 的流水**多算一次**，
+     * 而同一批数据的总支出（`observeMonthlyExpense`）走的是左闭右开。
+     * 两套口径打架的结果是：「Top 分类加起来」比「本月总支出」大一块。
+     */
     @Query(
         """
         SELECT categoryId, SUM(amount) as total
         FROM transactions
-        WHERE accountId = :accountId AND type = 0 AND date BETWEEN :start AND :end
+        WHERE accountId = :accountId AND type = 0 AND date >= :start AND date < :end
         GROUP BY categoryId
         ORDER BY total DESC
         """
@@ -969,17 +882,39 @@ interface FinanceDao {
         end: Long,
     ): Flow<List<CategorySum>>
 
-    /** 按日汇总（折线图用） */
+    /**
+     * 按日汇总（折线图用）
+     *
+     * 区间口径与 [getExpenseByCategory] 一致：**左闭右开**（`end` 是下一期首日 00:00）。
+     */
     @Query(
         """
         SELECT date / 86400000 as dayBucket, SUM(amount) as total
         FROM transactions
-        WHERE accountId = :accountId AND type = 0 AND date BETWEEN :start AND :end
+        WHERE accountId = :accountId AND type = 0 AND date >= :start AND date < :end
         GROUP BY dayBucket
         ORDER BY dayBucket
         """
     )
     fun getExpenseTrend(accountId: Long, start: Long, end: Long): Flow<List<DayBucketSum>>
+
+    /**
+     * 分类支出**明细行**（Phase 30 P5：分类趋势线）
+     *
+     * 区间口径与 [getExpenseByCategory] 一致：**左闭右开**。
+     * 只取支出（`type = 0`），收入与转账天然不进来。
+     */
+    @Query(
+        """
+        SELECT categoryId, date, amount FROM transactions
+        WHERE accountId = :accountId AND type = 0 AND date >= :start AND date < :end
+        """
+    )
+    fun observeExpenseRows(
+        accountId: Long,
+        start: Long,
+        end: Long,
+    ): Flow<List<CategoryExpenseRow>>
 
     /** 按月汇总（柱状图 / 月度报表） */
     @Query(

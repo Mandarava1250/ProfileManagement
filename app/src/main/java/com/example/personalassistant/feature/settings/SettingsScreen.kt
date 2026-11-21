@@ -91,6 +91,8 @@ fun SettingsScreen(
     val syncPromptYear by viewModel.syncPromptYear.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val resetState by viewModel.resetState.collectAsStateWithLifecycle()
+    // Phase 30 P5：分类预算总开关（设置页是权威入口，与预算弹窗共享同一个键）
+    val categoryBudgetEnabled by viewModel.categoryBudgetEnabled.collectAsStateWithLifecycle()
 
     val cutoffPolicy by cutoffViewModel.cutoffPolicy.collectAsStateWithLifecycle()
     val cutoffDayText by cutoffViewModel.cutoffDayText.collectAsStateWithLifecycle()
@@ -271,6 +273,9 @@ fun SettingsScreen(
                         onSaveCutoff = cutoffViewModel::save,
                         onOpenCategory = { navController.navigate(Screen.FinanceCategory.route) },
                         onOpenBudget = { navController.navigate(Screen.FinanceBudget.route) },
+                        // Phase 30 P5：分类预算总开关（设置页是权威入口）
+                        categoryBudgetEnabled = categoryBudgetEnabled,
+                        onCategoryBudgetEnabledChange = viewModel::setCategoryBudgetEnabled,
                     )
                 }
 
