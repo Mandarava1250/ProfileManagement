@@ -3964,3 +3964,134 @@ Modifier.selectable(selected = selected, enabled = enabled, onClick = onClick)
 
 - `gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
 - **133 套件 / 1374 用例 / 0 失败 / 0 跳过**
+
+
+---
+
+## ✅ Phase 30 · 第二批 —— 习惯最长纪录 + 学业链 + 记账改造（2026-11-19 ~ 2026-11-21）
+
+> 分支：`feature/phase-30-optimize-and-extend`
+>
+> 本批 commit：
+> - `7cd1f56` feat(habit): 习惯最长连续纪录
+> - `3c61181` fix(habit): 习惯连续天数统一为打卡口径
+> - `5dba26d` feat(academic): 成绩记录表 course_records + 加权平均分与加权绩点
+> - `7f7c47c` feat(backup): 备份链路接入第 21 张表 course_records
+> - `b09dd10` feat(academic): 成绩记录页 + 初学现有对比 + 加权平均分与加权绩点
+> - `a0a18c6` feat(finance): 分类预算 + 默认关闭的开关
+> - `af49dd6` feat(finance): 分类合并 + 拖拽排序
+> - `8b0f328` feat(finance): 固定支出 + 每月自动生成
+> - `b3e25ca` fix(finance): 内置分类删除守卫下沉数据层 + 分类页按类型分组
+> - `0e9f6e3` feat(finance): 报表同比环比 + 分类趋势线 + 分类预算独立 DAO + 区间口径统一
+
+### P3 · 习惯：历史最长连续纪录
+
+- `HabitStatsCalculator` 新增最长连续纪录计算（纯函数，与 `computeDailyStreak` / `computeWeeklyStreak` 并列，沿用「无 IO、无 Android 依赖」的契约）。
+- `HabitStats` 加 `longestStreak` + 派生文案，`HabitScreen` 统计区展示「最长连续 N 天」。
+- `ObserveHabitStatsUseCase` 的回溯窗口同步调整 —— 原先硬编码 400 天，最长纪录会被**静默截断**（用户坚持打卡一年多，看到的却只有 400 天的纪录）。
+- 连续天数的口径统一为「打卡口径累计」，不再按自然日推算。
+
+### P4 · 学业链：成绩记录表 + 成绩页（Room v22 → v23）
+
+**数据层**
+
+- 新表 `course_records`：`courseId` 外键 → courses、`semesterName`、`score`（百分制）、`gradePoint`、`credit`；
+  `UNIQUE(courseId, semesterName)` = **一门课一个学期一条修读记录**（重修就是第二行）。
+- `Migration_22_23` 把老 `courses.credit / gradePoint` 搬成一条 `course_records`（`semesterName` 取 `courses.semester`）——
+  **存量用户的 GPA 不变**。这条是整个 P4 里最容易悄悄改掉历史成绩的地方，所以专门写了迁移测试。
+- `core/academic/` 新增 `CourseRecordDefaults` / `CourseRecordType`，`GpaRule` 扩展。
+
+**计算层**
+
+- `CourseRecordStatistics`（+190 行，纯计算）：加权平均分 `Σ(score × credit) / Σ(credit)`；
+  加权绩点里同一课程重修**取最高绩点**（业界惯例：重修取最高分）；同一 `courseId` 有多条记录时，最早一条 = 初学、最新一条 = 现有。
+- `CalculateGpaUseCase` 改读 `course_records`，排除规则从「按学期名排除」改成「排除当前学期的修读记录」
+  （原口径按 `course.semester` 字符串相等，重修场景会失效）。
+
+**UI**
+
+- 成绩页 `CourseRecordScreen`（+585 行）/ `CourseRecordViewModel`（+263 行）：按学期分组、逐条更新成绩，
+  同门课重修时并排显示「初学成绩 / 现有成绩」；顶部汇总加权平均分 + 加权绩点 + 已修学分 + 门数。
+- `MeScreen` 加「成绩」入口，`AppNavHost` 注册 `me/grades` 路由。
+
+**备份**
+
+- `7f7c47c` 把 `course_records` 接入备份全链路（19 个文件）：`BackupManifest` / `BackupPayload` /
+  `BackupSerializer` / `BackupExporter` / `BackupImporter` / `BackupDiffCalculator` / `CurrentDbSnapshot` /
+  `BackupPreviewViewModel`。备份不带它，导入后成绩历史就整个清零。
+
+### P5 · 记账改造（Room v23 → v25）
+
+**分类预算（v24，`category_budgets`）**
+
+- 总开关**默认关**：DataStore 键 `finance_category_budget_enabled`，新装用户与清过数据的用户一律是关的。
+  关着时分类预算 UI 根本不渲染，总额度的行为与功能上线前**逐字一致**。
+- 关闭**不删数据** —— 只是不再显示、不再参与计算，重新打开时之前设过的额度还在。
+- 分类预算**不参与**零钱池的日额度均摊（否则会破 `remainingAmount = dailyBudget + carryOver + 今日收 − 今日支` 那条不变量）。
+- 预算额度按**月**合并：合并分类时，目标该月没有预算行 → 整行转移；已有 → 额度累加后删源行。
+
+**分类合并 + 拖拽排序**
+
+- 合并走**同一个 Room 事务**：先 `UPDATE transactions SET categoryId = target`，再 `DELETE categories`。
+  `transactions` 的外键是 `ON DELETE RESTRICT`，能挡住「还有流水时删分类」，但**挡不住**「改了一半指针再失败」——
+  所以必须事务。
+- 永不重编 `categories` 主键（否则老备份的 id 映射会错位）；合并**必须带 accountId**（分类 id 跨账户重复，漏了会串账）。
+- 内置分类**不可被合并掉**（合并会删掉源分类 = 放宽了「内置分类不可删除」的规则，且不可恢复）；
+  反方向「自定义 → 内置」不受限制 —— 那是最常见的合并方向。
+
+**固定支出（v25，`recurring_expenses`）**
+
+- 登记每月自动发生的支出（房租 / 订阅等），按 `lastRunYm` **幂等** —— 每月只生成一次，不重复扣零钱池。
+- 自动生成挂在既有的每日 00:01 刷新链路（`DailyPoolRefreshWorker`）+ 冷启动兜底上，没有另造一个调度器。
+
+**报表升级（本批收口）**
+
+- 原报表只回答「这个月花了多少」，是个**快照**。现在补上时间维度：
+  - **环比**：当前账期 vs 上一账期
+  - **同比**：当前账期 vs 去年同一账期
+  - **Top 分类近 4 个账期走势**（迷你柱状）
+- 两个口径都看，才分得清「这个月特别多」和「今年一直多」。基数为 0 时变化率返回 `null`、UI 显示「—」，
+  **不编一个数**（显示「+∞%」或「0%」都是在骗人）。
+- 区间全部走 `BillingCycle.rangeOf`（记账账期），不用自然月 —— 截止日不是 1 号时自然月会让「预算的月」和「花钱的月」错位半个月。
+- 趋势计算抽成纯函数 `CategoryTrendCalculator`（`domain/util`，无 IO 无 Android），
+  与 `HabitStatsCalculator` 同款约定：账期区间由调用方算好传进来，算法本身不需要知道「月截止日」是什么。
+  Top 分类按**当前账期**金额挑 —— 那是用户此刻最在意的几个分类。
+
+**分类预算拆出独立 DAO（本批收口）**
+
+- 新建 `CategoryBudgetDao` 承载 `category_budgets` 的全部读写。`FinanceDao` 一度长到 1389 行，
+  却服务着五张互不相干的表；新表不该继续寄生在别人的 DAO 里。
+- 连带影响：**Room 的 `@Transaction` 默认方法只覆盖同一个 DAO 内部** —— 合并分类要动三张表，
+  跨 DAO 的原子性必须用 `database.withTransaction { }`（room-ktx）。
+  所以合并事务从 `FinanceDao.mergeCategoryAtomically` 挪到 `FinanceRepositoryImpl` 里编排，
+  **事务语义没变**：流水改指向与删分类仍然同生共死，中途失败整体回滚。
+- 备份链路（`BackupSerializer` / `BackupCurrentSnapshotProvider` / `BackupImporter`）同步改走新 DAO。
+
+**区间口径统一（本批收口）**
+
+- `getExpenseByCategory` / `getExpenseTrend` 原用 `BETWEEN`（闭区间），而同一批数据的总支出走左闭右开。
+  两套口径打架的后果是：**「Top 分类加起来」比「本月总支出」大一块** —— 边界日被重复计入。
+  已统一为 `date >= :start AND date < :end`。
+
+**设置页补开关（本批收口）**
+
+- 「按分类预算」开关补到**设置页 → 记账 → 分类与预算**（计划要求在设置内，此前只有预算弹窗里的快捷入口）。
+  两处共享同一个 DataStore 键，改哪边另一边立刻同步。
+
+### 测试
+
+| 文件 | 变化 | 说明 |
+|---|---|---|
+| `CategoryTrendCalculatorTest` | 0 → 8 | 趋势的纯计算：Top 排序、零值占位、多笔累加、区间外忽略 |
+| `SetCategoryBudgetUseCaseTest` | 0 → 6 | 负数拒绝、额度 0 → 清除、覆盖语义 |
+
+- `gradlew :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` → **BUILD SUCCESSFUL**
+- **1606 个 JVM 用例 / 0 失败**（上批 1374 → 本批 1606，P3/P4/P5 新增用例）
+- `app-debug.apk` 已产出；`compileDebugAndroidTestKotlin` 通过（androidTest 需 AVD 才能真跑）
+
+### 遗留
+
+- **装机验证**：分类预算开关在设置页与预算弹窗两处的联动、报表的同比/环比数值、
+  Top 分类趋势迷你柱状在窄屏上的排布。
+- **未做**（Phase 30 后续批次）：P6 课表（调课 / 请假 / 课程→日历事件）、P7 备份加密、P8 分享。
+

@@ -46,7 +46,11 @@
 ### 记账（finance）
 
 - 流水 CRUD + 分类管理（含自定义图标）+ 月度预算 + 每日零钱池（跨天刷新）
+- 分类合并（多对一，分类预算额度自动累加）+ 分类拖拽排序 + 内置分类删除守卫
+- 分类预算：给餐饮、交通等分类各设一份额度；总开关**默认关**（设置页 → 记账 →「按分类预算」），关闭时总额度行为与功能上线前逐字一致，已设额度不丢
+- 固定支出：登记每月自动发生的支出（房租 / 订阅等），按 `lastRunYm` 幂等 —— 每月只生成一次，不重复扣零钱池
 - 月度报表（柱状图 + 分类饼图，MPAndroidChart）、搜索与多维筛选、CSV 导入导出
+- 报表的时间维度：**环比**（较上一账期）+ **同比**（较去年同账期）+ Top 分类近 4 个账期走势
 - 多账户：记账域 4 表按 `accountId` 隔离，账户切换入口在设置页
 - 附件上传：PhotoPicker + Coil 缩略图，落盘 `filesDir/attachments`（长边压至 1080 / JPEG 85）
 - 账户头像：独立 `filesDir/avatars` 目录（长边 512），换图 / 清除 / 删账户三处级联清理
@@ -61,6 +65,7 @@
 ### 习惯与零钱池
 
 - 习惯打卡：每日 / 每周目标、次数累加、支持补卡
+- 连续统计：当前连续天数 + **历史最长连续纪录**
 - 零钱池：账户级余额、可负数、日切结算流水、重复结算幂等
 
 ### 我（me）
@@ -68,11 +73,13 @@
 - 学生档案：GPA 目标、简历文本、GPA 规则（落在 `student_profile.gpaRuleJson`）
 - GPA 制式可自定义：`scaleMax`（满分绩点）/ `scaleMin`（不及格兜底绩点）/ 分数段 → 绩点映射；默认 4.0 制
 - GPA 规则编辑页 + 绩点反推（绩点 ↔ 分数段互查）；规则一改，旧成绩按新规则重算
+- 成绩记录页（`course_records`）：按学期分组、逐条更新成绩；同门课重修时并排显示「初学成绩 / 现有成绩」
+- 加权口径：加权平均分 + 加权绩点（同一课程重修取最高绩点）
 
 ### 全局与设置
 
 - 全局搜索：**9 个数据源**（任务 / 日历事件 / 记账流水 / 课程 / 习惯 / 任务清单 / 标签 / 记账分类 / 日历分类）聚合 + 模糊匹配 + 分组展示 + 关键字高亮
-- 备份恢复：全表序列化（**20 张表**）→ SAF 导出 zip/json → 校验 → 事务化导入；WorkManager 周期备份
+- 备份恢复：全表序列化（**23 张表**）→ SAF 导出 zip/json → 校验 → 事务化导入；WorkManager 周期备份
 - 设置页卡片式布局：主题切换、账户管理（新建 / 切换 / 重命名 / 删除 + 期初余额 + 头像）、备份与恢复入口、通知权限引导
 - 危险操作：清除全部数据 —— 红色 Card 入口 + 「建议先备份」弹窗 + 长按 3 秒确认 + 完成反馈弹窗，覆盖 Room 表 / DataStore 偏好 / 附件 / 头像四个数据源，调度层 cancel 全部走在数据清之前
 
@@ -191,12 +198,13 @@ PersonalAssistant/
 
 ## 数据库概览
 
-共 **20 张表**，主要表如下：
+共 **23 张表**（Room v25），主要表如下：
 
 | 表 | 说明 |
 |----|------|
 | `courses` | 课程本体（dayOfWeek / startTime / endTime 收窄为**主时段镜像**；semester、weeks、reminderMinutes、credit、gradePoint） |
 | `course_sessions` | 课时（courseId 外键 → courses、sortOrder、dayOfWeek、startTime/endTime 当天分钟数、teacher / location 空串 = 沿用课程级、weeks 可空 = 沿用课程级） |
+| `course_records` | 成绩记录（courseId 外键 → courses、semesterName、score 百分制、gradePoint、credit；`UNIQUE(courseId, semesterName)` = 一门课一个学期一条修读记录；重修多行） |
 | `semesters` | 学期（name unique、startDate、endDate、isCurrent） |
 | `tasks` | 任务 = 清单项：priority、category、repeatType/repeatDays、reminderTime、manualOrder、holidayStrategy、listId、parentTaskId、amount、startAt、endAt、completedAt、isPinned |
 | `task_lists` | 清单（nameNormalized、displayName、colorHex、iconKey、sortOrder、isSystem、isArchived）；内置「收集箱」id = 1 |
@@ -206,6 +214,7 @@ PersonalAssistant/
 | `transactions` | 记账流水（amount、type、categoryId、date、attachmentUri、accountId、transferAccountId、transferPairId、linkedTaskId） |
 | `categories` | 记账分类（含内置「转账」分类 `type = 2`，不进选择器） |
 | `monthly_budgets` | 月预算（yearMonth unique、totalAmount、carryOverEnabled） |
+| `category_budgets` | 分类预算（accountId + categoryId 复合外键 → categories、yearMonth、amount；`UNIQUE(accountId, categoryId, yearMonth)`；总开关默认**关**，关闭时不读不写） |
 | `daily_pools` | 每日零钱池（date unique、remainingAmount、carryOver） |
 | `holidays` | 节假日（2025-2026 预置） |
 | `user_profiles` | 账户（name、avatarUri、initialBalance；当前账户标记走 DataStore） |
@@ -214,6 +223,7 @@ PersonalAssistant/
 | `habit_checkins` | 习惯打卡（habitId → habits、date、count、note；一天一条 + 次数累加，支持补卡） |
 | `coin_pools` | 零钱池（accountId unique → user_profiles、balance 可负数、note、lastSettledDate；一个账户一个池） |
 | `coin_pool_settlements` | 零钱池日切结算流水（accountId + date 唯一、amount 可负、ym 账期；重复结算靠它幂等） |
+| `recurring_expenses` | 固定支出（accountId + categoryId 复合外键 → categories、amount、dayOfMonth、note、enabled、lastRunYm；`lastRunYm` 保证每月只生成一次） |
 
 
 ### 数据一致性约束
