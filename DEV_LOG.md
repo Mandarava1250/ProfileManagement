@@ -4085,9 +4085,10 @@ Modifier.selectable(selected = selected, enabled = enabled, onClick = onClick)
 | `CategoryTrendCalculatorTest` | 0 → 8 | 趋势的纯计算：Top 排序、零值占位、多笔累加、区间外忽略 |
 | `SetCategoryBudgetUseCaseTest` | 0 → 6 | 负数拒绝、额度 0 → 清除、覆盖语义 |
 | `FinanceDaoTest`（androidTest，新建） | 0 → 6 | **finance 域第一个真 SQL 回归**：区间右端排他、「分类合计 == 月度总支出」不变式、账户隔离、只算支出 |
+| `GpaRuleInputGuardTest` | 0 → 19 | 输入守卫：边界值、脏输入，以及「守卫的输出喂给领域模型一定不抛」这条不变式 |
 
 - `gradlew :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` → **BUILD SUCCESSFUL**
-- **1606 个 JVM 用例 / 0 失败**（上批 1374 → 本批 1606，P3/P4/P5 新增用例）
+- **1625 个 JVM 用例 / 0 失败**（上批 1374 → 本批 1625，P3/P4/P5 新增用例）
 - `app-debug.apk` 已产出；`compileDebugAndroidTestKotlin` 通过
 - ⚠️ **androidTest 未真跑**：本机 `adb devices` 无连接设备，现成 AVD 只有 `pm_ui36` / `pm_ui37`，
   与仓库约定的 `pm_api34`（aosp_atd / x86_64 / API 34）不是同一个。
@@ -4102,6 +4103,51 @@ Modifier.selectable(selected = selected, enabled = enabled, onClick = onClick)
 这两个数读的是同一批流水、走的是两条不同的 SQL —— 口径一不一致，边界日就被重复计入，
 UI 上表现为「Top 分类比总支出多一块」。这种偏差正是只有真 SQL 才逮得住的。
 
+### 🐞 装机验证当场逮到的崩溃（GPA 规则编辑页）
+
+真机跑起来没两分钟就崩了两次，同一个原因：
+
+```
+java.lang.IllegalArgumentException: minScore 必须在 0..100，实际 600
+  at GradeMapping.<init>(GpaRule.kt:22)
+  at GradeMapping.copy(Unknown Source:2)
+  at GpaRuleEditScreen.kt:134      ← onMinScoreChange
+  at GpaRuleEditScreen.kt:192      ← GradeMappingRow 的 onValueChange
+  at androidx.compose.foundation.text.BasicTextFieldKt...
+```
+
+**根因**：UI 把用户的**原始输入**直接丢给了 `data class.copy()`。
+而 `copy()` 会重跑 `init`，`GradeMapping` / `GpaRule` 的 `init` 里有几道 `require` 守卫
+（`minScore ∈ 0..100`、`gradePoint ≥ 0`、`scaleMax > 0`、`scaleMin ∈ [0, scaleMax]`）。
+
+这些守卫**是对的** —— 拦住非法规则入库，比事后在别处炸掉强得多。
+但它们抛的是 `IllegalArgumentException`，而从 Compose 的 `onValueChange` 回调里抛出去，
+就是**直接崩 App**，不是「输入无效」。
+
+**同一页面一共有 5 个这样的入口**：
+
+| 入口 | 危险输入 | 撞上的守卫 |
+|---|---|---|
+| 「≥分数」输入框 | 600 | `minScore in 0..100` |
+| 「绩点」输入框 | -1 | `gradePoint >= 0` |
+| 「最高绩点」输入框 | 0 | `scaleMax > 0` |
+| 「最低绩点」输入框 | > scaleMax | `scaleMin in 0.0..scaleMax` |
+| 「新增一段」按钮 | 最低段为 0 → 0-10 = -10 | `minScore in 0..100` |
+
+**修法**：领域层的 `require` **一个字都不动**（那是入库前的最后一道闸）；
+新增 `core/academic/GpaRuleInputGuard`（纯函数，无 IO 无 Android），
+UI 层所有写入先过守卫 —— 脏字符过滤掉、越界的夹回区间、实在不合法的干脆不写回。
+
+顺带修掉两个体验问题：
+- 输入框以前**删不掉最后一位**（空串 → `toIntOrNull()` 为 null → 不写回 → 受控值纹丝不动）
+- 粘贴进来的非数字字符会让**整次输入被丢弃**
+
+**教训**：`require` 放在 data class 的 `init` 里，对**内部调用方**是完美守卫，
+对**用户输入**是定时炸弹 —— 领域层不知道值从哪来，它只知道值不合法。
+凡是把用户输入喂给 `copy()` 的地方，都得先夹一道。
+
+**修完的验证**：`gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**，
+**1625 个 JVM 用例 / 0 失败**（新增 `GpaRuleInputGuardTest` 19 条）。
 
 ### 遗留
 
