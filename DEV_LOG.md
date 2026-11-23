@@ -4155,3 +4155,86 @@ UI 层所有写入先过守卫 —— 脏字符过滤掉、越界的夹回区间
   Top 分类趋势迷你柱状在窄屏上的排布。
 - **未做**（Phase 30 后续批次）：P6 课表（调课 / 请假 / 课程→日历事件）、P7 备份加密、P8 分享。
 
+---
+
+## 🚧 Phase 30 · 第三批 —— P6 课表（进行中）
+
+> 分支：`feature/phase-30-optimize-and-extend`
+> 本批状态：**P6.0 + P6.1 已完成**；P6.2 ~ P6.5 待做
+
+### 开工前先核对：计划原文与实际有 6 处对不上
+
+原计划是 P5 开工前写的，几处数字和行为已经漂移 —— **照抄会做错**：
+
+| # | 计划原文 | 实际 | 处理 |
+|---|---|---|---|
+| C1 | P6 是「Room v24 → v25」 | 当前已是 **v25**（P5 的 `recurring_expenses`） | 改为 **v25 → v26** |
+| C2 | `feature/timetable/domain/util/WeekCalculator.kt` | 该文件在 **calendar 域** | 按实际路径改 |
+| C3 | 「顺手修 `BootReceiver` 不重建课程提醒」 | `BootReceiver.kt:69-84` **已经**调 `courseReminderRescheduler.rescheduleAll()` | **本项取消** |
+| C4 | 「位段 5 bit 放不下 `sortOrder`」 | 5 bit = 32 档，够用；真问题是 slot 段装的是 `sessionIndex`（**语义不稳定**） | 位段宽度不动，只换语义 |
+| C5 | 「`FORMAT_VERSION` 已在 P4 升到 v6」 | **实际仍是 5** | P7 统一升到 6 |
+| C6 | 「v22 现状 20 张表」 | 已 **23 张表** | P6 后 24 张 |
+
+### P6.0 周次 ↔ 日期的单一真源
+
+- 新建 `core/academic/SemesterDateResolver`（纯函数，无 IO 无 Android 依赖）
+  - 住在 `core/academic` 而不是 `feature/timetable` —— 消费方有 timetable 与 calendar 两个域，
+    而 calendar **已经**依赖 timetable，反过来再依赖就是环（跟 `GpaRule` 下沉到这里是同一个理由）。
+  - 口径：**学期开始日 = 第 1 周的第一天**；`dayOfWeek` 1=周一 … 7=周日。
+  - ⚠️ **刻意没有改成「学期开始日所在自然周的周一」**：那个口径看起来更自然，
+    但它会**平移所有既有周次** —— 用户按旧口径录的 `weeks = "1-16"` 会整体错位几天，
+    存量用户的课表当场错乱。所以保持与旧实现**等价**，只把「固定 24h 除法」换成日历日计算。
+    （固定 24h 除法在设备时区有夏令时、或某天只有 23/25 小时时会差一天。）
+- 四个调用点改为委托：
+  - `feature/calendar/domain/util/WeekCalculator.kt`（原先固定 24h 除法 + 判 endDate）
+  - `core/utils/DateUtils.currentWeekNumber`（原先用 `ChronoUnit` 但**不判** endDate）
+  - `service/reminder/CourseReminderScheduler.kt`（原先内联一份）
+  - `feature/timetable/domain/util/SemesterWeeks.semesterTotalWeeks`（原先也是固定 24h 除法）
+- 顺带修掉一个既有的「魔数返回」：`DateUtils.currentWeekNumber` 在学期开始前会返回 0 甚至负数
+  （`(负天数 / 7) + 1`）—— 没人看得懂的数字只会把判断推给调用方，现在返回 `null`。
+
+### P6.1 调课 / 请假记录（Room v25 → v26）
+
+**数据层**
+
+- 新表 `course_session_exceptions`：`courseId` / `date` / `type`（0=停课 1=改期）/
+  `movedToDate` / `movedStartTime` / `movedEndTime` / `note`
+  - 唯一索引 `(courseId, date)` —— 一门课一天最多一条例外
+  - **只外键 `courses.id`**，刻意**不**外键 `course_sessions.id`：
+    `upsertCourseWithSessions` 是「全删再全插」，每次保存课程都重写课时 id，
+    外键过去必成**静默**的孤儿（外键依然合法，只是指向了另一节课）。
+- `Migration_25_26` + `app/schemas/.../26.json`
+  - ⚠️ 手写 DDL 与 Room 生成的 `26.json` **逐字核对过**（建表语句 / 两个索引 / 外键动作全对上）
+  - `events` 同版加 `linkedCourseId` / `linkedCourseDate` 两列（可空，**不带 DEFAULT**）
+    + 复合索引 —— 「课程 → 日历事件」的幂等键
+- `AppDatabase` v25 → **v26**；表数注释 23 → 24
+- 领域模型 `CourseSessionException` + `CourseSessionExceptionType` 枚举
+  （实体存 Int，但业务代码不认裸 0/1；遇到未知 code **退回停课**而不是抛异常 ——
+  判成停课的后果是「那天少显示一节课」，判成改期可能是「凭空多出一节课」）
+- DAO / Mapper / Repository / 三个 UseCase（观察 / 记录 / 撤销）
+- `RecordCourseSessionExceptionUseCase`：**「改期」缺目标日期时按停课处理** ——
+  语义上就是「那天不上」，比抛异常让整个页面崩掉好。
+
+**备份接入（24 张表）**
+
+- `BackupManifest.DEFAULT_TABLES` / `BackupPayload` / `BackupSerializer.snapshot()` /
+  `BackupImporter`（解码 + **无条件清表** + 插入 + merge 分支）/ `BackupDiffCalculator` /
+  `CurrentDbSnapshot` / `BackupCurrentSnapshotProvider` 全部接上
+- 清表走**无条件清**那一组 —— 走条件清会在导入老备份后残留孤儿例外记录
+- `FORMAT_VERSION` **不动**（仍 5）：按 `BackupManifest` 的增量规则，「新增表」不必升版
+
+### 验证
+
+- `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
+- **1625 个 JVM 用例 / 0 失败**（与上一批持平 —— 本批只加表与接线，没动既有逻辑）
+- Room schema `app/schemas/.../26.json` 已生成，手写 DDL 与它逐字核对一致
+
+### 未做（Phase 30 P6 剩余）
+
+- **P6.2** 闹钟标识改造：`sessionIndex`（「当天第几个课时」）→ 稳定标识
+  - 病根：删掉当天第一个课时 → 后面课时的 index 全部前移 → `cancelAll` 对不上闹钟 → 旧闹钟取消不掉会误响
+  - 而且 `scheduleCourse` 先按周次过滤再 `forEachIndexed`、`cancelAll` 不过滤 —— 两边 index 语义本来就不一致
+- **P6.3** 渲染与投影：停课/改期状态位 + 网格 / 时间线 / 日历投影 / 日程流过滤
+- **P6.4** 课程 → 日历事件一键生成（Expander + UseCase + 批量写 + 幂等）
+- **P6.5** 测试：`SemesterDateResolverTest` / 例外表用例 / `Migration_25_26Test`（androidTest）
+
