@@ -16,7 +16,9 @@ import org.junit.Test
  */
 class WeekCalculatorTest {
 
-    private val DAY = WeekCalculator.ONE_DAY_MILLIS
+    // Phase 30 P6.0：WeekCalculator 的算法已下沉到 SemesterDateResolver，
+    // 它不再需要自己的「一天毫秒数」常量 —— 这里直接用 JDK 的写法。
+    private val DAY = java.util.concurrent.TimeUnit.DAYS.toMillis(1)
 
     // ===== 边界 =====
 

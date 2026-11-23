@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.timetable.domain.usecase
 
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import kotlinx.coroutines.flow.Flow
@@ -111,6 +112,25 @@ class UpsertCourseUseCaseTest {
                 (semester == null || c.semester == semester) &&
                 c.effectiveSessions.any { it.overlaps(session) }
         }
+
+        // ===== Phase 30 P6：课时例外（调课 / 请假） =====
+        // 这个 fake 只服务「保存课程」的路径，例外一律空 —— 例外行为另有专门的用例测。
+
+        override fun observeCourseSessionExceptions(): Flow<List<CourseSessionException>> =
+            flowOf(emptyList())
+
+        override fun observeCourseSessionExceptionsInRange(
+            fromMillis: Long,
+            toMillis: Long,
+        ): Flow<List<CourseSessionException>> = flowOf(emptyList())
+
+        override fun observeCourseSessionExceptionsByCourse(
+            courseId: Long,
+        ): Flow<List<CourseSessionException>> = flowOf(emptyList())
+
+        override suspend fun upsertCourseSessionException(exception: CourseSessionException): Long = 0L
+
+        override suspend fun deleteCourseSessionException(id: Long) {}
 
         override suspend fun deleteCourse(id: Long) { deletedIds += id }
         override suspend fun switchSemester(name: String) {}

@@ -1,8 +1,7 @@
 package com.example.personalassistant.feature.timetable.domain.util
 
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.feature.timetable.domain.model.Semester
-
-private const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
 
 /**
  * 一个学期的总周数。
@@ -11,13 +10,15 @@ private const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
  * 学期跨了多少天 ÷ 7 + 1（首周算一周）。
  *
  * 例：09-01 ~ 12-31 共 121 天 → 121 / 7 + 1 = 18 周。
+ *
+ * ## Phase 30 P6.0
+ *
+ * 计算下沉到 [SemesterDateResolver]（周次/日期换算的单一真源）。
+ * 与旧实现等价，只把「固定 24h 除法」换成日历日计算 ——
+ * 固定 24h 除法在设备时区有夏令时、或某天只有 23/25 小时时会差一天。
  */
-fun semesterTotalWeeks(semester: Semester): Int {
-    val days = ((semester.endDate - semester.startDate) / MILLIS_PER_DAY)
-        .toInt()
-        .coerceAtLeast(0)
-    return days / 7 + 1
-}
+fun semesterTotalWeeks(semester: Semester): Int =
+    SemesterDateResolver.totalWeeks(semester.startDate, semester.endDate)
 
 /**
  * 把周数钳制到 `[0, totalWeeks]`。

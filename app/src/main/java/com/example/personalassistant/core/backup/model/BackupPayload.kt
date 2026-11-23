@@ -20,6 +20,7 @@ import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
@@ -74,6 +75,10 @@ data class BackupPayload(
     // 默认 emptyList()：旧备份里根本没有这个条目 → 解出空列表 →
     // 导入端据此知道「备份没带成绩记录」（旧备份兼容路径）。
     val courseRecords: List<CourseRecordEntity> = emptyList(),
+    // Phase 30 P6：课时例外（调课 / 请假，courseId → courses.id）
+    // 默认 emptyList()：旧备份里没有这个条目 → 解出空列表 →
+    // 导入端据此知道「备份没带例外记录」（旧备份兼容路径）。
+    val courseSessionExceptions: List<CourseSessionExceptionEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     // Phase 16：清单表（tasks.listId 的父表，必须排在 tasks 前）
     val taskLists: List<TaskListEntity> = emptyList(),
@@ -116,7 +121,7 @@ data class BackupPayload(
      */
     val totalRecordCount: Int
         get() = userProfiles.size + semesters.size + courses.size + courseSessions.size +
-                courseRecords.size +
+                courseRecords.size + courseSessionExceptions.size +
                 tags.size +
                 taskLists.size + tasks.size + taskTagCrossRefs.size +
                 events.size + eventCategories.size + categories.size + categoryBudgets.size +

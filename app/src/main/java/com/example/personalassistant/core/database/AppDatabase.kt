@@ -41,6 +41,8 @@ import com.example.personalassistant.feature.timetable.data.local.CourseRecordDa
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionDao
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 
@@ -56,12 +58,12 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 25
+const val APP_DATABASE_VERSION = 26
 
 /**
  * App 主数据库
  *
- * 23 张表：
+ * 24 张表：
  * 1. courses          - 课程
  * 2. semesters        - 学期
  * 3. tasks            - 任务（Phase 16：加清单归属 / 父任务 / 金额 / 时间段 / 完成时间 / 置顶 7 列）
@@ -131,6 +133,8 @@ const val APP_DATABASE_VERSION = 25
         CategoryBudgetEntity::class,
         // 记账（Phase 30 记账改造：固定支出）
         RecurringExpenseEntity::class,
+        // 课表（Phase 30 P6：调课 / 请假）
+        CourseSessionExceptionEntity::class,
     ],
     // v10（Phase 5）：transactions.transferAccountId + user_profiles.initialBalance
     // v11（Phase 12）：courses.credit + courses.gradePoint + student_profile 表
@@ -158,6 +162,10 @@ const val APP_DATABASE_VERSION = 25
     // v25（Phase 30 记账改造）：新建 recurring_expenses（固定支出，每月自动发生的支出；
     // 复合外键 → categories(accountId, id) + accountId → user_profiles）。
     // 不搬老数据（新表 + 新功能）。
+    // v26（Phase 30 P6 课表三件）：新建 course_session_exceptions（调课 / 请假，某课某天的例外；
+    // courseId 外键 → courses，删课连带删；**刻意不外键 course_sessions** ——
+    // 那张表每次保存课程都「全删再全插」，外键过去必成静默的孤儿）。
+    // 同时 events 加 linkedCourseId / linkedCourseDate 两列（可空）——「课程 → 日历事件」的幂等键。
     version = APP_DATABASE_VERSION,
     exportSchema = true
 )
@@ -165,6 +173,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun courseDao(): CourseDao
     abstract fun courseSessionDao(): CourseSessionDao
     abstract fun courseRecordDao(): CourseRecordDao
+    // Phase 30 P6：课时例外（调课 / 请假）
+    abstract fun courseSessionExceptionDao(): CourseSessionExceptionDao
     abstract fun semesterDao(): SemesterDao
     abstract fun taskDao(): TaskDao
     abstract fun taskListDao(): TaskListDao
@@ -216,6 +226,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_22_23,
                 MIGRATION_23_24,
                 MIGRATION_24_25,
+                MIGRATION_25_26,
             )
     }
 }

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
@@ -92,11 +93,14 @@ class CourseReminderScheduler @Inject constructor(
         }
 
         // 计算 targetDate 是第几周（基于学期开始日期）
-        val semesterStart = java.time.Instant.ofEpochMilli(semesterStartMillis)
-            .atZone(ZoneId.systemDefault()).toLocalDate()
-        val daysBetween = java.time.temporal.ChronoUnit.DAYS.between(semesterStart, targetDate)
-        if (daysBetween < 0) return
-        val weekNumber = (daysBetween / 7).toInt() + 1
+        //
+        // Phase 30 P6.0：统一委托给 SemesterDateResolver（周次换算的单一真源）。
+        // 改之前这里是内联的一份 ChronoUnit.DAYS 计算，跟 WeekCalculator / DateUtils
+        // 各写各的 —— 三套口径只要有一处对不上，就会安静地错一天。
+        val weekNumber = SemesterDateResolver.weekNumberOf(
+            targetDate,
+            SemesterDateResolver.toLocalDate(semesterStartMillis),
+        ) ?: return
 
         // Phase 29：周次过滤**按课时做**（课时的 weeks 优先，空的回落课程级）
         //

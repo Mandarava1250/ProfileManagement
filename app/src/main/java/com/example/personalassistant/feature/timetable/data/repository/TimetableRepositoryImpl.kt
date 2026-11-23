@@ -5,12 +5,14 @@ import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionDao
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
 import com.example.personalassistant.feature.timetable.data.mapper.toDomain
 import com.example.personalassistant.feature.timetable.data.mapper.toDomainWithSessions
 import com.example.personalassistant.feature.timetable.data.mapper.toEntity
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -42,6 +44,7 @@ class TimetableRepositoryImpl @Inject constructor(
     private val appDatabase: AppDatabase,
     private val courseDao: CourseDao,
     private val courseSessionDao: CourseSessionDao,
+    private val courseSessionExceptionDao: CourseSessionExceptionDao,
     private val semesterDao: SemesterDao,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : TimetableRepository {
@@ -224,4 +227,36 @@ class TimetableRepositoryImpl @Inject constructor(
 
     override fun searchCourses(keyword: String): Flow<List<Course>> =
         courseDao.searchCourses(keyword).map { list -> list.map { it.toDomain() } }
+
+    // ===== Phase 30 P6：课时例外（调课 / 请假） =====
+
+    override fun observeCourseSessionExceptions(): Flow<List<CourseSessionException>> =
+        courseSessionExceptionDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    override fun observeCourseSessionExceptionsInRange(
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CourseSessionException>> =
+        courseSessionExceptionDao.observeInRange(fromMillis, toMillis)
+            .map { list -> list.map { it.toDomain() } }
+
+    override fun observeCourseSessionExceptionsByCourse(
+        courseId: Long,
+    ): Flow<List<CourseSessionException>> =
+        courseSessionExceptionDao.observeByCourse(courseId).map { list -> list.map { it.toDomain() } }
+
+    /**
+     * 记一条例外
+     *
+     * DAO 层用 `OnConflictStrategy.REPLACE` + `(courseId, date)` 唯一索引兜住：
+     * 同一门课同一天再记一次，会**替换**原来那条（行 id 会变）。
+     */
+    override suspend fun upsertCourseSessionException(exception: CourseSessionException): Long =
+        withContext(ioDispatcher) {
+            courseSessionExceptionDao.insert(exception.toEntity())
+        }
+
+    override suspend fun deleteCourseSessionException(id: Long) = withContext(ioDispatcher) {
+        courseSessionExceptionDao.deleteById(id)
+    }
 }

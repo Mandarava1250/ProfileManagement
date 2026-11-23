@@ -136,6 +136,16 @@ class BackupDiffCalculator @Inject constructor() {
             currentIds = current.courseRecords.map { it.id }.toSet(),
             idOf = { it.id },
         )
+        // Phase 30 P6：课时例外表（courses 的子表）
+        //
+        // ⚠️ 按 **id** 判等 —— 与 `course_sessions` / `course_records` 同口径。
+        // 例外表的 id 在「导出 → 导入」往返中是稳定的（备份里写什么、导入时 REPLACE 回去还是什么）。
+        val courseSessionExceptionsDiff = diffById(
+            tableName = "course_session_exceptions",
+            backup = payload.courseSessionExceptions,
+            currentIds = current.courseSessionExceptions.map { it.id }.toSet(),
+            idOf = { it.id },
+        )
         val taskListsDiff = diffById(
             tableName = "task_lists",
             backup = payload.taskLists,
@@ -279,6 +289,7 @@ class BackupDiffCalculator @Inject constructor() {
             coursesDiff,
             courseSessionsDiff,
             courseRecordsDiff,
+            courseSessionExceptionsDiff,
             tagsDiff,
             taskListsDiff,
             tasksDiff,
@@ -488,6 +499,10 @@ class BackupDiffCalculator @Inject constructor() {
             // courses 排在 course_records **之前**，所以 courses 被 SKIP 时
             // 成绩记录会被级联标成 skippedByForeignKey（不会写进指向不存在课程的成绩）。
             "course_records" to setOf("courses"),
+            // Phase 30 P6：课时例外 —— course_session_exceptions.courseId → courses.id（CASCADE）
+            // courses 排在 course_session_exceptions **之前**，所以 courses 被 SKIP 时
+            // 例外记录会被级联标成 skippedByForeignKey（不会写进指向不存在课程的例外）。
+            "course_session_exceptions" to setOf("courses"),
             "tags" to emptySet(),                                // 标签不依赖其他表
             "task_lists" to emptySet(),                          // 清单表自身无父表
             "tasks" to setOf("user_profiles", "task_lists"),     // tasks.accountId + tasks.listId → task_lists.id

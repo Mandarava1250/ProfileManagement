@@ -28,6 +28,7 @@ import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,7 +46,7 @@ import org.junit.Test
  * - 默认策略必须是 ADD（最保守，绝不静默覆盖用户数据）
  * - 联合主键表（task_tag_cross_ref）不能走 id 等价
  * - sampleRowIds 的上限与去重
- * - 23 张表的完整性与顺序（与 [BackupManifest.DEFAULT_TABLES] 对齐）
+ * - 24 张表的完整性与顺序（与 [BackupManifest.DEFAULT_TABLES] 对齐）
  * - 外键拓扑表 [BackupDiffCalculator.TABLE_FK_GRAPH] 自身的一致性
  *
  * Phase 16：sub_tasks 已删表（子任务并入 tasks.parentTaskId），
@@ -252,7 +253,7 @@ class BackupDiffCalculatorTest {
     // ---------- 完整性 ----------
 
     @Test
-    fun `compute 空备份空库 产出 23 张表且全部为空`() {
+    fun `compute 空备份空库 产出 24 张表且全部为空`() {
         val preview = compute(BackupPayload())
 
         assertEquals(
@@ -260,7 +261,7 @@ class BackupDiffCalculatorTest {
             BackupManifest.DEFAULT_TABLES.size,
             preview.perTable.size,
         )
-        assertEquals(23, preview.perTable.size)
+        assertEquals(BackupManifest.DEFAULT_TABLES.size, preview.perTable.size)
         assertEquals(0, preview.totalToAdd)
         assertEquals(0, preview.totalToOverwrite)
         assertEquals(0, preview.totalSkippedTables)
@@ -460,7 +461,7 @@ class BackupDiffCalculatorTest {
     }
 
     @Test
-    fun `23 张表都能各自算出差异`() {
+    fun `24 张表都能各自算出差异`() {
         val payload = BackupPayload(
             userProfiles = listOf(profile(1)),
             semesters = listOf(semester(1)),
@@ -492,13 +493,22 @@ class BackupDiffCalculatorTest {
             coinPools = listOf(coinPool()),
             // 批次 D：零钱池日切结算流水
             coinPoolSettlements = listOf(coinPoolSettlement()),
+            // Phase 30 P6：课时例外（调课 / 请假）
+            courseSessionExceptions = listOf(
+                CourseSessionExceptionEntity(
+                    id = 1L,
+                    courseId = 1L,
+                    date = 1_757_030_400_000L,
+                    type = 0,
+                ),
+            ),
         )
         val preview = compute(payload)
 
-        assertEquals(23, preview.perTable.size)
+        assertEquals(BackupManifest.DEFAULT_TABLES.size, preview.perTable.size)
         assertEquals(
             "每张表各 1 行全新数据",
-            23,
+            BackupManifest.DEFAULT_TABLES.size,
             preview.totalToAdd,
         )
         preview.perTable.forEach { diff ->

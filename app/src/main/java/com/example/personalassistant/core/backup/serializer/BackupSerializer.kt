@@ -27,7 +27,8 @@ import javax.inject.Singleton
  * Phase 23：17 张表 = 15 张 + `habits` + `habit_checkins`（习惯打卡）。
  * 批次 C：18 张表 = 17 张 + `coin_pools`；批次 D：19 张表 = 18 张 + `coin_pool_settlements`。
  * Phase 28 P2：20 张表 = 19 张 + `course_sessions`。
- * Phase 30：21 张表 = 20 张 + `course_records`（成绩记录）—— 当前。
+ * Phase 30：21 张表 = 20 张 + `course_records`（成绩记录）。
+ * Phase 30 P6：24 张表 = 23 张 + `course_session_exceptions`（课时例外：调课 / 请假）—— 当前。
  *
  * 测试策略：mock 全部 DAO，验证 snapshot() 正确返回各表数据。
  */
@@ -64,6 +65,8 @@ class BackupSerializer @Inject constructor(
             courseSessions = database.courseSessionDao().getAll(),
             // Phase 30：成绩记录 —— 备份不带它，导入后成绩历史就整个清零
             courseRecords = database.courseRecordDao().getAll(),
+            // Phase 30 P6：课时例外 —— 备份不带它，导入后调课 / 请假记录就整个清零
+            courseSessionExceptions = database.courseSessionExceptionDao().getAll(),
             tags = tagDao.getAllTags(),
             // Phase 16：清单表 —— tasks.listId 的父表
             taskLists = database.taskListDao().getAllTaskLists(),

@@ -46,6 +46,8 @@ import com.example.personalassistant.feature.timetable.data.local.CourseRecordDa
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionDao
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
@@ -152,6 +154,11 @@ class BackupImporter @Inject constructor(
                 courseRecords = decodeTable(
                     bundle.tableBytes["course_records"],
                     ListSerializer(CourseRecordEntity.serializer()),
+                ),
+                // Phase 30 P6：课时例外表（旧备份缺这个条目 → decodeTable 返回空列表）
+                courseSessionExceptions = decodeTable(
+                    bundle.tableBytes["course_session_exceptions"],
+                    ListSerializer(CourseSessionExceptionEntity.serializer()),
                 ),
                 tags = decodeTable(
                     bundle.tableBytes["tags"],
@@ -273,6 +280,9 @@ class BackupImporter @Inject constructor(
                     val courseSessionDao: CourseSessionDao = database.courseSessionDao()
                     // Phase 30：成绩记录表 DAO（course_records 是 courses 的子表）
                     val courseRecordDao: CourseRecordDao = database.courseRecordDao()
+                    // Phase 30 P6：课时例外表 DAO（course_session_exceptions 是 courses 的子表）
+                    val courseSessionExceptionDao: CourseSessionExceptionDao =
+                        database.courseSessionExceptionDao()
                     val semesterDao: SemesterDao = database.semesterDao()
                     val tagDao: TagDao = database.tagDao()
                     val taskTagDao: TaskTagDao = database.taskTagDao()
@@ -370,6 +380,17 @@ class BackupImporter @Inject constructor(
                     // ⚠️ 另外注意：本事务开头关掉了外键检查（PRAGMA foreign_keys = OFF），
                     // 所以 `ON DELETE CASCADE` 不会兜底删掉这些子表行 —— 必须显式清。
                     clearTable { courseRecordDao.clearAll() }
+                    // Phase 30 P6：课时例外表同样是 courses 的子表 —— 同样**先**清例外再清课程。
+                    //
+                    // ⚠️ 为什么**无条件清**（与 course_sessions / course_records 同一口径）：
+                    // `courses` 在下面是无条件整表替换的，若留着旧例外记录，
+                    // 残留的行会指向已经不存在的课程（孤儿行），
+                    // 甚至挂到 id 相同但内容已换掉的新课程上 ——「这周的课停课」挂到别的课上，
+                    // 用户看到的课表就是错的，而且完全看不出哪里出了错。
+                    //
+                    // ⚠️ 走「无条件清」还有一层原因：本事务开头关掉了外键检查
+                    //（PRAGMA foreign_keys = OFF），`ON DELETE CASCADE` 不会兜底删 —— 必须显式清。
+                    clearTable { courseSessionExceptionDao.clearAll() }
                     clearTable { courseDao.clearAll() }
                     clearTable { semesterDao.clearAll() }
                     // 账户表只在备份里确实有内容时才清空（否则会把现有账户连默认账户一起删光）
@@ -398,6 +419,10 @@ class BackupImporter @Inject constructor(
                     // Phase 30：成绩记录表 —— courseId → courses.id，父行已就位
                     if (payload.courseRecords.isNotEmpty()) {
                         courseRecordDao.insertAll(payload.courseRecords)
+                    }
+                    // Phase 30 P6：课时例外表 —— courseId → courses.id，父行已就位
+                    if (payload.courseSessionExceptions.isNotEmpty()) {
+                        courseSessionExceptionDao.insertAll(payload.courseSessionExceptions)
                     }
                     // Phase 28 P2：回写 courses 表的三列镜像 = 该课的**第一个**课时。
                     //
@@ -593,6 +618,9 @@ class BackupImporter @Inject constructor(
                     val courseSessionDao: CourseSessionDao = database.courseSessionDao()
                     // Phase 30：成绩记录表 DAO（course_records 是 courses 的子表）
                     val courseRecordDao: CourseRecordDao = database.courseRecordDao()
+                    // Phase 30 P6：课时例外表 DAO（course_session_exceptions 是 courses 的子表）
+                    val courseSessionExceptionDao: CourseSessionExceptionDao =
+                        database.courseSessionExceptionDao()
                     val semesterDao: SemesterDao = database.semesterDao()
                     val tagDao: TagDao = database.tagDao()
                     val taskTagDao: TaskTagDao = database.taskTagDao()
@@ -644,6 +672,16 @@ class BackupImporter @Inject constructor(
                             mergeCourseRecords(
                                 courseRecordDao,
                                 diff as TableDiff<CourseRecordEntity>,
+                            )
+                        }
+                    }
+
+                    // ===== course_session_exceptions =====（Phase 30 P6：courses 的子表）
+                    strategyByTable["course_session_exceptions"]?.let { diff ->
+                        if (shouldWrite(diff)) {
+                            mergeCourseSessionExceptions(
+                                courseSessionExceptionDao,
+                                diff as TableDiff<CourseSessionExceptionEntity>,
                             )
                         }
                     }
@@ -875,6 +913,30 @@ class BackupImporter @Inject constructor(
     private suspend fun mergeCourseRecords(
         dao: CourseRecordDao,
         diff: TableDiff<CourseRecordEntity>,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                dao.insertAll(diff.toAdd)
+                dao.insertAll(diff.toOverwrite)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /**
+     * Phase 30 P6：合并课时例外表
+     *
+     * 语义与 [mergeCourseRecords] 一致：
+     * - `insertAll` 是 REPLACE 语义 —— 主键 id 相同 → 原地覆盖；id 不同 → 插新行
+     * - 合并模式**不清**表：用户没勾选覆盖的行原样留着
+     *
+     * ⚠️ 例外表有 `(courseId, date)` 唯一索引，`insertAll` 的 REPLACE 冲突策略
+     * 同样按这个唯一键兜底 —— 备份里同一门课同一天有多条时，后写的替换先写的。
+     */
+    private suspend fun mergeCourseSessionExceptions(
+        dao: CourseSessionExceptionDao,
+        diff: TableDiff<CourseSessionExceptionEntity>,
     ) {
         when (diff.strategy) {
             ImportStrategy.ADD -> dao.insertAll(diff.toAdd)

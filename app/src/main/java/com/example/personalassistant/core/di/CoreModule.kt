@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.calendar.data.local.EventCategoryDa
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetDao
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionDao
 import com.example.personalassistant.feature.me.data.local.StudentProfileDao
 import com.example.personalassistant.feature.profile.data.local.UserProfileDao
 import com.example.personalassistant.feature.task.data.local.TagDao
@@ -147,10 +148,17 @@ object CoreModule {
     fun provideFinanceDao(db: AppDatabase): FinanceDao = db.financeDao()
 
     /**
-     * Phase 30 P5：分类预算 DAO 绑定（从 FinanceDao 拆出独立 DAO）。
+     * Phase 30 P6：分类预算 DAO 绑定（从 FinanceDao 拆出独立 DAO）。
      */
     @Provides
     fun provideCategoryBudgetDao(db: AppDatabase): CategoryBudgetDao = db.categoryBudgetDao()
+
+    /**
+     * Phase 30 P6：课时例外 DAO 绑定（调课 / 请假）。
+     */
+    @Provides
+    fun provideCourseSessionExceptionDao(db: AppDatabase): CourseSessionExceptionDao =
+        db.courseSessionExceptionDao()
 
     /**
      * Phase 12：「我」档案 DAO 绑定（与其它 DAO 模式一致）。

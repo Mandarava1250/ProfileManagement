@@ -2,10 +2,12 @@ package com.example.personalassistant.feature.timetable.data.repository
 
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -163,6 +165,28 @@ class FakeTimetableRepository : TimetableRepository {
                     (course.note?.contains(needle, ignoreCase = false) == true)
             }
         }
+
+    // ===== Phase 30 P6：课时例外（调课 / 请假） =====
+
+    /**
+     * 这个 stub 只服务课表 / 课时路径的测试，例外记录一律返回空 —— 真要验例外行为，
+     * 应该在 `RecordCourseSessionExceptionUseCaseTest` 里另做一个带状态的 fake。
+     */
+    override fun observeCourseSessionExceptions(): Flow<List<CourseSessionException>> =
+        flowOf(emptyList())
+
+    override fun observeCourseSessionExceptionsInRange(
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CourseSessionException>> = flowOf(emptyList())
+
+    override fun observeCourseSessionExceptionsByCourse(
+        courseId: Long,
+    ): Flow<List<CourseSessionException>> = flowOf(emptyList())
+
+    override suspend fun upsertCourseSessionException(exception: CourseSessionException): Long = 0L
+
+    override suspend fun deleteCourseSessionException(id: Long) = Unit
 
     // ===== 测试辅助 helpers =====
 

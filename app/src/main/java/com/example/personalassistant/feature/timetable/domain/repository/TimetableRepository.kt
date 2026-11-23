@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.timetable.domain.repository
 
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import kotlinx.coroutines.flow.Flow
 
@@ -126,4 +127,41 @@ interface TimetableRepository {
      * - 区分大小写
      */
     fun searchCourses(keyword: String): Flow<List<Course>>
+
+    // ===== Phase 30 P6：课时例外（调课 / 请假） =====
+
+    /**
+     * 观察全部课时例外
+     *
+     * 例外是「某门课在某一天的偏离」—— 停课 / 改期。
+     * 课表本身是每周重复的规则，例外**不改规则**，只覆盖那一天。
+     */
+    fun observeCourseSessionExceptions(): Flow<List<CourseSessionException>>
+
+    /**
+     * 观察某段日期区间内的例外（**左闭右开**）
+     *
+     * 提醒调度要靠它把排提醒的窗口从「今天起 4 周」扩到「覆盖全部例外」——
+     * 调课到第 5 周之后，那天的课也得响。
+     */
+    fun observeCourseSessionExceptionsInRange(
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CourseSessionException>>
+
+    /** 观察某门课的全部例外 */
+    fun observeCourseSessionExceptionsByCourse(courseId: Long): Flow<List<CourseSessionException>>
+
+    /**
+     * 记一条例外
+     *
+     * 同一门课同一天**只保留一条**（数据库唯一索引 + REPLACE）——
+     * 再记一次调课会替换掉原来那条，而不是留下两条互相打架的记录。
+     *
+     * @return 行 id（替换时是**新** id —— 旧 id 会失效）
+     */
+    suspend fun upsertCourseSessionException(exception: CourseSessionException): Long
+
+    /** 撤销一条例外（撤调课 / 取消请假） */
+    suspend fun deleteCourseSessionException(id: Long)
 }

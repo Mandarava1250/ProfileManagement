@@ -1,5 +1,6 @@
 package com.example.personalassistant.core.utils
 
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -130,13 +131,20 @@ object DateUtils {
 
     // ============== 周次计算 ==============
 
-    /** 当前学期第几周（1-based） */
-    fun currentWeekNumber(semesterStartMillis: Long): Int {
-        val semesterStart = Instant.ofEpochMilli(semesterStartMillis).atZone(zoneId).toLocalDate()
-        val today = LocalDate.now()
-        val days = java.time.temporal.ChronoUnit.DAYS.between(semesterStart, today)
-        return (days / 7).toInt() + 1
-    }
+    /**
+     * 当前学期第几周（1-based）
+     *
+     * Phase 30 P6.0：委托给 [SemesterDateResolver]（周次换算的单一真源）。
+     *
+     * @return 学期尚未开始时返回 `null`。
+     *   原实现会返回 0 甚至负数（`(负天数 / 7) + 1`）—— 那是个没人看得懂的数，
+     *   拿到它的调用方只能自己再判一次。早早返回 null 比返回一个魔数诚实。
+     */
+    fun currentWeekNumber(semesterStartMillis: Long): Int? =
+        SemesterDateResolver.weekNumberOf(
+            LocalDate.now(),
+            SemesterDateResolver.toLocalDate(semesterStartMillis, zoneId),
+        )
 
     /** 解析 "yyyy-MM" 为 (year, month) */
     fun parseYearMonth(ym: String): Pair<Int, Int> {

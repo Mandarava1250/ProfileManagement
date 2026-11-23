@@ -57,7 +57,7 @@ class BackupExporterTest {
     }
 
     @Test
-    fun `export 23 张表 JSON 都写入`() {
+    fun `export 24 张表 JSON 都写入`() {
         val exporter = BackupExporter(json())
         val outputStream = ByteArrayOutputStream()
         val result = exporter.export(BackupPayload(), outputStream)
@@ -83,7 +83,8 @@ class BackupExporterTest {
         //   Phase 30：+course_records；
         //   Phase 30 记账改造：+category_budgets）
         val expectedTables = listOf(
-            "user_profiles", "semesters", "courses", "course_sessions", "course_records", "tags",
+            "user_profiles", "semesters", "courses", "course_sessions", "course_records",
+            "course_session_exceptions", "tags",
             "task_lists", "tasks",
             "task_tag_cross_ref", "events", "event_categories", "categories",
             "category_budgets",

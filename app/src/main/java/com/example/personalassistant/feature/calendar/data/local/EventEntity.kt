@@ -17,7 +17,9 @@ import kotlinx.serialization.Serializable
     tableName = "events",
     indices = [
         Index("date"),
-        Index(value = ["date", "startTime"])
+        Index(value = ["date", "startTime"]),
+        // Phase 30 P6：「课程 → 日历事件」的幂等键 —— 按 (课程, 那一天) 查重
+        Index(value = ["linkedCourseId", "linkedCourseDate"])
     ]
 )
 @Serializable
@@ -71,6 +73,36 @@ data class EventEntity(
     /** 关联的任务 ID（可选，日历里点事件跳到任务详情）*/
     @ColumnInfo(name = "linkedTaskId")
     val linkedTaskId: Long? = null,
+
+    /**
+     * Phase 30 P6：这个事件是从哪门课**生成**出来的（`courses.id`）
+     *
+     * ## 为什么需要它
+     *
+     * 「课程 → 日历事件一键生成」必须**幂等** —— 用户点第二次不能生成出一堆重复事件。
+     * 幂等键就是 `(linkedCourseId, linkedCourseDate)`：
+     * 「这门课的这一天的课，已经生成过事件了没有」。
+     *
+     * ## ⚠️ 弱引用，**不建外键**
+     *
+     * 跟 [linkedTaskId] 同一个待遇：删课之后事件应该留下
+     * （课没了，但那天确实有课这件事不该消失），所以这里不加外键约束。
+     *
+     * ⚠️ 可空列**不写** `defaultValue` —— 迁移里那一列也不带 `DEFAULT`，
+     * 两侧天然一致（Room 2.6 的列比对是**双向**的）。
+     */
+    @ColumnInfo(name = "linkedCourseId")
+    val linkedCourseId: Long? = null,
+
+    /**
+     * Phase 30 P6：这个事件对应课程的**哪一天**（原定日期，当天 00:00 的毫秒时间戳）
+     *
+     * 与 [linkedCourseId] 一起构成幂等键。
+     * 改期后事件落在新日期上，但 [linkedCourseDate] 记的仍是**原定日期** ——
+     * 否则改期会让同一个键消失，下次生成就会多出一份。
+     */
+    @ColumnInfo(name = "linkedCourseDate")
+    val linkedCourseDate: Long? = null,
 
     /**
      * Phase 8 Sub-step 9 Step 3：RRULE 重复规则（RFC 5545 字符串）

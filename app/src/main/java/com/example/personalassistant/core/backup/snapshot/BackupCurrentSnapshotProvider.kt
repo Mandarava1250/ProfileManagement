@@ -84,6 +84,10 @@ open class BackupCurrentSnapshotProvider @Inject constructor(
             courseRecords = runCatching {
                 database.courseRecordDao().getAll()
             }.getOrDefault(emptyList()),
+            // Phase 30 P6：课时例外（courses 的子表；调课 / 请假）
+            courseSessionExceptions = runCatching {
+                database.courseSessionExceptionDao().getAll()
+            }.getOrDefault(emptyList()),
             tags = runCatching { tagDao.getAllTags() }.getOrDefault(emptyList()),
             taskLists = runCatching { database.taskListDao().getAllTaskLists() }.getOrDefault(emptyList()),
             tasks = runCatching { taskDao.getAllTasks() }.getOrDefault(emptyList()),

@@ -93,6 +93,9 @@ data class BackupManifest(
             // 同样必须排在 courses 之后；放在 course_sessions 之后保持
             // 「先课程、再课时、最后成绩」的阅读顺序。
             "course_records",
+            // Phase 30 P6：课时例外（调课 / 请假）—— courseId → courses.id（CASCADE），
+            // 同样必须排在 courses 之后；放在 course_records 之后保持「课表相关的表聚在一起」。
+            "course_session_exceptions",
             "tags",
             // Phase 16：清单表 —— tasks.listId 指向它，必须排在 tasks 前
             "task_lists",

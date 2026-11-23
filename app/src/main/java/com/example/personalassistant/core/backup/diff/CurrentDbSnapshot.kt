@@ -22,6 +22,7 @@ import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 
@@ -54,6 +55,8 @@ data class CurrentDbSnapshot(
     val courseSessions: List<CourseSessionEntity> = emptyList(),
     // Phase 30：成绩记录（courses 的子表）
     val courseRecords: List<CourseRecordEntity> = emptyList(),
+    // Phase 30 P6：课时例外（courses 的子表；调课 / 请假）
+    val courseSessionExceptions: List<CourseSessionExceptionEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val taskLists: List<TaskListEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),

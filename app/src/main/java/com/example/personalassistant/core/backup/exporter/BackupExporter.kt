@@ -28,6 +28,7 @@ import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import kotlinx.serialization.builtins.ListSerializer
@@ -72,6 +73,8 @@ class BackupExporter @Inject constructor(
                 writeCourseSessions(zipOut, payload.courseSessions, checksums)
                 // Phase 30：成绩记录表 —— courseId → courses.id，同样必须在 courses 之后写
                 writeCourseRecords(zipOut, payload.courseRecords, checksums)
+                // Phase 30 P6：课时例外表 —— courseId → courses.id，同样必须在 courses 之后写
+                writeCourseSessionExceptions(zipOut, payload.courseSessionExceptions, checksums)
                 writeTags(zipOut, payload.tags, checksums)
                 // Phase 16：清单表 —— tasks.listId 指向它，必须先写
                 writeTaskLists(zipOut, payload.taskLists, checksums)
@@ -277,6 +280,21 @@ class BackupExporter @Inject constructor(
             checksums)
 
     /** 批次 D：零钱池日切结算流水（accountId → user_profiles.id） */
+    /**
+     * Phase 30 P6：课时例外表（调课 / 请假）
+     *
+     * 写出去的顺序必须与 [com.example.personalassistant.core.backup.model.BackupManifest.DEFAULT_TABLES]
+     * 一致 —— `course_session_exceptions` 是 `courses` 的子表，父表先写。
+     */
+    private fun writeCourseSessionExceptions(
+        zipOut: ZipOutputStream,
+        data: List<CourseSessionExceptionEntity>,
+        checksums: MutableMap<String, String>,
+    ) =
+        writeBytes(zipOut, "course_session_exceptions",
+            json.encodeToString(ListSerializer(CourseSessionExceptionEntity.serializer()), data).toByteArray(Charsets.UTF_8),
+            checksums)
+
     private fun writeCoinPoolSettlements(zipOut: ZipOutputStream, data: List<CoinPoolSettlementEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "coin_pool_settlements",
             json.encodeToString(ListSerializer(CoinPoolSettlementEntity.serializer()), data).toByteArray(Charsets.UTF_8),
