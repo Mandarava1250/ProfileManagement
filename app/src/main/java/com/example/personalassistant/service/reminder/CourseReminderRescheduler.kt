@@ -71,6 +71,9 @@ class DefaultCourseReminderRescheduler @Inject constructor(
             ?.let { repository.getSemesterByName(it) }
         val semester = target ?: repository.observeCurrentSemester().first()
         val courses = repository.observeCoursesWithSessions(semester?.name).first()
-        scheduler.rescheduleAll(courses, semester?.startDate)
+        // Phase 30 P6.2：例外（停课 / 改期）也影响闹钟 ——
+        // 停课那天不响，改期挪到的那天要响（可能落在 4 周窗口之外）。
+        val exceptions = repository.observeCourseSessionExceptions().first()
+        scheduler.rescheduleAll(courses, semester?.startDate, exceptions)
     }
 }

@@ -84,28 +84,28 @@ object DeepLinks {
     /**
      * 构造课程提醒闹钟的 Uri
      *
-     * 格式：`course://<courseId>/<epochDay>/<sessionIndex>`
+     * 格式：`course://<courseId>/<epochDay>/<slot>`
      *
      * ⚠️ **必须带课时序号** —— Uri 是 PendingIntent 身份的一部分，
      * 同门课同一天两个课时的 Uri 相同 = 同一个闹钟（后者顶掉前者）。
      *
      * @param epochDay 目标日期的 epoch day
-     * @param sessionIndex 当天第几个课时（0 起）
+     * @param slot 课时的槽位（`course_sessions.sortOrder`，0 起）
      */
-    fun courseReminderUri(courseId: Long, epochDay: Long, sessionIndex: Int): String =
-        "$COURSE_REMINDER_URI_PREFIX$courseId/$epochDay/$sessionIndex"
+    fun courseReminderUri(courseId: Long, epochDay: Long, slot: Int): String =
+        "$COURSE_REMINDER_URI_PREFIX$courseId/$epochDay/$slot"
 
     /**
      * 课程提醒闹钟 Uri 解析出来的目标
      *
      * @param courseId 课程 id
      * @param epochDay 目标日期的 epoch day
-     * @param sessionIndex 当天第几个课时（0 起）
+     * @param slot 课时的槽位（`course_sessions.sortOrder`，0 起）
      */
     data class CourseReminderTarget(
         val courseId: Long,
         val epochDay: Long,
-        val sessionIndex: Int,
+        val slot: Int,
     )
 
     /**
@@ -124,12 +124,12 @@ object DeepLinks {
         if (parts.size != 3) return null
         val courseId = parts[0].toLongOrNull() ?: return null
         val epochDay = parts[1].toLongOrNull() ?: return null
-        val sessionIndex = parts[2].toIntOrNull() ?: return null
-        if (courseId <= 0L || sessionIndex < 0) return null
+        val slot = parts[2].toIntOrNull() ?: return null
+        if (courseId <= 0L || slot < 0) return null
         return CourseReminderTarget(
             courseId = courseId,
             epochDay = epochDay,
-            sessionIndex = sessionIndex,
+            slot = slot,
         )
     }
 

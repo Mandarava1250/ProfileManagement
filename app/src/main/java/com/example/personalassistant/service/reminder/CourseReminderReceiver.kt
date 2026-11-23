@@ -19,8 +19,11 @@ class CourseReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != CourseReminderScheduler.ACTION_COURSE_REMINDER) return
 
-        // Phase 28 P6：闹钟的身份以 Uri 为准（course://<courseId>/<epochDay>/<sessionIndex>），
-        // extras 只是兜底 —— 课时序号决定通知 id，同门课同一天两个课时不能撞 id。
+        // Phase 28 P6：闹钟的身份以 Uri 为准（course://<courseId>/<epochDay>/<slot>），
+        // extras 只是兜底 —— 槽位决定通知 id，同门课同一天两个课时不能撞 id。
+        //
+        // Phase 30 P6.2：槽位语义从「当天第几个课时」换成 `course_sessions.sortOrder`。
+        // Uri 的**形状没变**（还是三段），所以升级前排下的老闹钟依然能解析出来 ✅
         val uriTarget = DeepLinks.parseCourseReminderUri(intent.data?.toString())
         val courseId = uriTarget?.courseId
             ?: intent.getLongExtra(CourseReminderScheduler.EXTRA_COURSE_ID, -1L)
@@ -30,8 +33,8 @@ class CourseReminderReceiver : BroadcastReceiver() {
         val reminderMinutes = intent.getIntExtra(CourseReminderScheduler.EXTRA_REMINDER_MINUTES, 15)
         val targetDateEpoch = uriTarget?.epochDay
             ?: intent.getLongExtra(CourseReminderScheduler.EXTRA_TARGET_DATE, LocalDate.now().toEpochDay())
-        val sessionIndex = uriTarget?.sessionIndex
-            ?: intent.getIntExtra(CourseReminderScheduler.EXTRA_SESSION_INDEX, 0)
+        val slot = uriTarget?.slot
+            ?: intent.getIntExtra(CourseReminderScheduler.EXTRA_SLOT, 0)
         val targetDate = LocalDate.ofEpochDay(targetDateEpoch)
 
         if (courseId <= 0L || name.isBlank()) return
@@ -52,7 +55,7 @@ class CourseReminderReceiver : BroadcastReceiver() {
             if (location.isNotBlank()) append(" · $location")
         }
 
-        val notificationId = CourseReminderScheduler.notificationIdFor(courseId, targetDate, sessionIndex)
+        val notificationId = CourseReminderScheduler.notificationIdFor(courseId, targetDate, slot)
         val deepLinkIntent = DeepLinks.courseEditIntent(context, courseId)
         NotificationHelper.showNotification(
             context = context,

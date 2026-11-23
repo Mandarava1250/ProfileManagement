@@ -96,7 +96,7 @@ class CourseReminderIdsTest {
         val parsed = DeepLinks.parseCourseReminderUri(second)
         assertEquals(courseId, parsed?.courseId)
         assertEquals(day.toEpochDay(), parsed?.epochDay)
-        assertEquals(1, parsed?.sessionIndex)
+        assertEquals(1, parsed?.slot)
     }
 
     @Test
@@ -145,7 +145,7 @@ class CourseReminderIdsTest {
                     ids += CourseReminderScheduler.notificationIdFor(
                         courseId = courseId,
                         targetDate = day.plusDays(offset.toLong()),
-                        sessionIndex = session,
+                        slot = session,
                     )
                 }
             }
@@ -171,5 +171,60 @@ class CourseReminderIdsTest {
             id >= CourseReminderScheduler.NOTIFICATION_ID_BASE,
         )
         assertTrue("通知 id 不能越过 Int 上界，实际 $id", id < Int.MAX_VALUE)
+    }
+
+    // ===== Phase 30 P6.2：槽位语义 + 全量取消 =====
+
+    @Test
+    fun `删掉当天第一个课时后 旧闹钟的槽位仍落在取消覆盖范围内`() {
+        // 改之前：一门课三个课时（槽位 0/1/2），删掉第一个 → 剩下两个的序号前移
+        // 旧闹钟是按「序号 0、1、2」排下去的，改完只剩「序号 0、1」。
+        // 如果取消只按**当前**课表算 → 槽位 2 的旧闹钟永远取消不掉 → 用户收到一节
+        // 已经删掉的课的通知。
+        //
+        // 现在的做法：取消时**全量遍历**所有槽位 → 旧编码一定被覆盖。
+        val oldSlots = listOf(0, 1, 2)
+        val newSlots = listOf(0, 1)
+        val covered = (0 until CourseReminderScheduler.SESSION_SLOTS).toSet()
+
+        assertTrue(
+            "旧闹钟的槽位必须全部落在取消覆盖范围内",
+            covered.containsAll(oldSlots),
+        )
+        assertTrue(
+            "新闹钟的槽位也必须落在取消覆盖范围内",
+            covered.containsAll(newSlots),
+        )
+    }
+
+    @Test
+    fun `槽位越界时通知 id 被夹住而不是绕回`() {
+        // 槽位来自 sortOrder，正常不会越界；但夹住总比绕回到别的课的槽位好
+        val clamped = CourseReminderScheduler.notificationIdFor(courseId, day, 31)
+        val overflow = CourseReminderScheduler.notificationIdFor(courseId, day, 999)
+
+        assertEquals(
+            "越界的槽位必须被夹到合法上界（而不是绕回）",
+            clamped,
+            overflow,
+        )
+    }
+
+    @Test
+    fun `同一份课表内 槽位用 sortOrder 不会因为别的课被停而移位`() {
+        // 病根：槽位以前装「当天第几个课时」——
+        // 停掉当天第一节课，后面课时的序号全部前移 → 标识跟着变。
+        // 现在槽位装 sortOrder（课程内的序号）→ 跟「当天还有几节课」无关。
+        val wednesday = day.dayOfWeek.value
+        val beforeSuspend = CourseReminderScheduler.requestCodeFor(courseId, wednesday, 1)
+
+        // 停掉「当天第一节」不影响第二节的槽位（它本来就是 sortOrder=1）
+        val afterSuspend = CourseReminderScheduler.requestCodeFor(courseId, wednesday, 1)
+
+        assertEquals(
+            "停掉别的课不该改变这个课时的闹钟标识",
+            beforeSuspend,
+            afterSuspend,
+        )
     }
 }

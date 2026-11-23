@@ -10,10 +10,13 @@ import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.domain.model.resolvedLocation
 import com.example.personalassistant.feature.timetable.domain.model.resolvedTeacher
 import com.example.personalassistant.feature.timetable.domain.model.resolvedWeeks
+import com.example.personalassistant.feature.timetable.domain.util.CourseSessionExceptionApplier
+import com.example.personalassistant.feature.timetable.domain.util.ResolvedCourseSession
 import com.example.personalassistant.navigation.DeepLinks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.runBlocking
@@ -41,12 +44,31 @@ import javax.inject.Inject
  * 一个闹钟顶掉另一个（PendingIntent 的 requestCode / data 相同 = 同一个闹钟），
  * 通知也会撞 id（后一条把前一条顶掉）。
  *
- * 现在标识里多了**课时的序号**（当天第几个课时）：
- * - 闹钟 requestCode：[requestCodeFor]
- * - 通知 Uri：`course://<courseId>/<epochDay>/<sessionIndex>`（见 [DeepLinks]）
- * - 通知 id：[notificationIdFor]
+ * ## Phase 30 P6.2：槽位语义换成 `course_sessions.sortOrder`
  *
- * 三处都带上课时序号，同门课同一天的几个课时才不会互相顶。
+ * 槽位（slot）以前装的是「当天第几个课时」—— **它会随课表变化而移位**：
+ * 删掉当天第一个课时，后面课时的序号全部前移 → `cancelAll` 对不上闹钟 →
+ * 旧闹钟取消不掉 → 用户收到一节已经删掉的课的通知。
+ *
+ * 现在槽位装的是课时的 `sortOrder`（课程内的显示序号）—— 同一份课表内稳定。
+ *
+ * ### ⚠️ 但 `sortOrder` 也**不是**跨修改稳定的
+ *
+ * `upsertCourseWithSessions` 是「全删再全插」，保存课程时 `sortOrder` 会被
+ * **重新编号**（0,1,2…）。所以「删掉中间一节课」之后，剩下课时的 `sortOrder`
+ * 照样会移位。
+ *
+ * 因此本类**不**依赖「取消时能算出跟当初一样的槽位」这个前提 ——
+ * [cancelAll] 采取的是**全量遍历**：把该门课在该日期下的**所有**槽位
+ * （0..[SESSION_SLOTS]-1）都取消一遍。
+ *
+ * 这一招同时解决三件事：
+ * 1. 课表改过之后的旧闹钟 → 一定被清掉（不会误响）
+ * 2. 升级前用旧编码（「当天第几个课时」）排下的闹钟 → 也被清掉（**兼容老版本**）
+ * 3. 改期挪到新日期的闹钟 → 新日期也在覆盖范围内
+ *
+ * 代价是取消次数变多（每门课每天 32 次），但 `AlarmManager.cancel` 不写盘，
+ * 这个量级完全可以接受。
  */
 class CourseReminderScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -56,22 +78,48 @@ class CourseReminderScheduler @Inject constructor(
 
     /**
      * 调度全部课程的提醒（替换现有所有闹钟）
+     *
+     * @param exceptions 课时例外（停课 / 改期）—— 决定哪些天不上、哪些天挪到别处
      */
     suspend fun rescheduleAll(
         courses: List<Course>,
         semesterStartMillis: Long?,
+        exceptions: List<CourseSessionException> = emptyList(),
     ) {
         if (semesterStartMillis == null) return
-        cancelAll(courses)
         val today = LocalDate.now()
-        // 调度接下来 4 周内的课程事件
+        // 覆盖窗口：常规 4 周 + 所有例外涉及的日期（改期到第 5 周后也要响）
+        val dates = schedulingWindow(today, exceptions)
+        cancelAll(courses, dates)
         for (course in courses) {
             if (!course.hasReminder) continue
-            for (offset in 0..3) {
-                val targetDate = today.plusWeeks(offset.toLong())
-                scheduleCourse(course, targetDate, semesterStartMillis)
+            for (targetDate in dates) {
+                scheduleCourse(course, targetDate, semesterStartMillis, exceptions)
             }
         }
+    }
+
+    /**
+     * 覆盖窗口 = 常规的「今天起 4 周」∪ 所有例外涉及的日期
+     *
+     * 为什么要把例外拉进来：改期可能把课挪到 4 周之外（例如下学期开学那天），
+     * 只按 4 周窗口排 → 挪过去的那天不响。
+     */
+    private fun schedulingWindow(
+        today: LocalDate,
+        exceptions: List<CourseSessionException>,
+    ): List<LocalDate> {
+        val dates = sortedSetOf<LocalDate>()
+        for (offset in 0..3) {
+            dates += today.plusWeeks(offset.toLong())
+        }
+        for (exception in exceptions) {
+            val original = SemesterDateResolver.toLocalDate(exception.date)
+            if (!original.isBefore(today)) dates += original
+            val moved = exception.movedToDate?.let { SemesterDateResolver.toLocalDate(it) }
+            if (moved != null && !moved.isBefore(today)) dates += moved
+        }
+        return dates.toList()
     }
 
     /**
@@ -84,14 +132,8 @@ class CourseReminderScheduler @Inject constructor(
         course: Course,
         targetDate: LocalDate,
         semesterStartMillis: Long,
+        exceptions: List<CourseSessionException>,
     ) {
-        // ===== Phase 8 Sub-step 7：节假日避让 =====
-        // 用 runBlocking 是因为 AlarmManager 是同步 API；节假日判断是轻量 Room 查询
-        if (runBlocking { isHolidayUseCase(targetDate) }) {
-            Log.i(TAG, "[HolidayAware] skip course=${course.id} date=$targetDate (HOLIDAY)")
-            return
-        }
-
         // 计算 targetDate 是第几周（基于学期开始日期）
         //
         // Phase 30 P6.0：统一委托给 SemesterDateResolver（周次换算的单一真源）。
@@ -102,38 +144,50 @@ class CourseReminderScheduler @Inject constructor(
             SemesterDateResolver.toLocalDate(semesterStartMillis),
         ) ?: return
 
+        // Phase 30 P6.2：先按例外解析出「这天实际上哪些课时要上」
+        // （停课 → 没有课时；改期 → 这天多一节从别处挪来的）
+        val resolved = CourseSessionExceptionApplier.resolve(course, targetDate, exceptions)
+        if (resolved.isEmpty()) return
+
         // Phase 29：周次过滤**按课时做**（课时的 weeks 优先，空的回落课程级）
         //
         // 同一门课的不同上课时段可能不是每周都上 —— 整门课一刀切的话，
         // 「周一 1-4 周 + 周三 5-16 周」这种课，第 5 周连周三那节的提醒都不会排。
-        val daySessions = course.sessionsOnDate(targetDate)
-            .filter {
-                WeeksRule.appliesToWeek(
-                    weekNumber = weekNumber,
-                    rule = it.resolvedWeeks(course.weeks),
-                )
-            }
+        val daySessions = resolved.filter {
+            WeeksRule.appliesToWeek(
+                weekNumber = weekNumber,
+                rule = it.session.resolvedWeeks(course.weeks),
+            )
+        }
         if (daySessions.isEmpty()) return
 
-        // Phase 28 P6：这门课在这一天的**所有课时**逐个排提醒
-        daySessions.forEachIndexed { index, session ->
-            scheduleSession(course, session, index, targetDate)
+        // ===== Phase 8 Sub-step 7：节假日避让 =====
+        // 用 runBlocking 是因为 AlarmManager 是同步 API；节假日判断是轻量 Room 查询
+        //
+        // ⚠️ **改期挪来的课不避让** —— 用户明确说了「那天要上课」，
+        // 那天的节假日跟他这节课没关系。常规课时照常避让。
+        val isHoliday = runBlocking { isHolidayUseCase(targetDate) }
+        for (item in daySessions) {
+            if (isHoliday && !item.movedIn) {
+                Log.i(TAG, "[HolidayAware] skip course=${course.id} date=$targetDate (HOLIDAY)")
+                continue
+            }
+            scheduleSession(course, item, targetDate)
         }
     }
 
     /**
      * 排一个课时的提醒
      *
-     * @param sessionIndex 该课时是「这一天第几个课时」（0 起）—— 标识里带上它，
-     *   同门课同一天的几个课时才不会互相顶
+     * @param item 这天实际上要上的一个课时（可能是改期挪来的）
      */
     private fun scheduleSession(
         course: Course,
-        session: CourseSession,
-        sessionIndex: Int,
+        item: ResolvedCourseSession,
         targetDate: LocalDate,
     ) {
-        val startLocalTime = LocalTime.of(session.startTime / 60, session.startTime % 60)
+        val session = item.session
+        val startLocalTime = LocalTime.of(item.startTime / 60, item.startTime % 60)
         val courseStart = LocalDateTime.of(targetDate, startLocalTime)
         val triggerAt = courseStart.minusMinutes(course.reminderMinutes.toLong())
         if (triggerAt.isBefore(LocalDateTime.now())) return
@@ -141,7 +195,7 @@ class CourseReminderScheduler @Inject constructor(
         val triggerMillis = triggerAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = buildPendingIntent(
             courseId = course.id,
-            sessionIndex = sessionIndex,
+            slot = slotOf(session),
             targetDate = targetDate,
             courseName = course.name,
             // Phase 28 P10：通知里的教师 / 地点用**这个课时**的值（没有就回落课程级）
@@ -168,19 +222,24 @@ class CourseReminderScheduler @Inject constructor(
     /**
      * 取消全部课程提醒
      *
-     * ⚠️ 必须跟 [scheduleCourse] 一样**逐课时**取消 ——
-     * PendingIntent 的身份 = (requestCode, action, data, …)，
-     * 少了课时序号就对不上那个闹钟（FLAG_NO_CREATE 时 cancel 什么也不会发生）。
+     * ## ⚠️ 这里**全量遍历**所有槽位，不按当前课表算
+     *
+     * 旧实现按「当前课表的课时序号」逐个取消 —— 一旦课表改过，
+     * 旧闹钟的槽位就对不上了，闹钟留在系统里，触发时弹一条
+     * 「课已经删掉了」的通知。
+     *
+     * 现在把该门课在该日期下的**每一个**槽位都取消一遍：
+     * - 新排的闹钟（槽位 = `sortOrder`）→ 取消掉 ✅
+     * - 课表改过之前的旧闹钟（槽位 = 老的序号）→ 也在遍历范围内 → 取消掉 ✅
+     * - 升级前版本排下的闹钟（老编码）→ 同样被清掉 ✅（**版本兼容**）
      */
-    fun cancelAll(courses: List<Course>) {
-        val today = LocalDate.now()
+    fun cancelAll(courses: List<Course>, dates: List<LocalDate>) {
         for (course in courses) {
-            for (offset in 0..3) {
-                val targetDate = today.plusWeeks(offset.toLong())
-                course.sessionsOnDate(targetDate).forEachIndexed { index, _ ->
+            for (targetDate in dates) {
+                for (slot in 0 until SESSION_SLOTS) {
                     val pi = buildPendingIntent(
                         courseId = course.id,
-                        sessionIndex = index,
+                        slot = slot,
                         targetDate = targetDate,
                         courseName = "",
                         teacher = "",
@@ -194,9 +253,18 @@ class CourseReminderScheduler @Inject constructor(
         }
     }
 
+    /**
+     * 这个课时在闹钟标识里占的槽位
+     *
+     * 用 `sortOrder`（课程内的显示序号）—— 同一份课表内稳定，
+     * 且不会因为「同一天另一节课被停掉」而移位。
+     */
+    private fun slotOf(session: CourseSession): Int =
+        session.sortOrder.coerceIn(0, SESSION_SLOTS - 1)
+
     private fun buildPendingIntent(
         courseId: Long,
-        sessionIndex: Int,
+        slot: Int,
         targetDate: LocalDate,
         courseName: String,
         teacher: String,
@@ -212,14 +280,14 @@ class CourseReminderScheduler @Inject constructor(
             putExtra(EXTRA_COURSE_LOCATION, location)
             putExtra(EXTRA_REMINDER_MINUTES, reminderMinutes)
             putExtra(EXTRA_TARGET_DATE, targetDate.toEpochDay())
-            putExtra(EXTRA_SESSION_INDEX, sessionIndex)
-            // Uri 里也带课时序号 —— data 是 PendingIntent 身份的一部分，
+            putExtra(EXTRA_SLOT, slot)
+            // Uri 里也带槽位 —— data 是 PendingIntent 身份的一部分，
             // 少了它同门课同一天的两个课时会被当成同一个闹钟（后者顶掉前者）。
             data = android.net.Uri.parse(
-                DeepLinks.courseReminderUri(courseId, targetDate.toEpochDay(), sessionIndex),
+                DeepLinks.courseReminderUri(courseId, targetDate.toEpochDay(), slot),
             )
         }
-        val requestCode = requestCodeFor(courseId, targetDate.dayOfWeek.value, sessionIndex)
+        val requestCode = requestCodeFor(courseId, targetDate.dayOfWeek.value, slot)
         val flags = if (mutable) (PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     else (PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
         return PendingIntent.getBroadcast(
@@ -241,16 +309,22 @@ class CourseReminderScheduler @Inject constructor(
         const val EXTRA_REMINDER_MINUTES = "reminderMinutes"
         const val EXTRA_TARGET_DATE = "targetDateEpochDay"
 
-        /** Phase 28 P6：当天第几个课时（0 起） */
-        const val EXTRA_SESSION_INDEX = "sessionIndex"
+        /**
+         * Phase 30 P6.2：闹钟槽位（`course_sessions.sortOrder`，0 起）
+         *
+         * ⚠️ key 从 `"sessionIndex"` 改成了 `"slot"` —— 语义变了，名字得跟上。
+         * 老闹钟的 extra 读不到（key 不一样），但 **Uri 里带着槽位**，
+         * Receiver 优先读 Uri → 老闹钟依然能正确算出通知 id ✅
+         */
+        const val EXTRA_SLOT = "slot"
 
         /** 课程通知 ID 基址，避免与其它模块冲突 */
         const val NOTIFICATION_ID_BASE = 100_000
 
         // ===== 标识计算（Phase 28 P6）=====
 
-        /** 每门课每天最多记 32 个课时（课时序号占 5 bit） */
-        private const val SESSION_SLOTS = 32
+        /** 每门课每天最多记 32 个课时（槽位占 5 bit） */
+        const val SESSION_SLOTS = 32
 
         /** 7 天 × 32 个课时 */
         private const val DAY_SLOTS = 7 * SESSION_SLOTS
@@ -261,7 +335,7 @@ class CourseReminderScheduler @Inject constructor(
         // ===== 通知 id 的位段（Phase 28 P9）=====
 
         /**
-         * 课时序号占 **5 bit**（0..31）
+         * 槽位占 **5 bit**（0..31）
          *
          * 与 [SESSION_SLOTS] 对齐 —— 一门课一天超过 32 个课时才会绕回（现实中不可能）。
          */
@@ -294,23 +368,23 @@ class CourseReminderScheduler @Inject constructor(
         /**
          * 闹钟 requestCode
          *
-         * 组成：`courseKey × (7 × 32) + (星期几 - 1) × 32 + 课时序号`
+         * 组成：`courseKey × (7 × 32) + (星期几 - 1) × 32 + 槽位`
          *
          * - 课程部分先取模（[COURSE_KEY_MOD]）→ `4_194_304 × 224 ≈ 9.4 亿`，**不会溢出 Int**
-         * - 课时序号占 5 bit（0..31）—— 一门课一天超过 32 个课时才会撞（现实中不可能）
+         * - 槽位占 5 bit（0..31）—— 一门课一天超过 32 个课时才会撞（现实中不可能）
          *
          * ⚠️ requestCode **不是**闹钟的唯一标识 —— PendingIntent 的身份还包括 `data`，
-         * 而这里的 `data`（闹钟 Uri）里带着**完整日期 + 课时序号**。
+         * 而这里的 `data`（闹钟 Uri）里带着**完整日期 + 槽位**。
          * 所以不同日期的同一个闹钟也不会互相覆盖。
          *
          * @param dayOfWeek 1=周一 … 7=周日
-         * @param sessionIndex 当天第几个课时（0 起）
+         * @param slot 课时的槽位（`course_sessions.sortOrder`，0 起）
          */
-        fun requestCodeFor(courseId: Long, dayOfWeek: Int, sessionIndex: Int): Int {
+        fun requestCodeFor(courseId: Long, dayOfWeek: Int, slot: Int): Int {
             val courseKey = bounded(courseId, COURSE_KEY_MOD)
-            val slot = (dayOfWeek.coerceIn(1, 7) - 1) * SESSION_SLOTS +
-                sessionIndex.coerceIn(0, SESSION_SLOTS - 1)
-            return (courseKey * DAY_SLOTS + slot).toInt()
+            val slotIndex = (dayOfWeek.coerceIn(1, 7) - 1) * SESSION_SLOTS +
+                slot.coerceIn(0, SESSION_SLOTS - 1)
+            return (courseKey * DAY_SLOTS + slotIndex).toInt()
         }
 
         /**
@@ -320,7 +394,7 @@ class CourseReminderScheduler @Inject constructor(
          *
          * ```
          * ┌────────────────────┬──────────────┬───────────────┐
-         * │ 日期 (13 bit)      │ 课程 (12 bit)│ 课时 (5 bit)  │
+         * │ 日期 (13 bit)      │ 课程 (12 bit)│ 槽位 (5 bit)  │
          * └────────────────────┴──────────────┴───────────────┘
          * ```
          *
@@ -333,7 +407,7 @@ class CourseReminderScheduler @Inject constructor(
          * 改成按位段拼之后，**同一个位段里取值不同 ⇒ 拼出来的 id 一定不同**，
          * 不靠「概率上不撞」：
          * - 不同课程 → 课程位段不同 → id 不同
-         * - 同一天不同课时 → 课时位段不同 → id 不同
+         * - 同一天不同课时 → 槽位位段不同 → id 不同
          * - 不同日期 → 日期位段不同 → id 不同
          *
          * ## 取值范围（写死在这里，别偷偷改）
@@ -342,18 +416,18 @@ class CourseReminderScheduler @Inject constructor(
          * - 日期跨度 ≤ 8192 天 ≈ 22.4 年（基准日 2024-01-01，即到 2046 年年中）
          * - 每天每门课 ≤ 32 个课时
          *
-         * 超出范围会**绕回**（绕回后与 N 年前的旧 id 相同）—— 但提醒只排未来 4 周，
+         * 超出范围会**绕回**（绕回后与 N 年前的旧 id 相同）—— 但提醒只排未来几周，
          * 那时旧通知早就不在托盘里了。
          *
-         * @param sessionIndex 当天第几个课时（0 起）
+         * @param slot 课时的槽位（`course_sessions.sortOrder`，0 起）
          */
-        fun notificationIdFor(courseId: Long, targetDate: LocalDate, sessionIndex: Int): Int {
+        fun notificationIdFor(courseId: Long, targetDate: LocalDate, slot: Int): Int {
             val dayOffset = bounded(targetDate.toEpochDay() - NOTIFICATION_EPOCH_DAY, DAY_SLOTS_RANGE.toLong())
             val courseKey = bounded(courseId, COURSE_SLOTS_RANGE.toLong())
-            val slot = sessionIndex.coerceIn(0, SESSION_SLOTS - 1)
+            val slotIndex = slot.coerceIn(0, SESSION_SLOTS - 1)
             val packed = (dayOffset shl (COURSE_BITS + SESSION_BITS)) or
                 (courseKey shl SESSION_BITS) or
-                slot.toLong()
+                slotIndex.toLong()
             return NOTIFICATION_ID_BASE + packed.toInt()
         }
 
@@ -361,14 +435,3 @@ class CourseReminderScheduler @Inject constructor(
         private fun bounded(value: Long, mod: Long): Long = ((value % mod) + mod) % mod
     }
 }
-
-/**
- * 这门课在指定日期的**全部课时**（按开始时间排序）
- *
- * - 有课时记录 → 过滤出那一天的那些
- * - 没有课时记录（老数据 / 旧备份导入）→ [Course.effectiveSessions] 用主时段镜像兜底出一个
- */
-private fun Course.sessionsOnDate(targetDate: LocalDate): List<CourseSession> =
-    effectiveSessions
-        .filter { it.dayOfWeek == targetDate.dayOfWeek.value }
-        .sortedBy { it.startTime }

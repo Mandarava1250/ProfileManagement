@@ -1,0 +1,157 @@
+package com.example.personalassistant.feature.timetable.domain.util
+
+import com.example.personalassistant.core.academic.SemesterDateResolver
+import com.example.personalassistant.feature.timetable.domain.model.Course
+import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionExceptionType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+/**
+ * Phase 30 P6.2：课时例外的解析（停课 / 改期）
+ *
+ * 这层是纯函数 —— 课表网格、日历投影、课程提醒闹钟三个消费方都调它，
+ * 所以它的行为必须能被 JVM 单测钉死。
+ */
+class CourseSessionExceptionApplierTest {
+
+    private val wednesday = LocalDate.of(2026, 11, 4)
+    private val friday = LocalDate.of(2026, 11, 6)
+
+    /** 一门课：周三 8:00-9:00（sortOrder 0） */
+    private val course = Course(
+        id = 1L,
+        name = "高等数学",
+        dayOfWeek = 3,
+        startTime = 480,
+        endTime = 540,
+        color = 0,
+        sessions = listOf(
+            CourseSession(
+                courseId = 1L,
+                dayOfWeek = 3,
+                startTime = 480,
+                endTime = 540,
+                sortOrder = 0,
+            ),
+        ),
+    )
+
+    private fun suspended(courseId: Long = 1L, date: LocalDate = wednesday) = CourseSessionException(
+        courseId = courseId,
+        date = SemesterDateResolver.toStartOfDayMillis(date),
+        type = CourseSessionExceptionType.SUSPENDED,
+    )
+
+    private fun moved(
+        courseId: Long = 1L,
+        from: LocalDate = wednesday,
+        to: LocalDate = friday,
+        start: Int = 900,
+        end: Int = 960,
+    ) = CourseSessionException(
+        courseId = courseId,
+        date = SemesterDateResolver.toStartOfDayMillis(from),
+        type = CourseSessionExceptionType.MOVED,
+        movedToDate = SemesterDateResolver.toStartOfDayMillis(to),
+        movedStartTime = start,
+        movedEndTime = end,
+    )
+
+    @Test
+    fun `没有例外时照常返回这一天的课时`() {
+        val resolved = CourseSessionExceptionApplier.resolve(course, wednesday, emptyList())
+
+        assertEquals(1, resolved.size)
+        assertEquals(480, resolved.first().startTime)
+        assertEquals(540, resolved.first().endTime)
+    }
+
+    @Test
+    fun `停课的那天没有课时`() {
+        val resolved = CourseSessionExceptionApplier.resolve(course, wednesday, listOf(suspended()))
+
+        assertTrue("停课那天不该有课时", resolved.isEmpty())
+    }
+
+    @Test
+    fun `停课不影响别的日期`() {
+        val resolved = CourseSessionExceptionApplier.resolve(course, friday, listOf(suspended()))
+
+        // 周五本来就没课 → 空
+        assertTrue(resolved.isEmpty())
+    }
+
+    @Test
+    fun `改期后原日期没有课时`() {
+        val resolved = CourseSessionExceptionApplier.resolve(
+            course,
+            wednesday,
+            listOf(moved(from = wednesday, to = friday)),
+        )
+
+        assertTrue("原日期不该再有课时", resolved.isEmpty())
+    }
+
+    @Test
+    fun `改期后新日期多出一节且时段是新的`() {
+        val resolved = CourseSessionExceptionApplier.resolve(
+            course,
+            friday,
+            listOf(moved(from = wednesday, to = friday, start = 900, end = 960)),
+        )
+
+        assertEquals(1, resolved.size)
+        val item = resolved.first()
+        assertEquals(900, item.startTime)
+        assertEquals(960, item.endTime)
+        assertTrue("这节是挪过来的", item.movedIn)
+    }
+
+    @Test
+    fun `别的课程的例外不影响这门课`() {
+        val resolved = CourseSessionExceptionApplier.resolve(
+            course,
+            wednesday,
+            listOf(suspended(courseId = 999L)),
+        )
+
+        assertEquals("别的课的停课不该影响这门课", 1, resolved.size)
+    }
+
+    @Test
+    fun `改期挪来的课时沿用原课时的槽位`() {
+        val resolved = CourseSessionExceptionApplier.resolve(
+            course,
+            friday,
+            listOf(moved(from = wednesday, to = friday)),
+        )
+
+        assertEquals(
+            "槽位（sortOrder）要沿用原课时的 —— 闹钟标识靠它",
+            0,
+            resolved.first().session.sortOrder,
+        )
+    }
+
+    @Test
+    fun `改期没填目标日期时按停课处理`() {
+        // 数据层保证 movedToDate 非空，但解析层不能假设 ——
+        // 缺目标日期 = 那天不上（而不是凭空多出一节）。
+        val broken = CourseSessionException(
+            courseId = 1L,
+            date = SemesterDateResolver.toStartOfDayMillis(wednesday),
+            type = CourseSessionExceptionType.MOVED,
+            movedToDate = null,
+        )
+
+        val onOriginal = CourseSessionExceptionApplier.resolve(course, wednesday, listOf(broken))
+        val onTarget = CourseSessionExceptionApplier.resolve(course, friday, listOf(broken))
+
+        assertTrue("原日期不该有课时", onOriginal.isEmpty())
+        assertTrue("没有目标日期就不该凭空多出一节", onTarget.isEmpty())
+    }
+}
