@@ -4276,6 +4276,57 @@ UI 层所有写入先过守卫 —— 脏字符过滤掉、越界的夹回区间
 
 真正的 bug（误响）已经被全量 cancel 彻底堵住 ✅
 
+### P6.3 渲染与投影（停课 / 改期在界面上长什么样）
+
+**判定收敛到一处纯函数**
+
+新建 `feature/timetable/domain/util/CourseSessionExceptionApplier.kt`：
+「课表规则 + 例外」→「某一天实际要上的课时」。
+课表网格、日历投影、课程提醒闹钟三个消费方都调它 —— 三处各写一遍判定，三处就会慢慢对不上。
+
+粒度：**一条例外 = 这门课这一天的全部课时**（由数据库层 `(courseId, date)` 唯一索引决定）。
+⚠️ 已知限制：一天有两节课时时，记一条「改期」会把两节一起挪走、挤到同一个时段。
+要支持「只挪其中一节」，得把唯一键改成 `(courseId, date, sessionId)` —— 那是一次 schema 变更，本批不做。
+
+**⚠️ 中途改过一次语义：「顶掉」→「并存」**
+
+第一版 `Applier` 在「有课挪到这一天」时**提前 return**（只给挪来的那一节），目标日期本来就有的课会被一起吞掉。
+子代理在实现渲染层时发现了这个不一致（课表侧补回了常规课，提醒侧没有）—— 改成**并存**：
+
+> 高数每周一/三/五，把周三那节挪到周五 → 周五应该有两节（10:00 那个原本就在 + 15:00 挪来的），
+> 而不是只剩一节。「顶掉」会让当天原有的那节课凭空消失、连闹钟都不响。
+
+改完之后五处消费方（课表网格 / 时间线 / 日历投影 / 日程流 / 课程提醒闹钟）语义完全一致 ✅
+
+**停课要不要出现 —— 两侧故意不一样**
+
+- **课表网格 / 时间线**：停课的块**仍然画出来**（灰底 + 名字划线 + 「已停课」）。
+  理由：课表是「每周重复的规则」，抹掉一个块用户只会觉得 App 漏课了，反而会去查是不是坏了。
+- **日历 / 日程流**：停课的课**不出现**。日历回答的是「那天有什么安排」，停课 = 那天没安排。
+
+差异不靠两套判定，而是靠**调用方**：`Applier` 只回答「实际上要上哪些课」，课表侧额外补一个「幽灵块」。
+
+**改动落点**
+
+- `CourseSlot` 加 `CourseSlotStatus`（NORMAL / SUSPENDED / MOVED）+ `movedToDate`
+  - 口径：**`movedToDate` 非空 = 原日期那块**（「已改期至 11/6」）；新日期那块 `movedToDate` = null（「已改期」）
+  - 网格与时间线**不知道自己站在哪一天**，光靠 status 分不出这两块 —— 用 `movedToDate` 的空/非空区分
+- `TimetableViewModel` 注入例外流；`toCourseSlots` 扩展成 `(weekNumber, semesterStartDate, exceptions)`
+  - ⚠️ **没有**用 `currentWeekStart` 推算日期（那是「本周周一」，用户手动翻到第 5 周时它不变）——
+    用「学期开始日 + (week-1) 周 + 星期几」换算
+- `CourseDayProjection.projectToDay` 加 `date` / `exceptions` 参数
+- `CalendarRepositoryImpl.observeDayDetail` 的 JOIN 从「按天」改成「全部 7 天」
+  - 原因：改期挪来的那节要靠「**原日期**那天的课时」当锚点（时段/教师/地点都取自它），只查目标那天的行找不到锚点
+  - 例外流用 `observeAll()` 而不是 `observeInRange` —— 改期记录挂在**原定日期**上，按目标日期取范围会漏掉「上周三改到今天」那条
+
+**顺手修掉一个我自己 P6.1 留下的洞**
+
+`BackupPreviewViewModel.decodePayload` 的解码清单只解 23 张表，**漏了新加的 `course_session_exceptions`** →
+「恢复备份 → 预览后导入」这条路会**静默丢掉课时例外表**。
+
+这跟文件里注释描述的 `coin_pools` / `course_records` 漏解是同一类缺陷 —— **两份解码清单各自维护，迟早漂一次**。
+根治办法是 P7.1 的「抽共用解码入口」，本批先补上漏的那一张。
+
 ### 验证
 
 - `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
