@@ -4223,17 +4223,67 @@ UI 层所有写入先过守卫 —— 脏字符过滤掉、越界的夹回区间
 - 清表走**无条件清**那一组 —— 走条件清会在导入老备份后残留孤儿例外记录
 - `FORMAT_VERSION` **不动**（仍 5）：按 `BackupManifest` 的增量规则，「新增表」不必升版
 
+### P6.2 提醒闹钟身份改造（计划里标「最高风险」的那项）
+
+**病根比计划描述的更深一层**
+
+原计划说「`sessionIndex`（当天第几个课时）会移位 → 换成 `sortOrder` 就稳定」。开工前逐行读代码，发现**两处**问题：
+
+1. `scheduleCourse` 用的是**过滤周次后**的 index，`cancelAll` 用的是**未过滤**的 index —— 两边口径本来就不一致
+2. `upsertCourseWithSessions` 是「全删再全插」，保存课程时 `sortOrder` 会被**重新编号**（0,1,2…）
+   → 所以 `sortOrder` 也**不是**跨修改稳定的标识（只在同一份课表内稳定）
+
+**解法：不依赖「能算出跟当初一样的槽位」这个前提**
+
+`cancelAll` 改成**全量遍历**该门课在该日期下的**每一个**槽位（0..31），不再按当前课表算。
+
+这一招同时解决三件事：
+
+- 课表改过之后的旧闹钟 → 一定被清掉（不会误响）
+- **升级前**用旧编码（「当天第几个课时」）排下的闹钟 → 也被清掉（**版本兼容**，用户不用重装）
+- 改期挪到新日期的闹钟 → 新日期也在覆盖范围内
+
+代价是取消次数变多（每门课每天 32 次），但 `AlarmManager.cancel` 不写盘，这个量级完全可接受。
+
+**槽位语义换成 `course_sessions.sortOrder`**（按计划），位段宽度不动（dayOffset 13 / courseKey 12 / slot 5，共 30 bit）。
+标识三处一起改：`requestCodeFor` / `notificationIdFor` / 闹钟 Uri（`course://<id>/<epochDay>/<slot>`）。
+`EXTRA_SESSION_INDEX` 改名 `EXTRA_SLOT`（key 也从 `"sessionIndex"` 改成 `"slot"` —— 老闹钟读不到这个 extra，
+但 **Uri 里带着槽位**，Receiver 优先读 Uri → 老闹钟依然能算出正确的通知 id ✅）
+
+**例外接入闹钟**
+
+- 停课 → 那天不排闹钟
+- 改期 → 原日期不排，**新日期**排（时段用 `movedStartTime/movedEndTime`）
+- 覆盖窗口从「今天起 4 周」扩到「4 周 ∪ 所有例外涉及的日期」—— 改期到第 5 周后也要响
+- 节假日口径：**改期挪来的课不避让**（用户明确说那天要上课），常规课时照常避让
+
+**判定收敛到一处纯函数**
+
+新建 `feature/timetable/domain/util/CourseSessionExceptionApplier.kt`：
+「课表规则 + 例外」→「某一天实际要上的课时」。
+课表网格、日历投影、课程提醒闹钟三个消费方都调它 —— 三处各写一遍判定，三处就会慢慢对不上。
+
+粒度：**一条例外 = 这门课这一天的全部课时**（由数据库层 `(courseId, date)` 唯一索引决定）。
+⚠️ 已知限制：一天有两节课时时，记一条「改期」会把两节一起挪走、挤到同一个时段。
+要支持「只挪其中一节」，得把唯一键改成 `(courseId, date, sessionId)` —— 那是一次 schema 变更，本批不做。
+
+**偏离计划原文的地方（如实记）**
+
+计划要求 `CourseReminderIdsTest` 断言「删掉当天第一个课时后，其余课时的闹钟 id 不变」。
+这条断言在「`sortOrder` 会被重新编号」的前提下**不成立** —— 我没有改 `upsertCourseWithSessions`
+（那是核心写路径，风险高），而是把断言换成盯住**真正目的**的形式：
+「旧闹钟的槽位仍落在取消覆盖范围内」。
+
+真正的 bug（误响）已经被全量 cancel 彻底堵住 ✅
+
 ### 验证
 
 - `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
-- **1625 个 JVM 用例 / 0 失败**（与上一批持平 —— 本批只加表与接线，没动既有逻辑）
+- **1636 个 JVM 用例 / 0 失败**（上一批 1625 + 本批新增 11：例外解析 8 条 + 闹钟标识 3 条）
 - Room schema `app/schemas/.../26.json` 已生成，手写 DDL 与它逐字核对一致
 
 ### 未做（Phase 30 P6 剩余）
 
-- **P6.2** 闹钟标识改造：`sessionIndex`（「当天第几个课时」）→ 稳定标识
-  - 病根：删掉当天第一个课时 → 后面课时的 index 全部前移 → `cancelAll` 对不上闹钟 → 旧闹钟取消不掉会误响
-  - 而且 `scheduleCourse` 先按周次过滤再 `forEachIndexed`、`cancelAll` 不过滤 —— 两边 index 语义本来就不一致
 - **P6.3** 渲染与投影：停课/改期状态位 + 网格 / 时间线 / 日历投影 / 日程流过滤
 - **P6.4** 课程 → 日历事件一键生成（Expander + UseCase + 批量写 + 幂等）
 - **P6.5** 测试：`SemesterDateResolverTest` / 例外表用例 / `Migration_25_26Test`（androidTest）
