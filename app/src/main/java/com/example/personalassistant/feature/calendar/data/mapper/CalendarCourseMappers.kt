@@ -6,13 +6,15 @@ import com.example.personalassistant.feature.timetable.data.local.CourseWithSess
 import com.example.personalassistant.feature.timetable.data.mapper.toDomain
 import com.example.personalassistant.feature.timetable.data.mapper.toDomainSession
 import com.example.personalassistant.feature.timetable.domain.model.Course
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
+import java.time.LocalDate
 
 /**
  * Phase 28 P6：把「课程 × 课时」的查询结果组装成**某一天的课程列表**
  *
  * ## 两个数据源
  *
- * - [joinedRows]：JOIN `course_sessions` 查出来的「这一天有课时的课程 + 它的那些课时」
+ * - [joinedRows]：JOIN `course_sessions` 查出来的「这门课 + 它的那些课时」
  * - [mirroredCourses]：按主时段镜像查出来的课程 —— 用来兜底**没有课时记录的老课程**
  *   （老数据 / 旧备份导入的课，课时表里没有它的行）
  *
@@ -27,18 +29,32 @@ import com.example.personalassistant.feature.timetable.domain.model.Course
  * 这样 UI 层读 `course.startTime` 拿到的就是「这一天的课的时间」，
  * 按课时画块则读 `course.sessions`。
  *
- * @param joinedRows 按天 JOIN 出来的「课程 × 课时」行
+ * ## Phase 30 P6.3：停课 / 改期
+ *
+ * 传了 [date] 和 [exceptions] 就按「这一天实际上要上哪些课」投影：
+ * - **停课**：那天这门课不出现（日历 = 那天有什么安排）
+ * - **改期**：原日期不出现；新日期多出一节
+ *
+ * ⚠️ [joinedRows] 必须包含这门课**全部**的课时（不能只含那一天的那几个）——
+ * 改期挪来的那一节，要靠「原日期那天的课时」当锚点（时段、教师、地点都取自它）。
+ * 所以调用方要查「全部星期的课时」而不是「这一天的课时」。
+ *
+ * @param joinedRows 按天 JOIN 出来的「课程 × 课时」行（**该课程的全部课时**）
  * @param mirroredCourses 按主时段镜像查出来的课程（老数据兜底）
  * @param dayOfWeek 1=周一 … 7=周日
  * @param weekNumber 第几周；null = 不按周次过滤（Phase 29 —— 周次在课时级，过滤在投影里做）
+ * @param date 这一天的具体日期；null = 不应用例外
+ * @param exceptions 课时例外（不区分课程 —— 内部按 courseId 过滤）
  */
 fun buildDayCourses(
     joinedRows: List<CourseWithSessionRow>,
     mirroredCourses: List<CourseEntity>,
     dayOfWeek: Int,
     weekNumber: Int? = null,
+    date: LocalDate? = null,
+    exceptions: List<CourseSessionException> = emptyList(),
 ): List<Course> {
-    // JOIN 出来的：一门课一个课时一行 → 按课程 id 分组成「这门课当天的课时」
+    // JOIN 出来的：一门课一个课时一行 → 按课程 id 分组成「这门课的课时」
     val rowsByCourse = joinedRows.groupBy { it.course.id }
     val fromJoin = rowsByCourse.values.map { rows ->
         rows.first().course.toDomain().copy(
@@ -52,7 +68,7 @@ fun buildDayCourses(
         .map { it.toDomain() }
 
     return (fromJoin + fromMirror)
-        .mapNotNull { it.projectToDay(dayOfWeek, weekNumber) }
+        .mapNotNull { it.projectToDay(dayOfWeek, weekNumber, date, exceptions) }
         .sortedBy { it.startTime }
 }
 

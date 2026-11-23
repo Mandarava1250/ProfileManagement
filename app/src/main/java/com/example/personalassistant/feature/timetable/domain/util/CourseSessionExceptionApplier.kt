@@ -75,19 +75,38 @@ object CourseSessionExceptionApplier {
                 ex.movedToDate != null &&
                 SemesterDateResolver.toLocalDate(ex.movedToDate) == date
         }
-        if (movedIn != null) {
+        val movedInSessions = if (movedIn != null) {
             val source = sourceSessions(course, SemesterDateResolver.toLocalDate(movedIn.date))
-            val anchor = source.firstOrNull() ?: return emptyList()
-            val start = movedIn.movedStartTime ?: anchor.startTime
-            val end = movedIn.movedEndTime ?: anchor.endTime
-            return listOf(ResolvedCourseSession(anchor, start, end, movedIn = true))
+            val anchor = source.firstOrNull()
+            if (anchor == null) {
+                emptyList()
+            } else {
+                listOf(
+                    ResolvedCourseSession(
+                        session = anchor,
+                        startTime = movedIn.movedStartTime ?: anchor.startTime,
+                        endTime = movedIn.movedEndTime ?: anchor.endTime,
+                        movedIn = true,
+                    ),
+                )
+            }
+        } else {
+            emptyList()
         }
 
         // ===== 这门课在这一天被停课 / 被挪走 → 那天不上 =====
         val dayMillis = SemesterDateResolver.toStartOfDayMillis(date)
-        if (mine.any { it.date == dayMillis }) return emptyList()
+        val suspendedHere = mine.any { it.date == dayMillis }
 
-        return regularSessions(course, date)
+        // ⚠️ 「挪来的」和「这天本来就有课」是两件独立的事 —— 两边**并存**。
+        // 高数每周一/三/五，把周三那节挪到周五 → 周五应该有两节（10:00 的 + 15:00 挪来的），
+        // 而不是只剩一节。
+        //
+        // ⚠️ 同日改期（只改时间、不改日期）：例外挂在这一天 → `suspendedHere` 为真 →
+        // 常规课被清掉，只留挪过去的那一节（否则同一格子里会出现两块）。
+        val regular = if (suspendedHere) emptyList() else regularSessions(course, date)
+
+        return (regular + movedInSessions).sortedBy { it.startTime }
     }
 
     /**

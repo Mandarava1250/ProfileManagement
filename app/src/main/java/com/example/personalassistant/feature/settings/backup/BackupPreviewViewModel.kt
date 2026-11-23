@@ -37,6 +37,7 @@ import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -202,6 +203,12 @@ class BackupPreviewViewModel @Inject constructor(
             // 用户在预览屏上选策略也没用（payload 里根本没有数据），
             // 「恢复备份 → 预览后导入」这条路径会把备份里的成绩整个丢掉。
             courseRecords = bytes("course_records", ListSerializer(CourseRecordEntity.serializer())),
+            // Phase 30 P6：课时例外表 —— 漏解这张表 = 预览里它恒为 0 行，
+            // 「恢复备份 → 预览后导入」这条路径会把备份里的调课 / 请假记录整个丢掉。
+            courseSessionExceptions = bytes(
+                "course_session_exceptions",
+                ListSerializer(CourseSessionExceptionEntity.serializer()),
+            ),
             tags = bytes("tags", ListSerializer(TagEntity.serializer())),
             taskLists = bytes("task_lists", ListSerializer(TaskListEntity.serializer())),
             tasks = bytes("tasks", ListSerializer(TaskEntity.serializer())),

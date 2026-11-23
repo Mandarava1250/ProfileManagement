@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.LocalAppColors
@@ -40,6 +41,8 @@ import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
 import com.example.personalassistant.feature.timetable.domain.model.resolvedLocation
 import com.example.personalassistant.feature.timetable.domain.model.resolvedTeacher
+import com.example.personalassistant.feature.timetable.presentation.CourseSlotStatus
+import com.example.personalassistant.feature.timetable.presentation.statusLabel
 // Phase 28：课表上画的是「课时块」（一门课的一个课时）。
 // 这里用别名导入，是因为本包里已经有一个同名的 `CourseSlot` —— 那是
 // TimetableLayout 里算「块画在哪、多高」用的布局结果类，两者不是一回事。
@@ -244,11 +247,27 @@ private fun DayColumn(
             val session = slot.session
             // 算式走 courseSlot()，跟 JVM 单测用的是同一份实现。
             // ⚠️ 用的是**课时**的起止时间，不是课程的主时段镜像 ——
-            // 一门课同一天的第二个课时可能跟第一门课完全不在一个时段。
+            // 一门课同天的第二个课时可能跟第一门课完全不在一个时段。
             val layout = courseSlot(session.startTime, session.endTime, firstStart, MINUTE_HEIGHT_DP)
             val topDp = layout.topDp.dp
             val heightDp = layout.heightDp.dp
             val courseColor = Color(course.color)
+            // Phase 30 P6.3：停课 / 改期的视觉区分
+            //
+            // - **停课**：整块走灰色 + 名字划线 —— 那天不上，但**这块要留着**，
+            //   用户要看得见「这节被停了」，而不是以为课表漏了一节课。
+            // - **改期**：保留课程色，标一句「已改期」。
+            val suspended = slot.status == CourseSlotStatus.SUSPENDED
+            val barColor = if (suspended) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            } else {
+                courseColor
+            }
+            val blockColor = if (suspended) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+            } else {
+                courseColor.copy(alpha = 0.13f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -267,7 +286,7 @@ private fun DayColumn(
                     .clip(RoundedCornerShape(8.dp))
                     // 13% 淡底：课程色是用户自己挑的，可能很浅，
                     // 所以只用一点点色做底，文字走深色保证可读。
-                    .background(courseColor.copy(alpha = 0.13f))
+                    .background(blockColor)
                     .clickable { onCourseClick(course) },
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -277,7 +296,7 @@ private fun DayColumn(
                         modifier = Modifier
                             .width(3.dp)
                             .fillMaxHeight()
-                            .background(courseColor),
+                            .background(barColor),
                     )
                     Column(
                         modifier = Modifier
@@ -288,42 +307,62 @@ private fun DayColumn(
                             text = course.name,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (suspended) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            // 停课 → 划线
+                            textDecoration = if (suspended) TextDecoration.LineThrough else null,
                             maxLines = 2,
                         )
-                        // Phase 28 P10：地点 / 教师用**这个课时**的值（没有就回落课程级）
-                        val sessionLocation = session.resolvedLocation(course.location)
-                        val sessionTeacher = session.resolvedTeacher(course.teacher)
-                        if (sessionLocation.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
-                                    contentDescription = null,
-                                    modifier = Modifier.padding(end = 2.dp).size(10.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = sessionLocation,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
+                        // Phase 30 P6.3：例外标注
+                        //
+                        // ⚠️ 网格的格子只有 60dp 宽、一节 45 分钟的课才 36dp 高 ——
+                        // 塞不下三行。所以**例外块只画标注**，地点 / 教师让位。
+                        val label = slot.statusLabel()
+                        if (label != null) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        } else {
+                            // Phase 28 P10：地点 / 教师用**这个课时**的值（没有就回落课程级）
+                            val sessionLocation = session.resolvedLocation(course.location)
+                            val sessionTeacher = session.resolvedTeacher(course.teacher)
+                            if (sessionLocation.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 2.dp).size(10.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = sessionLocation,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
-                        }
-                        if (sessionTeacher.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.padding(end = 2.dp).size(10.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = sessionTeacher,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
+                            if (sessionTeacher.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 2.dp).size(10.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = sessionTeacher,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }

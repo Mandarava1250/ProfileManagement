@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.mapper.buildCoursesByDay
@@ -25,7 +26,10 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
+import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionDao
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
+// 课时例外实体 → 领域模型（本文件的 `toDomain` 已经被日历的 EventEntity 占了）
+import com.example.personalassistant.feature.timetable.data.mapper.toDomain as toExceptionDomain
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -58,6 +62,8 @@ class CalendarRepositoryImpl @Inject constructor(
     private val taskDao: TaskDao,
     private val courseDao: CourseDao,
     private val semesterDao: SemesterDao,
+    // Phase 30 P6.3：课时例外（停课 / 改期）—— 日历要按「那天实际上有什么安排」投影
+    private val courseSessionExceptionDao: CourseSessionExceptionDao,
     // Phase 20.3：日历「显示设置」（课程 / 清单项 / 已完成）
     private val calendarDisplayRepository: CalendarDisplayRepository,
     // Phase 20.3：「习惯打卡」开关复用习惯模块的（key = habit_show_in_calendar）
@@ -148,24 +154,37 @@ class CalendarRepositoryImpl @Inject constructor(
 
         val semesterFlow = semesterDao.observeCurrent()
 
+        // Phase 30 P6.3：课时例外（停课 / 改期）
+        //
+        // ⚠️ 必须拿**全部**例外，不能只按这一天的时间窗过滤 ——
+        // 「改期」的例外记录挂在**原定日期**上，而它影响的课落在**新日期**。
+        // 按这一天取范围，会把「上周三改到今天」的那条例外漏掉。
+        val exceptionsFlow = courseSessionExceptionDao.observeAll()
+            .map { list -> list.map { it.toExceptionDomain() } }
+
         // courses 依赖「这一天的课时」+ weekNumber，需要 semester 数据
         //
         // Phase 28 P6：改 JOIN `course_sessions` ——
         // 之前只查 `courses.dayOfWeek`（主时段镜像），主时段在周一的课，
         // **周三的日历上看不到**（漏课）。现在按课时查，那天的课都在。
         //
+        // Phase 30 P6.3：改成查**全部 7 天**的课时（单条 `IN (1..7)`）——
+        // 改期挪来的那一节要靠「原日期那天的课时」当锚点（时段 / 教师 / 地点都取自它），
+        // 只查这一天的行就找不到锚点了。
+        //
         // 两路数据合并：
-        // - JOIN：这一天有课时的课程（带真实课时）
+        // - JOIN：这一门课的全部课时
         // - 镜像：没有课时记录的老课程兜底（用主时段镜像顶一个课时）
         //
         // Phase 30：**加学期过滤** —— 这两条 DAO 查询都只按 dayOfWeek 过滤，
         // 没有学期条件 → 上学期和这学期都有「周三 8 点」时，日历上会同时出现两门课。
         // 过滤放在**内存层**做（见 [isInCurrentSemester]），JOIN 路和镜像路用同一套口径。
         val coursesFlow = combine(
-            courseDao.observeBySessionDay(dayOfWeek),
-            courseDao.observeByDayOfWeek(dayOfWeek),
+            courseDao.observeBySessionDays((1..7).toList()),
+            courseDao.observeByDayOfWeekIn((1..7).toList()),
             semesterFlow,
-        ) { joined, mirrored, semester ->
+            exceptionsFlow,
+        ) { joined, mirrored, semester, exceptions ->
             val weekNumber = semester?.let { WeekCalculator.weekNumber(date, it.startDate, it.endDate) }
             // Phase 29：周次过滤**在投影里按课时做**（课时的 weeks 优先，空的回落课程级）——
             // 整门课一起过滤的话，「周一 1-4 周 + 周三 5-16 周」这种课在第 5 周会整门都不显示，
@@ -173,7 +192,14 @@ class CalendarRepositoryImpl @Inject constructor(
             val scope = semester?.name
             val scopedJoined = joined.filter { it.course.isInCurrentSemester(scope) }
             val scopedMirrored = mirrored.filter { it.isInCurrentSemester(scope) }
-            buildDayCourses(scopedJoined, scopedMirrored, dayOfWeek, weekNumber)
+            buildDayCourses(
+                scopedJoined,
+                scopedMirrored,
+                dayOfWeek,
+                weekNumber,
+                SemesterDateResolver.toLocalDate(date),
+                exceptions,
+            )
         }
 
         // Phase 24B：习惯打卡 —— 当天所有（未归档）习惯的次数

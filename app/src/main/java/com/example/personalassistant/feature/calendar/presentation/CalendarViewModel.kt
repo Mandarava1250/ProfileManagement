@@ -27,7 +27,6 @@ import com.example.personalassistant.feature.calendar.domain.usecase.ScheduleEve
 import com.example.personalassistant.feature.calendar.domain.usecase.SetTaskTimeRangeUseCase
 import com.example.personalassistant.feature.calendar.domain.model.AgendaScope
 import com.example.personalassistant.feature.calendar.domain.util.agendaDates
-import com.example.personalassistant.feature.calendar.domain.util.projectToDay
 import com.example.personalassistant.feature.calendar.presentation.components.AgendaDay
 import com.example.personalassistant.feature.calendar.presentation.components.buildAgendaDay
 import com.example.personalassistant.feature.calendar.domain.usecase.UpdateEventUseCase
@@ -42,7 +41,6 @@ import com.example.personalassistant.feature.habit.domain.repository.HabitDispla
 import com.example.personalassistant.feature.habit.domain.usecase.CheckInHabitUseCase
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.usecase.ToggleTaskCompleteUseCase
-import com.example.personalassistant.feature.timetable.domain.usecase.GetCoursesByWeekUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCurrentSemesterUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -106,7 +104,6 @@ class CalendarViewModel @Inject constructor(
     private val toggleTaskComplete: ToggleTaskCompleteUseCase,
     // Phase 14：周视图（课表风格）—— 跨 feature 取课表与事件数据
     private val observeCurrentSemester: ObserveCurrentSemesterUseCase,
-    private val getCoursesByWeek: GetCoursesByWeekUseCase,
     // Phase 20.3：日历「显示设置」（课程 / 清单项 / 已完成）
     private val calendarDisplayRepository: CalendarDisplayRepository,
     // Phase 20.3：「习惯打卡」开关复用习惯模块的（key = habit_show_in_calendar）
@@ -795,45 +792,40 @@ class CalendarViewModel @Inject constructor(
         return combine(
             observeCurrentSemester(),
             observeWeekDayDetails(weekStart),
-            // Phase 20.3：「课程」开关也要管到周视图 ——
-            // 否则关掉课程后日视图没了、周视图还有，月/周/日就对不上了。
-            displayPreferences,
-        ) { semester, dayDetails, prefs -> Triple(semester, dayDetails, prefs) }
-            .flatMapLatest { (semester, dayDetails, prefs) ->
+        ) { semester, dayDetails -> semester to dayDetails }
+            .map { (semester, dayDetails) ->
                 val weekNumber = semester?.let {
                     WeekCalculator.weekNumber(date, it.startDate, it.endDate)
                 }
                 // 没有学期或不在学期内 → 这一周没有课（周视图只显示事件与清单项）
-                val coursesFlow = if (semester != null && weekNumber != null) {
-                    getCoursesByWeek(semester.name, weekNumber)
-                } else {
-                    flowOf(emptyList())
-                }
-                coursesFlow.map { courses ->
-                    val visibleCourses = if (prefs.showCourses) courses else emptyList()
-                    WeekTimeline(
-                        weekStart = weekStart,
-                        days = (0 until WeekTimeline.DAY_COUNT).map { offset ->
-                            val dayOfWeek = offset + 1
-                            val dayDate = weekStart + offset * WeekTimeline.ONE_DAY_MILLIS
-                            // Phase 20.2（过滤点 3）：事件与清单项都取「这一天自己的 DayDetail」——
-                            // 1) 清单项按它占用天归位（带时间段的落在时段覆盖的那些天）
-                            // 2) 跨午夜的事件在第二天也能看到它的尾巴（Phase 20.7）
-                            // 3) 与日视图同源 —— 不会出现「日视图有、周视图没有」
-                            val dayDetail = dayDetails.getOrNull(offset)
-                            WeekDayColumn(
-                                date = dayDate,
-                                dayOfWeek = dayOfWeek,
-                                // Phase 28 P6：按**课时**归位 —— 一门课在这一天有几个课时就在这一天的块里画几个
-                                courses = visibleCourses.projectToDay(dayOfWeek),
-                                events = dayDetail?.events.orEmpty(),
-                                tasks = dayDetail?.tasks.orEmpty(),
-                                // Phase 24B：习惯打卡跟着自己那天走（习惯没有时刻，进全天标签区）
-                                habits = dayDetail?.habits.orEmpty(),
-                            )
-                        },
-                    )
-                }
+                val hasCourses = semester != null && weekNumber != null
+                WeekTimeline(
+                    weekStart = weekStart,
+                    days = (0 until WeekTimeline.DAY_COUNT).map { offset ->
+                        val dayOfWeek = offset + 1
+                        val dayDate = weekStart + offset * WeekTimeline.ONE_DAY_MILLIS
+                        // Phase 20.2（过滤点 3）：事件与清单项都取「这一天自己的 DayDetail」——
+                        // 1) 清单项按它占用天归位（带时间段的落在时段覆盖的那些天）
+                        // 2) 跨午夜的事件在第二天也能看到它的尾巴（Phase 20.7）
+                        // 3) 与日视图同源 —— 不会出现「日视图有、周视图没有」
+                        val dayDetail = dayDetails.getOrNull(offset)
+                        WeekDayColumn(
+                            date = dayDate,
+                            dayOfWeek = dayOfWeek,
+                            // Phase 30 P6.3：课程也取「这一天自己的 DayDetail」——
+                            // 那边已经把停课 / 改期算进去了（挪走的课不在原日期、挪来的课在新日期），
+                            // 跟日视图同源 —— 不会出现「日视图没有、周视图还有」。
+                            //
+                            // ⚠️ 以前这里走 `getCoursesByWeek` —— 它只按周次规则过滤，
+                            // **不知道停课 / 改期**，挪走的课会赖在原日期上。
+                            courses = if (hasCourses) dayDetail?.courses.orEmpty() else emptyList(),
+                            events = dayDetail?.events.orEmpty(),
+                            tasks = dayDetail?.tasks.orEmpty(),
+                            // Phase 24B：习惯打卡跟着自己那天走（习惯没有时刻，进全天标签区）
+                            habits = dayDetail?.habits.orEmpty(),
+                        )
+                    },
+                )
             }
     }
 

@@ -36,7 +36,6 @@ import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import com.example.personalassistant.feature.task.domain.usecase.ToggleTaskCompleteUseCase
 import com.example.personalassistant.feature.timetable.data.repository.FakeTimetableRepository
-import com.example.personalassistant.feature.timetable.domain.usecase.GetCoursesByWeekUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCurrentSemesterUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -235,7 +234,6 @@ class WeekTimelineTest {
             observeGlobalMonthlySums = ObserveGlobalMonthlySumsUseCase(FakeFinanceRepository()),
             toggleTaskComplete = ToggleTaskCompleteUseCase(FakeTaskRepository()),
             observeCurrentSemester = ObserveCurrentSemesterUseCase(FakeTimetableRepository()),
-            getCoursesByWeek = GetCoursesByWeekUseCase(FakeTimetableRepository()),
             // Phase 20.3：日历「显示设置」+ Phase 20.1：清单项时间段
             calendarDisplayRepository = FakeCalendarDisplayRepository(),
             habitDisplayRepository = FakeHabitDisplayRepository(),

@@ -98,6 +98,15 @@ fun buildAgendaDay(dayDetail: DayDetail): AgendaDay {
     // Phase 28 P9：以前这里一门课只出一行，用的是 `course.startTime`
     // （= 这门课**当天第一个课时**的时间）—— 一门课当天两个课时，第二个课时直接丢了，
     // 用户在「今天的日程」里看不到它。现在按 `sessions` 展开：当天有几个课时就几行。
+    //
+    // Phase 30 P6.3：**停课的课不出现，改期的课出现在新日期** ——
+    // 这不是这里过滤的，是上游的投影层（`buildDayCourses` → `Course.projectToDay`）
+    // 已经按「这一天实际上要上哪些课」算过了：
+    // 停课那天课程根本不在 `DayDetail.courses` 里，改期挪来的那节在新日期的
+    // `course.sessions` 里（投影时已把它的星期几改成新日期）。
+    //
+    // ⚠️ 这里仍然按 `course.dayOfWeek` 挑课时（而不是直接用 `course.sessions`）——
+    // 「别的天的课时不进门」这条老规矩不能破：课程身上可能还挂着别的天的课时。
     dayDetail.courses.forEach { course ->
         val sessions = course.sessionsOn(course.dayOfWeek)
         if (sessions.isEmpty()) return@forEach

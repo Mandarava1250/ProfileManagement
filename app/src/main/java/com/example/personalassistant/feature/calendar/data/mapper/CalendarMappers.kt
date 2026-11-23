@@ -27,6 +27,9 @@ internal fun EventEntity.toDomain(): Event = Event(
     categoryId = categoryId,
     category = category,
     linkedTaskId = linkedTaskId,
+    // Phase 30 P6.4：课程事件的幂等键（linkedCourseDate 记的是**原定时刻**，含开始分钟数）
+    linkedCourseId = linkedCourseId,
+    linkedCourseDate = linkedCourseDate,
     // Phase 8 Sub-step 9 Step 3：rrule（RFC 5545 字符串）→ RecurrenceRule（强类型）
     recurrence = rrule?.let { RecurrenceRule.fromRfcString(it) },
     createdAt = createdAt,
@@ -47,6 +50,9 @@ internal fun Event.toEntity(): EventEntity = EventEntity(
     categoryId = categoryId,
     category = category,
     linkedTaskId = linkedTaskId,
+    // Phase 30 P6.4：课程事件的幂等键（linkedCourseDate 记的是**原定时刻**，含开始分钟数）
+    linkedCourseId = linkedCourseId,
+    linkedCourseDate = linkedCourseDate,
     // Phase 8 Sub-step 9 Step 3：RecurrenceRule → rrule（RFC 5545 字符串），null 时存 null
     rrule = recurrence?.toRfcString(),
     createdAt = createdAt,

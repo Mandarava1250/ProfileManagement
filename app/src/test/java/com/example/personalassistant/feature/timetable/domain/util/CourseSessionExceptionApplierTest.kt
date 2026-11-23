@@ -138,8 +138,44 @@ class CourseSessionExceptionApplierTest {
     }
 
     @Test
-    fun `改期没填目标日期时按停课处理`() {
-        // 数据层保证 movedToDate 非空，但解析层不能假设 ——
+    fun `改期挪来的 与 当天原有的课 并存`() {
+        // 高数每周一/三/五，把周三那节挪到周五 → 周五应该有两节
+        // （10:00 那个原本就在 + 15:00 挪过来的），而不是只剩一节。
+        //
+        // ⚠️ 这条语义是三个消费方（课表网格 / 日历投影 / 课程提醒）共同依赖的 ——
+        // 「顶掉」会让当天原有的那节课凭空消失、连闹钟都不响。
+        val twoSessionCourse = course.copy(
+            sessions = listOf(
+                CourseSession(
+                    courseId = 1L,
+                    dayOfWeek = 3,
+                    startTime = 480,
+                    endTime = 540,
+                    sortOrder = 0,
+                ),
+                CourseSession(
+                    courseId = 1L,
+                    dayOfWeek = 5,
+                    startTime = 600,
+                    endTime = 660,
+                    sortOrder = 1,
+                ),
+            ),
+        )
+        val resolved = CourseSessionExceptionApplier.resolve(
+            twoSessionCourse,
+            friday,
+            listOf(moved(from = wednesday, to = friday)),
+        )
+
+        assertEquals("周五原有的一节 + 挪来的一节 = 两节", 2, resolved.size)
+        assertEquals("按开始时间排，原有那节在前", 600, resolved.first().startTime)
+        assertTrue("挪来的那节标了 movedIn", resolved.last().movedIn)
+        assertEquals("挪来的那节用的是例外里的新时段", 900, resolved.last().startTime)
+    }
+
+    @Test
+    fun `改期没填目标日期时按停课处理`() {        // 数据层保证 movedToDate 非空，但解析层不能假设 ——
         // 缺目标日期 = 那天不上（而不是凭空多出一节）。
         val broken = CourseSessionException(
             courseId = 1L,

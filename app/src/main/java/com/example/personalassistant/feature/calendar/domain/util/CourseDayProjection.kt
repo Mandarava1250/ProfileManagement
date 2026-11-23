@@ -2,8 +2,11 @@ package com.example.personalassistant.feature.calendar.domain.util
 
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.domain.model.resolvedWeeks
+import com.example.personalassistant.feature.timetable.domain.util.CourseDaySessions
+import java.time.LocalDate
 
 /**
  * Phase 28 P6：课程「投影到某一天」
@@ -48,11 +51,54 @@ fun Course.sessionsOn(dayOfWeek: Int): List<CourseSession> =
  * 传了 [weekNumber] 就只留下「这一周真的上」的课时；
  * 这一周一个课时都不上 → 返回 null（这天没这门课）。
  *
+ * ## Phase 30 P6.3：date + exceptions —— 按「这一天实际上要上哪些课」投影
+ *
+ * 例外（停课 / 改期）是按**具体日期**定义的，而这里原来只拿得到「星期几」——
+ * 没有日期就不知道那天有没有停课、有没有课被挪过来。
+ *
+ * 传了 [date] 和 [exceptions] 就走新口径（[CourseDaySessions]）：
+ * - **停课**：那天这门课**不出现**（日历是「那天有什么安排」，停课 = 那天没安排）
+ * - **改期**：原日期**不出现**；新日期**多出一节**（时段是例外里的那个），
+ *   跟新日期原生就有的课**并存**
+ *
+ * ⚠️ 跟课表网格**故意不一样**：网格上停课的课仍然画出来（灰条），
+ * 用户要看得见「这节被停了」；日历上不画 —— 那天确实没安排。
+ *
  * @param dayOfWeek 1=周一 … 7=周日
  * @param weekNumber 第几周；null = 不按周次过滤（这一周的所有课时都算）
+ * @param date 这一天的具体日期；null = 不应用例外（改造前的行为）
+ * @param exceptions 课时例外（不区分课程 —— 内部按 courseId 过滤）
  * @return 这一天没有课 → null
  */
-fun Course.projectToDay(dayOfWeek: Int, weekNumber: Int? = null): Course? {
+fun Course.projectToDay(
+    dayOfWeek: Int,
+    weekNumber: Int? = null,
+    date: LocalDate? = null,
+    exceptions: List<CourseSessionException> = emptyList(),
+): Course? {
+    // ===== Phase 30 P6.3：按「这一天实际上要上哪些课」投影 =====
+    if (date != null && exceptions.isNotEmpty()) {
+        val resolved = CourseDaySessions.resolve(this, date, weekNumber, exceptions)
+        if (resolved.isEmpty()) return null
+        // 挪来的课，它的 [CourseSession.dayOfWeek] 是**原日期**的 ——
+        // 这里统一改成这一天的星期几，否则 UI 按星期几取课时就取不到它。
+        val daySessions = resolved.map { item ->
+            item.session.copy(
+                dayOfWeek = dayOfWeek,
+                startTime = item.startTime,
+                endTime = item.endTime,
+            )
+        }
+        val first = daySessions.minBy { it.startTime }
+        return copy(
+            dayOfWeek = dayOfWeek,
+            startTime = first.startTime,
+            endTime = first.endTime,
+            sessions = daySessions,
+        )
+    }
+
+    // ===== 改造前的口径 =====
     val daySessions = sessionsOn(dayOfWeek)
         .filter { weekNumber == null || WeeksRule.appliesToWeek(weekNumber, it.resolvedWeeks(weeks)) }
     if (daySessions.isEmpty()) return null

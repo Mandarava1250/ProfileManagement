@@ -14,7 +14,6 @@ import com.example.personalassistant.feature.finance.domain.usecase.ObserveToday
 import com.example.personalassistant.feature.task.data.repository.FakeTaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.ToggleTaskCompleteUseCase
 import com.example.personalassistant.feature.timetable.data.repository.FakeTimetableRepository
-import com.example.personalassistant.feature.timetable.domain.usecase.GetCoursesByWeekUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCurrentSemesterUseCase
 import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.calendar.domain.model.EventConflictInfo
@@ -209,7 +208,6 @@ class CalendarViewModelConflictTest {
             toggleTaskComplete = ToggleTaskCompleteUseCase(FakeTaskRepository()),
             // Phase 14：周视图（课表风格）
             observeCurrentSemester = ObserveCurrentSemesterUseCase(FakeTimetableRepository()),
-            getCoursesByWeek = GetCoursesByWeekUseCase(FakeTimetableRepository()),
             // Phase 20.3：日历「显示设置」+ Phase 20.1：清单项时间段
             calendarDisplayRepository = FakeCalendarDisplayRepository(),
             habitDisplayRepository = FakeHabitDisplayRepository(),

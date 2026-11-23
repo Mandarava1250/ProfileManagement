@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.LocalAppColors
@@ -37,6 +38,8 @@ import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.resolvedLocation
 import com.example.personalassistant.feature.timetable.domain.model.resolvedTeacher
+import com.example.personalassistant.feature.timetable.presentation.CourseSlotStatus
+import com.example.personalassistant.feature.timetable.presentation.statusLabel
 // Phase 28：时间线上画的也是「课时块」（一门课的一个课时）。
 // 别名导入的原因同 TimetableGrid：本包里已有一个同名的 `CourseSlot`（布局结果类）。
 import com.example.personalassistant.feature.timetable.presentation.CourseSlot as Slot
@@ -197,6 +200,15 @@ private fun TimelineCourseRow(
     val course = slot.course
     val session = slot.session
     val courseColor = Color(course.color)
+    // Phase 30 P6.3：停课 → 灰色竖条 + 名字划线；改期 → 标一句「已改期」
+    //
+    // 时间线比网格宽裕得多，所以地点 / 教师照常显示。
+    val suspended = slot.status == CourseSlotStatus.SUSPENDED
+    val barColor = if (suspended) {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    } else {
+        courseColor
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -212,7 +224,11 @@ private fun TimelineCourseRow(
                 text = DateUtils.formatMinutesOfDay(session.startTime),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (suspended) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 maxLines = 1,
             )
             Text(
@@ -234,7 +250,7 @@ private fun TimelineCourseRow(
                     .width(3.dp)
                     .height(36.dp)
                     .clip(CircleShape)
-                    .background(courseColor),
+                    .background(barColor),
             )
             Spacer(Modifier.width(AppSpacing.sm))
             Column(modifier = Modifier.weight(1f)) {
@@ -242,8 +258,24 @@ private fun TimelineCourseRow(
                     text = course.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (suspended) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    // 停课 → 划线
+                    textDecoration = if (suspended) TextDecoration.LineThrough else null,
                 )
+                // Phase 30 P6.3：例外标注（「已停课」/「已改期至 11/6」/「已改期」）
+                val label = slot.statusLabel()
+                if (label != null) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
                 // Phase 28 P10：地点 / 教师用**这个课时**的值（没有就回落课程级）
                 val sessionLocation = session.resolvedLocation(course.location)
                 val sessionTeacher = session.resolvedTeacher(course.teacher)

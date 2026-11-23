@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.timetable.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.timetable.domain.model.Course
@@ -13,6 +14,7 @@ import com.example.personalassistant.feature.timetable.domain.repository.Timetab
 import com.example.personalassistant.feature.timetable.domain.usecase.CourseConflictException
 import com.example.personalassistant.feature.timetable.domain.usecase.CreateSemesterUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.DeleteCourseUseCase
+import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCourseSessionExceptionsUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCurrentSemesterUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveTimeSlotScheduleUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ResetTimeSlotScheduleUseCase
@@ -50,6 +52,8 @@ import javax.inject.Inject
 class TimetableViewModel @Inject constructor(
     private val repository: TimetableRepository,
     private val observeCurrentSemester: ObserveCurrentSemesterUseCase,
+    // Phase 30 P6.3：停课 / 改期（调课）—— 课表要把这些例外叠加到正常规则上
+    private val observeCourseSessionExceptions: ObserveCourseSessionExceptionsUseCase,
     private val upsertCourseUseCase: UpsertCourseUseCase,
     private val deleteCourseUseCase: DeleteCourseUseCase,
     private val switchSemesterUseCase: SwitchSemesterUseCase,
@@ -105,7 +109,9 @@ class TimetableViewModel @Inject constructor(
                     // （没有课时记录的老数据用主时段镜像兜底出一个），下面摊平成课时块。
                     repository.observeCoursesWithSessions(selectedName),
                     _manualWeekNumber,
-                ) { allCourses, manualWeek ->
+                    // Phase 30 P6.3：例外流（停课 / 改期）—— 记一条调课，课表立刻重画
+                    observeCourseSessionExceptions(),
+                ) { allCourses, manualWeek, exceptions ->
                     val effectiveSemester = allSemesters.firstOrNull { it.name == selectedName }
                     val totalWeeks = effectiveSemester?.let { semesterTotalWeeks(it) } ?: 0
                     // 同步给 selectWeek 用（翻周钳边界）
@@ -116,8 +122,16 @@ class TimetableViewModel @Inject constructor(
                     // 周数钳在 [0, totalWeeks]。
                     // 负周号会让 Course.appliesToWeek 全部落空 —— 界面看着正常，课程一门都不显示。
                     val weekNumber = clampWeekNumber(rawWeek, totalWeeks)
+                    // Phase 30 P6.3：学期开始日 → 例外是按**具体日期**定义的，
+                    // 而课表是按**周次**渲染的 —— 这里把学期开始日交给 toCourseSlots，
+                    // 由它用「学期开始日 + (周次 - 1) 周 + 星期几」换算出这一周的真实日期。
+                    //
+                    // ⚠️ 没有学期（effectiveSemester == null）时传 null → 不应用例外，保持原行为。
+                    val semesterStartDate = effectiveSemester?.startDate?.let {
+                        SemesterDateResolver.toLocalDate(it)
+                    }
                     // 一个课时 = 一个块：先按周次过滤课程，再把每门课摊平成它的各个课时。
-                    val activeSlots = allCourses.toCourseSlots(weekNumber)
+                    val activeSlots = allCourses.toCourseSlots(weekNumber, semesterStartDate, exceptions)
                     initial.copy(
                         currentSemester = effectiveSemester,
                         currentWeekNumber = weekNumber,
