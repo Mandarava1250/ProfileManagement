@@ -21,6 +21,7 @@ import com.example.personalassistant.feature.timetable.domain.repository.Timetab
 import com.example.personalassistant.feature.timetable.domain.usecase.CourseConflictException
 import com.example.personalassistant.feature.timetable.domain.usecase.CreateSemesterUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.DeleteCourseUseCase
+import com.example.personalassistant.feature.timetable.domain.usecase.ExportTimetableTextUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCourseSessionExceptionsUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCurrentSemesterUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveTimeSlotScheduleUseCase
@@ -70,6 +71,8 @@ class TimetableViewModel @Inject constructor(
     private val resetTimeSlotSchedule: ResetTimeSlotScheduleUseCase,
     // Phase 30 P6.4：把当前学期的课一键生成成日历事件（端口，实现在日历侧）
     private val courseEventGenerator: CourseEventGenerator,
+    // Phase 30 P8：课表 → 纯文本（分享用）
+    private val exportTimetableTextUseCase: ExportTimetableTextUseCase,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -297,6 +300,53 @@ class TimetableViewModel @Inject constructor(
     /** 清空错误消息（Snackbar 显示完成后调用） */
     fun clearError() {
         _errorMessage.value = null
+    }
+
+    // ==================== Phase 30 P8：分享课表 ====================
+
+    /**
+     * 待分享的课表文本（一次性信号）
+     *
+     * 走**独立** StateFlow 而不是塞进 `uiState` —— 理由同 [viewType]：
+     * `uiState` 那条链里有 `flatMapLatest`，往里塞新字段会牵动整个订阅链重建。
+     * 分享文本也不是「跟着数据库变化重算」的状态，是用户点一下才产出的一个结果。
+     *
+     * UI 侧消费完要调 [clearShareText] 清空 —— 否则旋转屏幕会重新弹一次分享面板。
+     */
+    private val _shareText = MutableStateFlow<String?>(null)
+    val shareText: StateFlow<String?> = _shareText.asStateFlow()
+
+    /**
+     * 分享当前学期的课表
+     *
+     * - 分享的是**整个学期**的课表规则（不是当前这一周）
+     * - 没有学期 → 报错走 Snackbar（errorMessage 那条通道）
+     */
+    fun shareTimetable() {
+        viewModelScope.launch {
+            val semesterName = uiState.value.currentSemester?.name
+            if (semesterName == null) {
+                _errorMessage.value = "没有当前学期，无法分享课表"
+                return@launch
+            }
+            runCatching { exportTimetableTextUseCase(semesterName) }
+                .onSuccess { text -> _shareText.value = text }
+                .onFailure { _errorMessage.value = it.message ?: "生成课表文本失败" }
+        }
+    }
+
+    /** 分享文本已被 UI 消费（清空信号，避免重建时重放） */
+    fun clearShareText() {
+        _shareText.value = null
+    }
+
+    /**
+     * UI 层发起分享失败时回传错误（走 Snackbar 那条通道）
+     *
+     * @param message 失败原因
+     */
+    fun reportShareFailure(message: String) {
+        _errorMessage.value = message
     }
 
     /**

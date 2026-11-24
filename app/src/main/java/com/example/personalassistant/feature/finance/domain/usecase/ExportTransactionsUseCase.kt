@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
+import com.example.personalassistant.core.share.CsvEscape
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
@@ -23,8 +24,12 @@ import javax.inject.Inject
  * - type：0=支出, 1=收入
  * - 字段含逗号 / 引号 / 换行时按 RFC 4180 quote（双引号包裹 + 内部 " 转义为 ""）
  * - 表头固定
+ * - **无 BOM**：CSV 字符串是给导入端解析的，两边口径一致最重要。
+ *   要发给别人的**文件**才需要 BOM —— 见
+ *   [com.example.personalassistant.core.share.CsvFileWriter]。
  *
- * 调用方（FinanceViewModel）再把 String 写到 SAF / Intent.EXTRA_STREAM。
+ * Phase 30 P8：转义规则抽到 [CsvEscape]（`core/share`），
+ * 「导出」与「分享」两条路共用同一份，不会各自漂移。
  */
 class ExportTransactionsUseCase @Inject constructor(
     private val repository: FinanceRepository,
@@ -45,24 +50,19 @@ class ExportTransactionsUseCase @Inject constructor(
             val isoDate = ISO_FORMATTER.format(
                 Instant.ofEpochMilli(tx.date).atZone(ZoneId.systemDefault()).toInstant()
             )
-            listOf(
-                isoDate,
-                tx.type.storageValue.toString(),
-                tx.amount.toString(),
-                tx.categoryId.toString(),
-                catName,
-                tx.note ?: "",
-                tx.source,
-            ).joinToString(",") { escapeCsv(it) }
+            CsvEscape.joinRow(
+                listOf(
+                    isoDate,
+                    tx.type.storageValue.toString(),
+                    tx.amount.toString(),
+                    tx.categoryId.toString(),
+                    catName,
+                    tx.note ?: "",
+                    tx.source,
+                )
+            )
         }
         return (listOf(header) + rows).joinToString("\n")
-    }
-
-    private fun escapeCsv(s: String): String {
-        if (s.contains(",") || s.contains("\"") || s.contains("\n")) {
-            return "\"" + s.replace("\"", "\"\"") + "\""
-        }
-        return s
     }
 
     companion object {

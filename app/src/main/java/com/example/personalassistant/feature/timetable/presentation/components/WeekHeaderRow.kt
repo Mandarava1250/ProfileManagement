@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.utils.DateUtils
 import java.time.LocalDate
 
 /**
@@ -86,7 +87,7 @@ fun DayHeaderRow(
     today: LocalDate = LocalDate.now(),
     modifier: Modifier = Modifier,
 ) {
-    val labels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    val labels = DateUtils.WEEKDAY_LABELS
     // ⚠️ 这里刻意**不写** fillMaxWidth()。
     // Phase 26：列宽从「均分」改成「固定 60dp」，表头高固定 52dp。
     //

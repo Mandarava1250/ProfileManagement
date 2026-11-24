@@ -141,6 +141,22 @@
     <string name="course_new_title">新增课程</string>
     <string name="course_edit_title">编辑课程</string>
 
+    <!-- Phase 30 P8：分享 -->
+    <string name="share_timetable">分享课表</string>
+    <string name="share_ledger">分享账本</string>
+    <!-- 分享面板标题（系统「分享到…」对话框的标题） -->
+    <string name="share_chooser_title">分享</string>
+    <!-- 分享内容的标题（部分接收方拿它当标题，能省一次输入） -->
+    <string name="share_subject_timetable">我的课表</string>
+    <string name="share_subject_ledger">我的账本</string>
+    <!-- 剪贴板条目的标签（长按剪贴板时显示的名字） -->
+    <string name="share_clip_label_timetable">课表</string>
+    <string name="share_clip_label_ledger">账本</string>
+    <string name="share_copied">已复制到剪贴板</string>
+    <string name="share_failed">分享失败：%1$s</string>
+    <!-- 空学期：没有课可分享 -->
+    <string name="share_timetable_empty">这个学期还没有课程</string>
+
     <!-- Phase 30：成绩记录页（course_records） -->
     <string name="course_record_title">成绩记录</string>
     <string name="course_record_entry">成绩记录</string>

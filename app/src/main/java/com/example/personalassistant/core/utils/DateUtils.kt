@@ -23,6 +23,30 @@ object DateUtils {
     /** 默认周起始日（周一=1）*/
     val WEEK_START_DAY_OF_WEEK = java.time.DayOfWeek.MONDAY
 
+    /**
+     * 星期几的中文标签（索引 0 = 周一）
+     *
+     * ## 为什么抽到这里
+     *
+     * 以前 `WeekHeaderRow`（课表表头）和 `CourseEditScreen`（课程编辑页）
+     * 各写了一份 `listOf("周一", ...)`。两份一模一样的东西迟早会只改一处 ——
+     * 表头写「周一」、编辑页写「周日」这种对不上的 bug 极难一眼看出来。
+     *
+     * 故全项目**只保留这一份**。
+     */
+    val WEEKDAY_LABELS: List<String> = listOf(
+        "周一", "周二", "周三", "周四", "周五", "周六", "周日",
+    )
+
+    /**
+     * 星期几（1=周一 … 7=周日）→ 中文标签
+     *
+     * @param dayOfWeek 1..7
+     * @return 中文标签；越界时返回空串（不给「周一」当兜底 —— 那是骗人）
+     */
+    fun weekdayLabel(dayOfWeek: Int): String =
+        WEEKDAY_LABELS.getOrElse(dayOfWeek - 1) { "" }
+
     private val zoneId: ZoneId get() = ZoneId.systemDefault()
 
     // ============== 当天/本周/本月 ==============

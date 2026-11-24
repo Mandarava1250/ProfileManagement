@@ -45,6 +45,27 @@
             </intent-filter>
         </activity>
 
+        <!--
+            Phase 30 P8：FileProvider —— 分享文件（账本 CSV）用
+
+            Android 7.0 起不能把 file:// URI 递给别人（FileUriExposedException），
+            必须用 FileProvider 换成 content:// URI，再临时授读权限。
+
+            ⚠️ authorities 用 ${applicationId} 占位符：debug 包名带 .debug 后缀
+               （applicationIdSuffix），写死包名会在 debug 包上直接崩。
+            ⚠️ 与下面的 androidx.startup.InitializationProvider 不冲突 ——
+               两者的 android:name 不同，manifest 合并不冲突。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- WorkManager 初始化由 Hilt 自动完成（disable-default-init）-->
         <provider
             android:name="androidx.startup.InitializationProvider"

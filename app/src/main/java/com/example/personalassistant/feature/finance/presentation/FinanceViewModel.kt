@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.finance.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.share.CsvFileWriter
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.Category
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -71,6 +73,8 @@ class FinanceViewModel @Inject constructor(
     private val getMonthlyReport: GetMonthlyReportUseCase,
     private val searchTransactions: SearchTransactionsUseCase,
     private val exportTransactionsUseCase: ExportTransactionsUseCase,
+    // Phase 30 P8：分享账本 —— CSV 字符串落盘成文件
+    private val csvFileWriter: CsvFileWriter,
     private val importTransactionsUseCase: ImportTransactionsUseCase,
     private val refreshDailyPoolUseCase: RefreshDailyPoolUseCase,
     // ===== 批次 C =====
@@ -383,5 +387,62 @@ class FinanceViewModel @Inject constructor(
                 _feedback.value = "导入失败：${it.message ?: "未知错误"}"
             }
         }
+    }
+
+    // ==================== Phase 30 P8：分享账本 ====================
+
+    /**
+     * 待分享的账本 CSV 文件（一次性信号）
+     *
+     * 走**独立** StateFlow —— 理由同 FinanceViewModel 里其它独立流：
+     * `uiState` 那条 combine 已经有 5 流上限，再塞会炸；
+     * 而「待分享的文件」是用户点一下才产出的一次性结果，
+     * 根本不该跟着数据库变化重算。
+     *
+     * UI 侧消费完要调 [clearShareFile] —— 否则重建时会重新弹一次分享面板。
+     */
+    private val _shareFile = MutableStateFlow<File?>(null)
+    val shareFile: StateFlow<File?> = _shareFile.asStateFlow()
+
+    /**
+     * 分享账本（当前账户的全部流水 → CSV 文件）
+     *
+     * 复用 [ExportTransactionsUseCase] 产出的 CSV 字符串（不重复实现导出逻辑），
+     * 只是把它写成了 `cacheDir/share/` 下的文件，好交给 FileProvider 递出去。
+     *
+     * ⚠️ 与上面的 [exportTransactions] 是**两条独立的路**：
+     * - 「导出 CSV」= 既有行为，只弹一行统计（保留不动）
+     * - 「分享账本」= 新增，真的产出一个能发给别人的文件
+     */
+    fun shareTransactions() {
+        viewModelScope.launch {
+            runCatching {
+                val csv = exportTransactionsUseCase()
+                csvFileWriter.write(csv, LEDGER_FILE_BASE_NAME)
+            }.onSuccess { file ->
+                _shareFile.value = file
+            }.onFailure {
+                _feedback.value = "分享失败：${it.message ?: "未知错误"}"
+            }
+        }
+    }
+
+    /** 分享文件已被 UI 消费（清空信号，避免重建时重放） */
+    fun clearShareFile() {
+        _shareFile.value = null
+    }
+
+    /**
+     * UI 层发起分享失败时回传错误（走 Snackbar 那条通道）
+     *
+     * @param message 失败原因
+     */
+    fun reportShareFailure(message: String) {
+        _feedback.value = message
+    }
+
+    companion object {
+        /** 分享出去的账本文件名主体（最终文件名形如「账本_2026-11-24.csv」） */
+        const val LEDGER_FILE_BASE_NAME = "账本"
     }
 }

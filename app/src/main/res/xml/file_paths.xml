@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Phase 30 P8：FileProvider 的可暴露路径
+
+    ⚠️ 这里列出来的目录 = App 允许通过 content:// URI 递给别人读的文件范围。
+    暴露得越宽越危险 —— 别人拿到 URI 就能读那个目录下的东西。
+    所以只开一个口子：`cacheDir/share/`（分享件专用目录）。
+
+    对应代码：com.example.personalassistant.core.share.CsvFileWriter
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- cacheDir 下的 share/ 子目录（分享件） -->
+    <cache-path name="share" path="share/" />
+</paths>

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -41,12 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
+import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.EmptyState
 import com.example.personalassistant.core.ui.components.SectionLabel
@@ -98,6 +101,9 @@ fun TimetableScreen(
     val viewType by viewModel.viewType.collectAsStateWithLifecycle()
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    // Phase 30 P8：分享课表 —— 文本由 VM 产出，这里只负责递到系统分享面板
+    val shareText by viewModel.shareText.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // 学期创建对话框状态。无学期时"点 +"会进这里；有学期时 SemesterSelector 菜单底部也能触发新学期。
     var showCreateSemester by remember { mutableStateOf(false) }
@@ -115,6 +121,26 @@ fun TimetableScreen(
             snackbarHostState.showSnackbar(msg)
             viewModel.clearError()
         }
+    }
+
+    // Phase 30 P8：收到课表文本 → 拉起系统分享面板
+    //
+    // 消费完立刻 clearShareText —— 否则旋转屏幕时这条信号还在，会重新弹一次面板。
+    LaunchedEffect(shareText) {
+        val text = shareText ?: return@LaunchedEffect
+        runCatching {
+            ShareLauncher.shareText(
+                context = context,
+                text = text,
+                subject = context.getString(R.string.share_subject_timetable),
+                chooserTitle = context.getString(R.string.share_chooser_title),
+            )
+        }.onFailure {
+            viewModel.reportShareFailure(
+                context.getString(R.string.share_failed, it.message ?: "未知错误")
+            )
+        }
+        viewModel.clearShareText()
     }
 
     // 副标题：学期 · 第 N 周 · 本周 N 节
@@ -195,6 +221,13 @@ fun TimetableScreen(
                             Icon(
                                 imageVector = Icons.Rounded.EventAvailable,
                                 contentDescription = "生成日历事件",
+                            )
+                        }
+                        // Phase 30 P8：分享课表（整学期的课表文本）
+                        IconButton(onClick = { viewModel.shareTimetable() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.share_timetable),
                             )
                         }
                     },

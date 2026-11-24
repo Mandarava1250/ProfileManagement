@@ -471,8 +471,7 @@ private fun SessionBlock(
     onToggleAdvanced: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val dayLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-    val dayLabel = dayLabels.getOrElse(session.dayOfWeek - 1) { "周一" }
+    val dayLabel = DateUtils.weekdayLabel(session.dayOfWeek)
 
     // 「节数」行的显示：命中节次就写「第1-2节」，没命中就退回纯时间
     val startPeriod = schedule.periods.firstOrNull { it.startMinutes == session.startMinutes }

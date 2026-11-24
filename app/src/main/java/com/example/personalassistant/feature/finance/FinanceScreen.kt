@@ -45,12 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
+import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.SectionLabel
 import com.example.personalassistant.core.ui.components.UnderlineTabs
@@ -158,6 +160,9 @@ fun FinanceScreen(
     var showAccountMenu by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // Phase 30 P8：分享账本 —— 文件由 VM 产出，这里只负责递到系统分享面板
+    val shareFile by viewModel.shareFile.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // 7b：feedback → Snackbar
     LaunchedEffect(feedback) {
@@ -167,6 +172,26 @@ fun FinanceScreen(
                 viewModel.clearFeedback()
             }
         }
+    }
+
+    // Phase 30 P8：拿到 CSV 文件 → 拉起系统分享面板
+    //
+    // 消费完立刻 clearShareFile —— 否则重建时这条信号还在，会重新弹一次面板。
+    LaunchedEffect(shareFile) {
+        val file = shareFile ?: return@LaunchedEffect
+        runCatching {
+            ShareLauncher.shareFile(
+                context = context,
+                file = file,
+                mimeType = ShareLauncher.MIME_CSV,
+                chooserTitle = context.getString(R.string.share_chooser_title),
+            )
+        }.onFailure {
+            viewModel.reportShareFailure(
+                context.getString(R.string.share_failed, it.message ?: "未知错误")
+            )
+        }
+        viewModel.clearShareFile()
     }
 
     // Phase 9b B2：切账户失败走独立提示通道（消费后清空，避免重建时重放）
@@ -294,6 +319,15 @@ fun FinanceScreen(
                                     onClick = {
                                         showMoreMenu = false
                                         viewModel.exportTransactions()
+                                    },
+                                )
+                                // Phase 30 P8：分享账本 —— 真的产出一个 CSV 文件递出去
+                                // （「导出 CSV」是既有行为，只弹一行统计；两条路各自独立）
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.share_ledger)) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.shareTransactions()
                                     },
                                 )
                                 DropdownMenuItem(
