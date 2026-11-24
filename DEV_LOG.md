@@ -4383,10 +4383,68 @@ for week in 1..totalWeeks:
 **入口**：课表顶栏第三颗图标 → 弹「增量生成 / 覆盖生成」选择框（Material3 原生 `AlertDialog`，跟 `SemesterCreateDialog` 平级）。
 增量跳过已存在的，覆盖先删后建；结果走原有 Snackbar 通道。
 
+### P6.5 测试
+
+**`SemesterDateResolverTest`（JVM 纯函数，28 条）**
+
+这个类之前**零覆盖** —— 类注释里写着「这条性质有单测盯着」，实际上一个用例都没有。
+
+写的时候钉死了几条**容易被误改**的行为：
+
+- `weekNumberOf` 早于学期开始日 → `null`；**晚于学期结束日 → 不返回 null**（结束侧由调用方判，resolver 不管上界）
+- `dateOfWeekday` 的结果恒落在 `[start, start+7)` **闭开区间**里 —— 第 1 周**不对齐自然周**，周一/周二落在学期开始日之后
+- 互逆性 `weekNumberOf(dateOfWeekday(N, d, start), start) == N` **仅对 N ≥ 1 成立**（N=0 会得到 null）
+- `dateOfWeekday` 的 `dayOfWeek` 传 0 或 8 **不抛异常**，静默给出错误结果 —— 写用例钉死，将来有人想加校验会被这条挡住
+- `totalWeeks` 端点倒挂（end < start）→ 返回 **1**（不是 0，也不抛异常）
+
+⚠️ **确定性测试必须显式传 `zoneId`**：`SemesterDateResolver.zone` 是在 object 初始化时**定格一次**的（不是 getter），运行时改 `TimeZone.setDefault()` 不会让它跟着变 —— 跟 `DateUtils.zoneId` 的写法不一样。
+
+夏令时两侧都测了：2026-03-08（23 小时）与 2026-11-01（25 小时）。
+
+**`Migration_25_26Test`（androidTest，2 条）**
+
+照 `Migration_22_23Test` 的骨架写：表八列齐全且**都不带 DEFAULT**、三条索引都在、`events` 新增两列且存量行为 NULL、删课连带删例外记录（外键要显式 `PRAGMA foreign_keys = ON`，且必须在迁移事务提交之后 —— 事务内是 no-op）、`(courseId, date)` 撞 UNIQUE。
+
+⚠️ 测试方法名用 camelCase 而不是反引号空格 —— DEX 035 不允许，方法名带空格会直接 `dexBuilderDebugAndroidTest FAILED`。
+
+⚠️ **androidTest 只做到编译 + dex 通过，没真跑**（本机无在线设备）。里面「级联删除」和「UNIQUE」两条依赖真实 SQLite 行为，只在逻辑上成立。
+
+### P8 备份 / 课表 / 账本分享
+
+**分层：core 不碰 feature**
+
+`core/share/` 只放**与领域模型无关的通用件**：`ShareLauncher`（chooser + 剪贴板）、`CsvEscape`（RFC 4180 转义）、`CsvFileWriter`。
+课表文本渲染放 `feature/timetable/domain/usecase/ExportTimetableTextUseCase.kt`，账本 CSV 复用现成的 `ExportTransactionsUseCase`。
+
+**课表文本**
+
+按星期分组，列宽**按全部行统一计算**（否则跨星期分组会错开，看着像两张表）。
+
+⚠️ **中文按 2 列宽算**（CJK 区间判定）—— 直接用 `String.length` 补空格的话，「线性代数与概率论」那行会比其它行多偏 1 列：差一点点，但每行差得还不一样多，是最难看出来的那种歪。
+
+周次 `null` / `""` → 「全学期」；教师 / 地点空 → `-`；教师地点必须用 `resolvedTeacher` / `resolvedLocation` 回落，否则有的地方显示张三、有的地方空白。
+
+**CSV 文件**
+
+分享件落 `cacheDir/share/`（分享件是临时产物，系统可回收；附件那种「用户数据」才放 `filesDir`）。
+
+⚠️ **BOM 加在写文件那一层，不动字符串**：`ExportTransactionsUseCase` 产出的 String 继续**不带 BOM**（导入端解析口径一个字没变），写文件时前置 `\uFEFF` → Excel 双击打开中文不乱码。两种口径**故意分开**，互不污染。
+
+**FileProvider**
+
+`android:authorities="${applicationId}.fileprovider"` —— **必须用占位符**，debug 包名带 `.debug` 后缀，写死会崩。已验证合并后正确解析成 `com.example.personalassistant.debug.fileprovider`，且与既有的 `androidx.startup.InitializationProvider` 不冲突。
+
+`file_paths.xml` 只开 `<cache-path name="share" path="share/" />` 一个口子 —— 暴露范围越窄越安全。
+
+**顺手清掉两份重复**
+
+「周一…周日」的中文标签项目里有**两份**（`WeekHeaderRow.kt` + `CourseEditScreen.kt`）→ 抽到 `DateUtils.WEEKDAY_LABELS` / `weekdayLabel()`，两份重复清零，没变成第三份。
+
 ### 验证
 
 - `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
-- **1647 个 JVM 用例 / 0 失败**（上一批 1636 + 本批新增 11：`GenerateCourseEventsUseCaseTest` 7 条 + `CalendarCourseEventGeneratorTest` 4 条）
+- **1700 个 JVM 用例 / 0 失败**（上一批 1647 + 本批新增 53：`SemesterDateResolverTest` 28 条 + 分享相关 25 条）
+- `compileDebugAndroidTestKotlin` + `dexBuilderDebugAndroidTest` → BUILD SUCCESSFUL（androidTest 编译与 dex 通过，**未真跑**）
 - Room schema `app/schemas/.../26.json` 已生成，手写 DDL 与它逐字核对一致
 
 ### 未做（Phase 30 P6 剩余）
