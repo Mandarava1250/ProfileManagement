@@ -4327,10 +4327,66 @@ UI 层所有写入先过守卫 —— 脏字符过滤掉、越界的夹回区间
 这跟文件里注释描述的 `coin_pools` / `course_records` 漏解是同一类缺陷 —— **两份解码清单各自维护，迟早漂一次**。
 根治办法是 P7.1 的「抽共用解码入口」，本批先补上漏的那一张。
 
+### P6.4 课程 → 日历事件一键生成
+
+**展开器不复用 `RecurrenceExpander`**
+
+RRULE 表达不了「1-8,10-16 周」这种断档周次 —— 而断档周次正是课表常态。
+
+`CourseScheduleExpander` 改成**按日期遍历**，判定全委托给上一批的 `CourseDaySessions.resolve`：
+
+```
+for week in 1..totalWeeks:
+  for dayOfWeek in 1..7:
+    date = dateOfWeekday(week, dayOfWeek, semesterStart)
+    if (date > semesterEnd) continue      // 学期结束日之后不产出
+    CourseDaySessions.resolve(course, date, week, exceptions)
+```
+
+这样展开出来的课次集合，**跟日历上显示的、闹钟会响的，是同一份判定** ——
+自己再写一遍周次判定，三处迟早对不上一天。
+
+周次判定是**课时级**（课时的 `weeks` 优先，空的回落课程级），跟 P6.3 渲染口径一致。
+
+**幂等键：`(linkedCourseId, linkedCourseDate)`，后者是「原定时刻」**
+
+`linkedCourseDate` = 原定日期当天 00:00 的毫秒 **+ 该课时的开始分钟数**。
+
+⚠️ 不是「原定日期」—— 一门课同一天可能有两节课（8:00 / 10:00），
+只存日期两节会撞成同一个键，第二次生成时其中一节被当成「已存在」跳过，那节课永远出不来。
+
+改期挪来的课：`linkedCourseDate` 用**原定时刻**（锚课时的原始开始分钟），
+而事件本身落在**新日期**上 —— 这样「同一门课的同一次课」无论被挪到哪天，键都不变。
+
+**⚠️ 依赖方向：端口化，不是直接依赖**
+
+`feature/calendar` 已经依赖 `feature/timetable`（`CourseDayProjection` 用 `Course`）——
+反过来让 timetable 依赖 calendar 就是**环**。
+
+所以：
+- **端口**（课表侧）：`feature/timetable/domain/CourseEventGenerator.kt` ——
+  接口入参只有「学期名 + 要不要覆盖」，出参只有三个计数，**不漏任何日历侧的类型**
+- **实现**（日历侧）：`feature/calendar/data/CalendarCourseEventGenerator.kt`
+- **绑定**（日历侧）：`feature/calendar/di/CalendarModule.kt` 的 `@Binds`
+
+改完后 `feature/timetable/` 下 grep `feature.calendar` 的 **import 是 0 命中**（只剩 KDoc 里的指路）✅
+
+代价：端口和日历侧各有一个长得几乎一样的结果类型（`created/skipped/overwritten` vs `created/skipped/deleted`）。
+合并就等于把日历的类型漏进课表，端口白设 —— 认这个代价。
+
+**覆盖模式必须原子**
+
+`replaceEventsByCourse` 把「删掉这门课已有事件 + 重写」包进同一个 `withTransaction`。
+拆成两步的话，中途失败（磁盘满、进程被杀）会留下「事件没了但没重建」——
+用户一学期的课从日历上凭空消失，而且**没有任何提示**。
+
+**入口**：课表顶栏第三颗图标 → 弹「增量生成 / 覆盖生成」选择框（Material3 原生 `AlertDialog`，跟 `SemesterCreateDialog` 平级）。
+增量跳过已存在的，覆盖先删后建；结果走原有 Snackbar 通道。
+
 ### 验证
 
 - `gradlew :app:assembleDebug :app:testDebugUnitTest` → **BUILD SUCCESSFUL**
-- **1636 个 JVM 用例 / 0 失败**（上一批 1625 + 本批新增 11：例外解析 8 条 + 闹钟标识 3 条）
+- **1647 个 JVM 用例 / 0 失败**（上一批 1636 + 本批新增 11：`GenerateCourseEventsUseCaseTest` 7 条 + `CalendarCourseEventGeneratorTest` 4 条）
 - Room schema `app/schemas/.../26.json` 已生成，手写 DDL 与它逐字核对一致
 
 ### 未做（Phase 30 P6 剩余）
