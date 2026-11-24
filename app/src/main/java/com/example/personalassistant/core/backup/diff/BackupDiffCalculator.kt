@@ -32,7 +32,7 @@ import javax.inject.Singleton
  * Phase 8 Sub-step 4'（plan 8f'）：备份 vs 当前数据库差异计算器（纯函数）
  *
  * 给一份 [BackupPayload] + [CurrentDbSnapshot]，产出 [BackupPreview]：
- * - 21 张表各自的 toAdd / toOverwrite 列表
+ * - 24 张表各自的 toAdd / toOverwrite 列表
  * - 默认策略 = [ImportStrategy.ADD]（最保守：只增不覆盖）
  * - 外键级联 SKIP：上游表 SKIP → 下游表自动 SKIP，写入器无法违反 FK 约束
  *
@@ -78,7 +78,7 @@ class BackupDiffCalculator @Inject constructor() {
      *
      * @param payload 解析后的备份内容（来自 [com.example.personalassistant.core.backup.importer.BackupImporter] 的中间产物）
      * @param manifest 备份清单（仅读 manifest 头信息；payload 已 contains 完整清单）
-     * @param current 当前 DB 的 21 张表全量快照
+     * @param current 当前 DB 的 24 张表全量快照
      */
     fun compute(
         payload: BackupPayload,

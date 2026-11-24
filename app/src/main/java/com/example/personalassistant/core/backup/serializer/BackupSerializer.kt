@@ -19,7 +19,7 @@ import javax.inject.Singleton
 /**
  * Phase 8 Sub-step 4：备份序列化器（Room → 内存快照）
  *
- * 单一职责：把 Room 21 张表全量拉出，组装成 [BackupPayload]。
+ * 单一职责：把 Room 24 张表全量拉出，组装成 [BackupPayload]。
  * 不涉及 IO / ZIP / 偏好。导出侧的 [BackupExporter] 负责把它写到 ZIP，
  * 导入侧的 [BackupImporter] 负责把 ZIP 数据写回 Room。
  *
@@ -52,7 +52,7 @@ class BackupSerializer @Inject constructor(
     private val database: AppDatabase,
 ) {
     /**
-     * 全量快照：从 Room 拉出 21 张表全部数据
+     * 全量快照：从 Room 拉出 24 张表全部数据
      *
      * 全部是**跨账户全量**：备份语义 = 导出所有账户的所有数据（含账户清单本身）。
      */

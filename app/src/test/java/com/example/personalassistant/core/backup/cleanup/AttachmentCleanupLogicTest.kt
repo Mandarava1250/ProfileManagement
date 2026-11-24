@@ -11,12 +11,22 @@ import java.io.File
 /**
  * Phase 8 Sub-step 5（plan 8c.2）：[AttachmentCleanupLogic] JVM 单测
  *
- * ## 覆盖的 5 条用例
+ * ## 覆盖的用例
+ *
+ * Phase 8 Sub-step 5 的 5 条（孤儿文件）：
  * 1. 空目录 + 空引用 → 0 个孤儿
  * 2. 3 文件全被引用 → 0 个孤儿
  * 3. 3 文件，1 个孤儿 → 只删 1 个
  * 4. 3 文件全孤儿 → 全删
  * 5. 子目录不被列入（listFiles 默认非递归）—— 防止误删头像子目录
+ *
+ * Phase 30 P7.2 的 6 条（**两类缺失必须分开**）：
+ * 6. 孤儿文件（磁盘有、库里没引用）→ 进孤儿列表
+ * 7. 缺失文件（库里有引用、磁盘没文件）→ 进缺失列表，**不进**孤儿列表
+ * 8. 两类同时存在时 `inspect()` 分别报出，互不混淆
+ * 9. `cleanup()` 只删孤儿，被引用的文件不动
+ * 10. 相对路径的引用（备份新格式）也能正确识别
+ * 11. 附件目录不存在时两类的行为
  *
  * ## 不测什么（明确边界）
  * - `findOrphans` 内部文件名解析细节由测试覆盖输入
@@ -165,5 +175,127 @@ class AttachmentCleanupLogicTest {
 
         // 头像还在
         assertTrue("子目录中的头像必须保留", File(avatarsDir, "profile.png").exists())
+    }
+
+    // =======================================================================
+    // Phase 30 P7.2：两类「缺失」必须分开
+    //
+    // · 孤儿文件（磁盘有、库里没引用）→ 可删
+    // · 缺失文件（库里有引用、磁盘没文件）→ 悬空引用，只能报告不能删
+    // =======================================================================
+
+    @Test
+    fun `孤儿文件 磁盘上有但库里没引用`() = runTest {
+        // 典型的「备份里有、库里没有」：导入备份时文件落了盘，
+        // 但数据库里没有对应记录（事务回滚 / 备份源设备上就已经没人引用）。
+        val (logic, deleted) = setup(
+            diskFileNames = listOf("orphan.jpg"),
+            referencedUris = emptyList(),
+        )
+
+        assertEquals("磁盘有、库里没引用 → 孤儿文件", listOf("orphan.jpg"), logic.findOrphans())
+        assertEquals(
+            "孤儿文件不该出现在缺失列表里（两类不能混）",
+            emptyList<String>(),
+            logic.findMissingFiles(),
+        )
+    }
+
+    @Test
+    fun `缺失文件 库里有引用但磁盘上没有`() = runTest {
+        // 反方向：库里那行数据指向一个本机没有的文件。
+        // 这种**不能删**（磁盘上本来就没有），只能报告。
+        val (logic, deleted) = setup(
+            diskFileNames = listOf("present.jpg"),
+            referencedUris = listOf(
+                "file:///data/user/0/x/files/attachments/present.jpg",
+                "file:///data/user/0/x/files/attachments/missing.jpg",
+            ),
+        )
+
+        assertEquals(
+            "库里有引用、磁盘没文件 → 缺失文件",
+            listOf("missing.jpg"),
+            logic.findMissingFiles(),
+        )
+        assertEquals(
+            "缺失文件不该出现在孤儿列表里（两类不能混）",
+            emptyList<String>(),
+            logic.findOrphans(),
+        )
+        assertEquals(
+            "缺失文件不触发删除",
+            0,
+            deleted.size,
+        )
+    }
+
+    @Test
+    fun `两类同时存在时 inspect 分别报出`() = runTest {
+        val (logic, _) = setup(
+            diskFileNames = listOf("present.jpg", "orphan.jpg"),
+            referencedUris = listOf(
+                "file:///data/user/0/x/files/attachments/present.jpg",
+                "file:///data/user/0/x/files/attachments/missing.jpg",
+            ),
+        )
+
+        val report = logic.inspect()
+
+        assertEquals(listOf("orphan.jpg"), report.orphanFiles)
+        assertEquals(listOf("missing.jpg"), report.missingFiles)
+        assertTrue(report.hasOrphans)
+        assertTrue(report.hasMissing)
+    }
+
+    @Test
+    fun `cleanup 只删孤儿文件 被引用的文件不动`() = runTest {
+        val (logic, deleted) = setup(
+            diskFileNames = listOf("present.jpg", "orphan.jpg"),
+            referencedUris = listOf(
+                "file:///data/user/0/x/files/attachments/present.jpg",
+            ),
+        )
+
+        val removed = logic.cleanup()
+
+        assertEquals("只删 1 个孤儿", 1, removed)
+        assertEquals(listOf("orphan.jpg"), deleted)
+        assertTrue("被引用的文件必须保留", File(tempFolder.root, "present.jpg").exists())
+        assertTrue("孤儿文件应被删掉", !File(tempFolder.root, "orphan.jpg").exists())
+    }
+
+    @Test
+    fun `相对路径的引用也能识别出文件名`() = runTest {
+        // Phase 30 P7.2 之后，备份里的路径是相对路径（`files/attachments/x.jpg`），
+        // 库里存的仍是绝对路径 —— 两种写法的末段都是文件名，识别口径一致。
+        val (logic, _) = setup(
+            diskFileNames = listOf("a.jpg"),
+            referencedUris = listOf("files/attachments/a.jpg"),
+        )
+
+        assertEquals(
+            "相对路径的引用不该被当成孤儿",
+            emptyList<String>(),
+            logic.findOrphans(),
+        )
+        assertEquals(
+            "相对路径的引用不该被当成缺失",
+            emptyList<String>(),
+            logic.findMissingFiles(),
+        )
+    }
+
+    @Test
+    fun `附件目录不存在时 两类都是空`() = runTest {
+        val logic = AttachmentCleanupLogic(
+            attachmentDir = File(tempFolder.root, "not-exist"),
+            referencedUrisProvider = { listOf("file:///x/files/attachments/a.jpg") },
+            fileDeleter = { },
+        )
+
+        assertEquals(emptyList<String>(), logic.findOrphans())
+        // 目录都不存在 → 引用指向的文件自然也不存在 → 全是缺失
+        assertEquals(listOf("a.jpg"), logic.findMissingFiles())
     }
 }

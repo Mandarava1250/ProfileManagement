@@ -13,6 +13,8 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.example.personalassistant.core.backup.crypto.AndroidBackupKeystore
+import com.example.personalassistant.core.backup.crypto.BackupPassphraseStore
 import com.example.personalassistant.core.backup.exporter.BackupExporter
 import com.example.personalassistant.core.backup.serializer.BackupSerializer
 import com.example.personalassistant.core.database.AppDatabase
@@ -64,6 +66,7 @@ class DailyAutoBackupWorkerTest {
     private lateinit var settings: SettingsRepository
     private lateinit var serializer: BackupSerializer
     private lateinit var exporter: BackupExporter
+    private lateinit var passphraseStore: BackupPassphraseStore
     private lateinit var worker: DailyAutoBackupWorker
 
     private lateinit var prefsFile: File
@@ -105,6 +108,9 @@ class DailyAutoBackupWorkerTest {
             encodeDefaults = true
         }
         exporter = BackupExporter(json = json)
+        // Phase 30 P7.1：备份加密的口令 / 密钥存取。
+        // 本测试用隔离的 DataStore（加密开关默认关闭）→ 导出走明文。
+        passphraseStore = BackupPassphraseStore(dataStore, AndroidBackupKeystore())
 
         worker = TestListenableWorkerBuilder<DailyAutoBackupWorker>(context)
             .setWorkerFactory(object : WorkerFactory() {
@@ -118,6 +124,7 @@ class DailyAutoBackupWorkerTest {
                     serializer = serializer,
                     exporter = exporter,
                     settings = settings,
+                    passphraseStore = passphraseStore,
                 )
             })
             .build()

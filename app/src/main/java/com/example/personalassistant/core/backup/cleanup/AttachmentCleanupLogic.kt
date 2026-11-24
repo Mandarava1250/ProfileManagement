@@ -12,11 +12,31 @@ import javax.inject.Singleton
  * 压缩到 1080p JPEG 写入 `filesDir/attachments/`。删除流水时**没有联动删附件文件**，
  * 长期积累孤儿文件占据 app 私有空间。
  *
+ * ## Phase 30 P7.2：两类「缺失」必须分开
+ * 附件文件与数据库记录是**两份**状态。它们对不上有两种**方向相反**的情况，
+ * 处理方式也完全相反 —— 混为一谈会出事：
+ *
+ * | 类别 | 现象 | 处置 |
+ * |------|------|------|
+ * | **孤儿文件** | 磁盘上有文件，数据库里没有引用 | **删掉**（没人要它） |
+ * | **缺失文件** | 数据库里有引用，磁盘上没文件 | **不能删**（本来就没文件可删），只能报告 |
+ *
+ * - [findOrphans] —— 孤儿文件（磁盘有、库里没引用）→ 可删。
+ *   Phase 30 P7.2 之后，这一路的来源多了一种：**导入备份**。
+ *   备份里可能带了源设备上已经没人引用的附件文件；导入时它们被写进了本机存储目录，
+ *   但数据库里没有对应记录 —— 磁盘有、库里没有，正是这里要清理的。
+ *   （24h 周期跑的 [AttachmentCleanupWorker] 会把它们收掉。）
+ * - [findMissingFiles] —— 缺失文件（库里有引用、磁盘没文件）→ 悬空引用，**只报告不删**。
+ *   这一路以前**完全没有检测**。它有三种来源：
+ *   ① 用户在系统里清过 app 数据；② 导入的老备份（formatVersion ≤ 5）里的附件路径
+ *   指向的是**来源设备**的目录，本机自然没有那个文件；③ 落盘失败。
+ *   这三种都不该靠「删」来「修」—— 库里那行数据是用户的，删了才是真丢数据。
+ *
  * ## 策略
  * 拉全库 transactions.attachmentUri 全集（[referencedUrisProvider]），
- * 与 `attachmentDir` 下的文件名做差集：
- * - 文件名（URI 末段）出现在 referenced 集合里 → 保留（被引用）
- * - 否则 → 删（孤儿）
+ * 与 `attachmentDir` 下的文件名做双向差集：
+ * - 文件名（URI 末段）**不在** referenced 集合里 → 孤儿文件（[findOrphans]）
+ * - 文件名**在** referenced 集合里、但磁盘上找不到 → 缺失文件（[findMissingFiles]）
  *
  * ## 测试友好
  * 三个依赖（dir / referenced / deleter）都通过构造参数注入，**纯 JVM 单测即可**：
@@ -38,7 +58,9 @@ class AttachmentCleanupLogic @Inject constructor(
 ) {
 
     /**
-     * 列出所有孤儿文件（不删除）。
+     * **孤儿文件**：磁盘上有、数据库里没有引用 → 可以删。
+     *
+     * 不删除（返回空列表）。
      *
      * @return 孤儿文件名（不含路径）列表
      */
@@ -46,22 +68,47 @@ class AttachmentCleanupLogic @Inject constructor(
         if (!attachmentDir.exists()) return emptyList()
 
         // 取全库引用集合（转为文件名末段，因为 transactions 存的是 file:// URI 末段）
-        val referencedFileNames = referencedUrisProvider()
-            .mapNotNull { uriString -> extractFileName(uriString) }
-            .toSet()
+        val referencedFileNames = referencedFileNames()
 
         // 列磁盘目录下的所有文件
         val onDisk = attachmentDir.listFiles().orEmpty()
             .filter { it.isFile }
 
-        // 差集
+        // 差集：磁盘上有、库里没引用
         return onDisk
             .filter { it.name !in referencedFileNames }
             .map { it.name }
     }
 
     /**
+     * **缺失文件**：数据库里有引用、磁盘上却没有文件 → 悬空引用。
+     *
+     * ⚠️ 这一类**不能删** —— 磁盘上本来就没有文件，「删」什么也删不掉，
+     * 而库里那行数据是用户的（金额 / 备注 / 分类都在），删库才是真丢数据。
+     * 所以这里只**报告**，由上层决定要不要提示用户。
+     *
+     * @return 缺失的文件名（不含路径）列表
+     */
+    suspend fun findMissingFiles(): List<String> {
+        if (!attachmentDir.exists()) return referencedFileNames().toList().sorted()
+
+        return referencedFileNames()
+            .filter { name -> !File(attachmentDir, name).isFile }
+            .sorted()
+    }
+
+    /**
+     * 两类缺失一起看 —— 上层要一次拿到全景时用这个。
+     */
+    suspend fun inspect(): AttachmentCleanupReport = AttachmentCleanupReport(
+        orphanFiles = findOrphans(),
+        missingFiles = findMissingFiles(),
+    )
+
+    /**
      * 列出孤儿 + 删除，返回删除成功的数量。
+     *
+     * 只删孤儿文件；缺失文件（悬空引用）不动 —— 见 [findMissingFiles]。
      */
     suspend fun cleanup(): Int {
         val orphans = findOrphans()
@@ -71,12 +118,38 @@ class AttachmentCleanupLogic @Inject constructor(
         return orphans.size
     }
 
+    /** 全库引用到的文件名集合（URI 末段） */
+    private suspend fun referencedFileNames(): Set<String> =
+        referencedUrisProvider()
+            .mapNotNull { uriString -> extractFileName(uriString) }
+            .toSet()
+
     /**
      * 从 `file:///.../attachments/abc.jpg` 提取 `abc.jpg`。
      * 防御性写法：取最后一段路径分隔符之后的部分。
+     *
+     * 相对路径（`files/attachments/abc.jpg`，Phase 30 P7.2 的备份格式）同样适用 ——
+     * 末段一样是文件名。
      */
     private fun extractFileName(uriString: String): String? {
         val trimmed = uriString.substringAfterLast('/')
         return trimmed.takeIf { it.isNotEmpty() }
     }
+}
+
+/**
+ * 附件文件与数据库记录的**两类不一致**。
+ *
+ * @param orphanFiles 磁盘上有、库里没引用 → 可删
+ * @param missingFiles 库里引用了、磁盘没文件 → 悬空引用，不可删
+ */
+data class AttachmentCleanupReport(
+    val orphanFiles: List<String>,
+    val missingFiles: List<String>,
+) {
+    /** 有没有需要处理的孤儿文件 */
+    val hasOrphans: Boolean get() = orphanFiles.isNotEmpty()
+
+    /** 有没有悬空引用 */
+    val hasMissing: Boolean get() = missingFiles.isNotEmpty()
 }

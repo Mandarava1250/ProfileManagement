@@ -4,6 +4,7 @@ import android.net.Uri
 import com.example.personalassistant.core.backup.crypto.BackupContainerReader
 import com.example.personalassistant.core.backup.crypto.BackupKeySource
 import com.example.personalassistant.core.backup.diff.BackupDiffCalculator
+import com.example.personalassistant.core.backup.files.BackupFileRestorer
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.ImportStrategy
@@ -24,7 +25,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 
@@ -55,6 +58,11 @@ class BackupPreviewViewModelTest {
     private val snapshotProvider = FakeBackupSnapshotProvider()
     private val diffCalculator = BackupDiffCalculator()
     private val importer = FakeBackupImporter()
+
+    /** Phase 30 P7.2：附件 / 头像落盘用的临时目录 */
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -91,6 +99,13 @@ class BackupPreviewViewModelTest {
         // 本测试喂的是明文流（fakeStreamProvider 返回空字节），
         // 容器识别后原样透传，根本走不到取密钥那一步。
         containerReader = BackupContainerReader(FakeBackupKeySource()),
+        // Phase 30 P7.2：附件 / 头像落盘 + 路径换算。
+        // 本测试的 bundle 里没有文件区段 → 不会有任何写盘动作，
+        // 给两个临时目录就够。
+        fileRestorer = BackupFileRestorer(
+            attachmentsDir = tempFolder.newFolder("attachments"),
+            avatarsDir = tempFolder.newFolder("avatars"),
+        ),
     )
 
     /** 一个始终返回空流的 lambda —— fakeStreamProvider 用 `_` 忽略参数，

@@ -27,7 +27,7 @@ import com.example.personalassistant.feature.timetable.data.local.CourseSessionE
 import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 
 /**
- * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 23 张表的内存快照
+ * Phase 8 Sub-step 4'（plan 8f'）：当前数据库 24 张表的内存快照
  *
  * 给 [BackupDiffCalculator] 提供「现在库里有什么」——
  * 由 [com.example.personalassistant.core.backup.snapshot.BackupCurrentSnapshotProvider] 在
@@ -45,7 +45,7 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  * Phase 23：17 张表（+ habits + habit_checkins）。
  * 批次 C：18 张表（+ coin_pools）；批次 D：19 张表（+ coin_pool_settlements）。
  * Phase 28 P2：20 张表（+ course_sessions）。
- * Phase 30：21 张表（+ course_records）—— 当前。
+ * Phase 30：21 张表（+ course_records）；Phase 30 P6：24 张表（+ course_session_exceptions）—— 当前。
  */
 data class CurrentDbSnapshot(
     val userProfiles: List<UserProfileEntity> = emptyList(),

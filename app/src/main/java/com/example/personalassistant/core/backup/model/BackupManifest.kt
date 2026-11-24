@@ -76,7 +76,8 @@ data class BackupManifest(
          *   父行 `courses` 必须先落库；排在课时表之后是为了与「先课程、再课时、最后成绩」
          *   的阅读顺序一致
          *
-         * Phase 30 记账改造：**23 张表**（+ `category_budgets` + `recurring_expenses`）
+         * Phase 30 记账改造 + P6：**24 张表**（+ `category_budgets` + `recurring_expenses`
+         *   + `course_session_exceptions`）—— 当前。
          * - 加 `category_budgets`：分类预算（某分类某月的额度，
          *   复合外键 → `categories(accountId, id)`，CASCADE）
          * - 排在 `categories` **之后** —— 它是 `categories` 的子表，导入时父行必须先落库

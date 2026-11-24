@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.backup.crypto.BackupContainerReader
 import com.example.personalassistant.core.backup.decode.BackupPayloadDecoder
 import com.example.personalassistant.core.backup.diff.BackupDiffCalculator
+import com.example.personalassistant.core.backup.files.BackupFileRestorer
 import com.example.personalassistant.core.backup.importer.IBackupImporter
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupManifest
@@ -47,10 +48,11 @@ import javax.inject.Inject
  *
  * ## 设计取舍
  * - **解码与差异分离**：[load] 不进入 Room 事务；[confirmImport] 才写入。预览不污染数据。
- * - **手动解码 21 张表**：本类不复用 [BackupImporter.import] 的内部解码，
- *   是因为 [BackupImporter] 把校验 + 解码 + 写库 串成一个函数，不能单独调解码。
- *   复制一份到此处是 plan 8f' 已认可的设计取舍；用同一份 [Json] 实例（DI 注入）
- *   保证反序列化行为对齐。
+ * - **解码走共用入口 24 张表**：本类通过
+ *   [com.example.personalassistant.core.backup.decode.BackupPayloadDecoder] 解码，
+ *   与 [com.example.personalassistant.core.backup.importer.BackupImporter] 共用同一份表清单
+ *   （以前这里自己维护一份，P6.1 加 `course_session_exceptions` 时漏改了这一份，
+ *   导致「预览后导入」静默丢掉课时例外表）。
  */
 @HiltViewModel
 class BackupPreviewViewModel @Inject constructor(
@@ -61,6 +63,7 @@ class BackupPreviewViewModel @Inject constructor(
     @com.example.personalassistant.core.backup.di.BackupJson
     private val json: Json,
     private val containerReader: BackupContainerReader,
+    private val fileRestorer: BackupFileRestorer,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<PreviewUiState>(PreviewUiState.Idle)
@@ -139,6 +142,19 @@ class BackupPreviewViewModel @Inject constructor(
      * 逐表解码收拢到 [BackupPayloadDecoder] —— 与整表替换路径共用同一份表清单。
      * 以前这里自己维护一份清单，P6.1 加 `course_session_exceptions` 时漏改了这一份，
      * 导致「预览后导入」静默丢掉课时例外表。
+     *
+     * ## Phase 30 P7.2：附件 / 头像在这里落盘 + 换路径
+     * 备份里的附件 / 头像是**文件**，不是行 —— 必须落到本机存储目录，
+     * JSON 里的相对路径也必须换成本机绝对路径（库里永远存绝对路径）。
+     *
+     * ⚠️ 这里在**预览阶段**就落盘（而不是等用户点「确认导入」）——
+     * 因为 [confirmImport] 只把 payload 交给导入器，文件字节那时已经不在手上了。
+     * 副作用：用户预览完就退出 → 那些文件成了**孤儿文件**
+     * （磁盘上有、库里没引用），由
+     * [com.example.personalassistant.core.backup.cleanup.AttachmentCleanupLogic] 清理。
+     *
+     * 顺带的好处：diff 算的是「备份行 vs 库里行」，两边路径口径一致（都是绝对路径），
+     * 预览屏不会因为路径写法不同而把每一行都报成「有差异」。
      */
     private suspend fun openValidateAndDecode(
         uri: Uri?,
@@ -155,7 +171,9 @@ class BackupPreviewViewModel @Inject constructor(
                 is BackupResult.Success -> result.value
                 is BackupResult.Failure -> throw BackupReadException(result.error, result.message)
             }
-            BackupPayloadDecoder.decode(bundle.tableBytes, json)
+            val decoded = BackupPayloadDecoder.decode(bundle.tableBytes, json)
+            // Phase 30 P7.2：文件落盘 + 相对路径换成本机绝对路径
+            fileRestorer.restore(bundle.fileBytes, decoded)
         }
     }
 

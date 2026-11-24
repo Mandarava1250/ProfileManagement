@@ -32,7 +32,7 @@ class BackupFormatVersionTest {
     }
 
     @Test
-    fun `FORMAT_VERSION 应为 5`() {
+    fun `FORMAT_VERSION 应为 6`() {
         // Phase 16（v15）：备份格式升 v2 —— 表集合变了（新增 task_lists、
         // 废弃 sub_tasks / sub_task_tag_cross_ref），旧备份需要区分处理。
         // Phase 28 P2：**升到 v3** —— courses 表的 dayOfWeek/startTime/endTime
@@ -42,8 +42,11 @@ class BackupFormatVersionTest {
         // （课时的教师与地点），老备份里没有这两列，解出来是空串 = 沿用课程级。
         // Phase 29：**升到 v5** —— course_sessions 表新增 weeks 一列（课时的周次），
         // 老备份里没有这一列，解出来是 null = 沿用课程级，行为与改造前完全一致。
-        // 未来如果升 v6，本测试提醒修改。
-        assertEquals(5, BackupFormatVersion.FORMAT_VERSION)
+        // Phase 30 P7.2：**升到 v6** —— attachmentUri / avatarUri 两列的**语义变了**
+        // （从「本机绝对路径」改成「相对备份根目录的路径」），
+        // 老备份里存的还是来源设备的绝对路径，导入端必须能分辨（绝对 → 原样保留）。
+        // 未来如果升 v7，本测试提醒修改。
+        assertEquals(6, BackupFormatVersion.FORMAT_VERSION)
     }
 
     @Test
@@ -67,5 +70,21 @@ class BackupFormatVersionTest {
         assertTrue(BackupFormatVersion.FILE_MANIFEST.isNotEmpty())
         assertTrue(BackupFormatVersion.FILE_CHECKSUMS.isNotEmpty())
         assertTrue(BackupFormatVersion.DIR_DATA.isNotEmpty())
+        assertTrue(BackupFormatVersion.DIR_FILES.isNotEmpty())
+    }
+
+    /**
+     * Phase 30 P7.2：文件区段根目录必须与
+     * [com.example.personalassistant.core.backup.files.BackupFilePaths.REL_ROOT] 一致。
+     *
+     * 两边各有一份常量（备份格式常量表 vs 路径换算工具），这里钉住它们不漂移 ——
+     * 漂了就意味着「写 ZIP 用的是 `files/`，读的时候找的是 `Files/`」。
+     */
+    @Test
+    fun `DIR_FILES 与 BackupFilePaths 的根目录一致`() {
+        assertEquals(
+            com.example.personalassistant.core.backup.files.BackupFilePaths.REL_ROOT,
+            BackupFormatVersion.DIR_FILES,
+        )
     }
 }

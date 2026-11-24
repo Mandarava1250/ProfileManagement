@@ -4,7 +4,12 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.personalassistant.core.backup.crypto.BackupContainerReader
+import com.example.personalassistant.core.backup.crypto.BackupEncryption
+import com.example.personalassistant.core.backup.crypto.BackupKeySource
 import com.example.personalassistant.core.backup.exporter.BackupExporter
+import com.example.personalassistant.core.backup.files.BackupFilePaths
+import com.example.personalassistant.core.backup.files.BackupFileRestorer
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
@@ -31,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * Phase 9 A1：[BackupImporter] 的 instrumented 真跑回归
@@ -89,7 +95,20 @@ class BackupImporterTest {
         currentAccountRepo = FakeCurrentAccountRepository(initialId = 1L)
         validator = BackupValidator(json)
         // 与生产 DI 注入同形：database + validator + currentAccountRepo + json
-        importer = BackupImporter(db, validator, currentAccountRepo, json)
+        // + containerReader（解密入口）+ fileRestorer（附件 / 头像落盘）
+        importer = BackupImporter(
+            database = db,
+            validator = validator,
+            currentAccountRepository = currentAccountRepo,
+            json = json,
+            // 本测试喂的是明文 ZIP —— 容器识别后原样透传，取不到密钥也走不到那一步。
+            containerReader = BackupContainerReader(FakeBackupKeySource()),
+            // 附件 / 头像的落盘目录（与生产一致：filesDir 下的两个子目录）
+            fileRestorer = BackupFileRestorer(
+                attachmentsDir = File(context.filesDir, BackupFilePaths.SUBDIR_ATTACHMENTS),
+                avatarsDir = File(context.filesDir, BackupFilePaths.SUBDIR_AVATARS),
+            ),
+        )
         exporter = BackupExporter(json)
     }
 
@@ -498,9 +517,18 @@ class BackupImporterTest {
     /** 用真 [BackupExporter] 把 payload 写成 ZIP 字节流 —— 与生产路径同源 */
     private fun exportToBytes(payload: BackupPayload): ByteArray {
         val out = ByteArrayOutputStream()
-        val r = exporter.export(payload, out)
+        val r = exporter.export(payload, out, BackupEncryption.Plaintext)
         assertTrue("exporter 应成功，实际=$r", r is BackupResult.Success)
         return out.toByteArray()
+    }
+
+    /**
+     * 什么密钥都没有的假实现 —— 本测试只喂明文 ZIP，
+     * 容器识别后原样透传，根本走不到取密钥那一步。
+     */
+    private class FakeBackupKeySource : BackupKeySource {
+        override suspend fun currentPassphrase(): CharArray? = null
+        override suspend fun deviceKey(): javax.crypto.SecretKey? = null
     }
 
     /**

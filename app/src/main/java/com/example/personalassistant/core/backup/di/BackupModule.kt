@@ -5,6 +5,8 @@ import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.personalassistant.core.backup.files.BackupFilePaths
+import com.example.personalassistant.core.backup.files.BackupFileRestorer
 import com.example.personalassistant.core.backup.importer.BackupImporter
 import com.example.personalassistant.core.backup.importer.IBackupImporter
 import com.example.personalassistant.core.backup.scheduler.DailyAutoBackupWorker
@@ -19,6 +21,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Qualifier
@@ -109,6 +112,27 @@ object BackupModule {
         @ApplicationContext context: Context,
     ): BackupWorkerScheduler {
         return BackupWorkerSchedulerImpl(context)
+    }
+
+    /**
+     * Phase 30 P7.2：提供备份文件还原器。
+     *
+     * 附件 / 头像的落盘目录就是 app 私有目录下的两个子目录：
+     * - `filesDir/attachments/`（[com.example.personalassistant.core.storage.AttachmentStore]）
+     * - `filesDir/avatars/`（[com.example.personalassistant.feature.profile.data.AvatarStorageImpl]）
+     *
+     * ⚠️ 这里**不能**给 [BackupFileRestorer] 加 `@Inject constructor` ——
+     * 它的参数是 `File`（Dagger 没法自动提供），只能靠本 @Provides 装出来。
+     */
+    @Provides
+    @Singleton
+    fun provideBackupFileRestorer(
+        @ApplicationContext context: Context,
+    ): BackupFileRestorer {
+        return BackupFileRestorer(
+            attachmentsDir = File(context.filesDir, BackupFilePaths.SUBDIR_ATTACHMENTS),
+            avatarsDir = File(context.filesDir, BackupFilePaths.SUBDIR_AVATARS),
+        )
     }
 }
 

@@ -3,6 +3,7 @@ package com.example.personalassistant.core.backup.importer
 import androidx.room.withTransaction
 import com.example.personalassistant.core.backup.crypto.BackupContainerReader
 import com.example.personalassistant.core.backup.decode.BackupPayloadDecoder
+import com.example.personalassistant.core.backup.files.BackupFileRestorer
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupPreview
@@ -78,7 +79,7 @@ import javax.inject.Singleton
  * 关键不变量：
  * - 整个写入过程是原子的（要么全成功，要么全回滚）
  * - 外键依赖顺序（Phase 23 起 17 张表；批次 C/D 与 Phase 28 P2 后为 20 张表，
- *   Phase 30 接入 `course_records` 后为当前 21 张表，
+ *   Phase 30 接入 `course_records`、P6 接入 `course_session_exceptions` 后为当前 24 张表，
  *   与 BackupManifest.DEFAULT_TABLES 一致）：
  *   user_profiles → semesters → courses → course_sessions → course_records → tags
  *   → task_lists → tasks
@@ -109,6 +110,7 @@ class BackupImporter @Inject constructor(
     @com.example.personalassistant.core.backup.di.BackupJson
     private val json: Json,
     private val containerReader: BackupContainerReader,
+    private val fileRestorer: BackupFileRestorer,
 ) : IBackupImporter {
 
     /**
@@ -150,7 +152,7 @@ class BackupImporter @Inject constructor(
         // Phase 30 P7.1：解码清单收拢到 [BackupPayloadDecoder] —— 整表替换与
         // 「预览后导入」两条路径共用同一份表清单（以前各自维护一份，
         // P6.1 加 course_session_exceptions 时漏改一处，预览路径静默丢表）。
-        val payload = try {
+        val decoded = try {
             BackupPayloadDecoder.decode(bundle.tableBytes, json)
         } catch (t: Throwable) {
             return BackupResult.Failure(
@@ -158,6 +160,16 @@ class BackupImporter @Inject constructor(
                 "JSON 解析失败：${t.message ?: t::class.java.simpleName}",
             )
         }
+
+        // ===== Phase 30 P7.2：附件 / 头像文件落盘 + 路径换算 =====
+        //
+        // 必须在**写库之前**做完：
+        // 1. 文件先落进本机存储目录（`filesDir/attachments` / `filesDir/avatars`）；
+        // 2. JSON 里的相对路径（`files/attachments/x.jpg`）换成本机绝对路径 ——
+        //    **库里永远存绝对路径**，只有备份文件里用相对路径。
+        //
+        // 老备份（formatVersion ≤ 5）里的绝对路径**原样保留**（它本来就没带文件）。
+        val payload = fileRestorer.restore(bundle.fileBytes, decoded)
 
         // Phase 16：三张新表（task_lists / event_categories / student_profile）在旧备份里
         // 根本没有这些条目。判据用「备份里有没有这张表」而不是「解出来有没有行」——
@@ -213,7 +225,7 @@ class BackupImporter @Inject constructor(
                     // 10 万次读 + 10 万次 DELETE。整表删除与「读回全表再逐行删」语义完全一致
                     // （都是把该表清空），但 IO 往返从 O(N) 降到 O(1)。
                     //
-                    // 当前 21 张表，清空顺序 = DEFAULT_TABLES 的**反序**（先删子表、再删父表）。
+                    // 当前 24 张表，清空顺序 = DEFAULT_TABLES 的**反序**（先删子表、再删父表）。
                     // ⚠️ task_lists 排在 tasks 之后清 —— tasks.listId → task_lists.id 是 CASCADE，
                     //    反过来清会把清单下的任务一起带走。
                     // ⚠️ habits 排在 habit_checkins 之后清 —— habit_checkins.habitId → habits.id 是 CASCADE，
@@ -738,7 +750,7 @@ class BackupImporter @Inject constructor(
         return true
     }
 
-    // ---------- 21 张表的合并写入（per-strategy） ----------
+    // ---------- 24 张表的合并写入（per-strategy） ----------
 
     private suspend fun mergeUserProfiles(
         dao: UserProfileDao,

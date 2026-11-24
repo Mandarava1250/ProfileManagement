@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
  * → monthly_budgets → daily_pools → transactions → holidays → student_profile → habits
  * → habit_checkins → coin_pools → coin_pool_settlements。
  *
- * 注意：21 张表全部一次性读，不挑顺序（与导入写入顺序无关 —— 读阶段是只读快照，
+ * 注意：24 张表全部一次性读，不挑顺序（与导入写入顺序无关 —— 读阶段是只读快照，
  * 计算差异是纯内存操作；写入器才是 [BackupManifest.DEFAULT_TABLES] 顺序敏感）。
  *
  * Phase 16：新增 task_lists / event_categories / student_profile 三张表；
@@ -60,7 +60,7 @@ open class BackupCurrentSnapshotProvider @Inject constructor(
 ) : BackupSnapshotProvider {
 
     /**
-     * 拉取当前数据库全部 21 张表的全量快照。
+     * 拉取当前数据库全部 24 张表的全量快照。
      *
      * 必须在 IO 线程调用（包含 21 次 DB 读）；调用方负责选择协程上下文。
      *

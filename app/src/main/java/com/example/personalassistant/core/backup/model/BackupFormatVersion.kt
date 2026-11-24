@@ -18,28 +18,35 @@ import com.example.personalassistant.core.database.APP_DATABASE_VERSION
  * cyrene-backup-{timestamp}.zip
  * ├── manifest.json     (格式版本 + 创建时间 + 数据库版本)
  * ├── checksums.json    (各表 JSON 的 sha256)
- * └── data/
- *     ├── user_profiles.json    ← Phase 3 新增（账户清单，记账数据归属根表）
- *     ├── semesters.json
- *     ├── courses.json
- *     ├── course_sessions.json   ← Phase 28 P2 新增（课时，courseId → courses.id）
- *     ├── tags.json
- *     ├── task_lists.json       ← Phase 16 新增（清单表，tasks.listId 的父表）
- *     ├── tasks.json
- *     ├── task_tag_cross_ref.json
- *     ├── events.json
- *     ├── event_categories.json ← Phase 16 新增（日历事件分类，events.categoryId 的父表）
- *     ├── categories.json
- *     ├── monthly_budgets.json
- *     ├── daily_pools.json
- *     ├── transactions.json
- *     ├── holidays.json         ← Phase 8 Sub-step 7 新增（v6 起）
- *     ├── student_profile.json  ← Phase 16 新增（「我」档案，一账户一行）
- *     ├── habits.json           ← Phase 23 新增（习惯本体）
- *     ├── habit_checkins.json   ← Phase 23 新增（习惯打卡记录）
- *     ├── coin_pools.json       ← 批次 C 新增（零钱池）
- *     └── coin_pool_settlements.json ← 批次 D 新增（零钱池日切结算流水）
+ * ├── data/
+ * │   ├── user_profiles.json    ← Phase 3 新增（账户清单，记账数据归属根表）
+ * │   ├── semesters.json
+ * │   ├── courses.json
+ * │   ├── course_sessions.json   ← Phase 28 P2 新增（课时，courseId → courses.id）
+ * │   ├── tags.json
+ * │   ├── task_lists.json       ← Phase 16 新增（清单表，tasks.listId 的父表）
+ * │   ├── tasks.json
+ * │   ├── task_tag_cross_ref.json
+ * │   ├── events.json
+ * │   ├── event_categories.json ← Phase 16 新增（日历事件分类，events.categoryId 的父表）
+ * │   ├── categories.json
+ * │   ├── monthly_budgets.json
+ * │   ├── daily_pools.json
+ * │   ├── transactions.json
+ * │   ├── holidays.json         ← Phase 8 Sub-step 7 新增（v6 起）
+ * │   ├── student_profile.json  ← Phase 16 新增（「我」档案，一账户一行）
+ * │   ├── habits.json           ← Phase 23 新增（习惯本体）
+ * │   ├── habit_checkins.json   ← Phase 23 新增（习惯打卡记录）
+ * │   ├── coin_pools.json       ← 批次 C 新增（零钱池）
+ * │   └── coin_pool_settlements.json ← 批次 D 新增（零钱池日切结算流水）
+ * └── files/                    ← Phase 30 P7.2 新增（附件 / 头像文件）
+ *     ├── attachments/{uuid}.jpg
+ *     └── avatars/{uuid}.jpg
  * ```
+ *
+ * ⚠️ `files/` 区段里的路径与数据库里存的**绝对路径**一一对应
+ * （`files/attachments/x.jpg` ↔ `file:///data/.../files/attachments/x.jpg`），
+ * 换算规则见 [com.example.personalassistant.core.backup.files.BackupFilePaths]。
  */
 object BackupFormatVersion {
     /**
@@ -111,9 +118,24 @@ object BackupFormatVersion {
      * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
      * 所以升到 5 之后 **formatVersion ≤ 5 的老备份依然能读**。
      *
-     * ⚠️ 什么时候才需要升 v6：删字段 / 改字段语义 / 改表集合的**既有**表结构时。
+     * Phase 30 P7.2：**升到 6**。理由是这次**改了既有字段的语义** ——
+     * `transactions.attachmentUri` 与 `user_profiles.avatarUri` 从「本机绝对路径」
+     * 改成「**相对于备份根目录**的路径」（`files/attachments/x.jpg`）。
+     *
+     * 按 [BackupManifest] 的增量规则「改字段语义：FORMAT_VERSION + 1」：
+     * 老备份（formatVersion ≤ 5）里这两列存的还是**来源设备**的绝对路径，
+     * 导入端必须能区分「这是老格式的绝对路径」与「这是新格式的相对路径」——
+     * 判据是「看起来像绝对路径」（见
+     * [com.example.personalassistant.core.backup.files.BackupFilePaths.looksAbsolute]）：
+     * 绝对路径 → **原样保留**（老备份本来就没带文件，换算也换不出来）；
+     * 相对路径 → 换算成本机绝对路径。
+     *
+     * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
+     * 所以升到 6 之后 **formatVersion ≤ 6 的老备份依然能读**。
+     *
+     * ⚠️ 什么时候才需要升 v7：删字段 / 改字段语义 / 改表集合的**既有**表结构时。
      */
-    const val FORMAT_VERSION: Int = 5
+    const val FORMAT_VERSION: Int = 6
 
     /**
      * App 数据库 schema version（备份时的 schema 版本）
@@ -138,6 +160,16 @@ object BackupFormatVersion {
 
     /** data 目录 */
     const val DIR_DATA: String = "data"
+
+    /**
+     * 文件区段目录（Phase 30 P7.2）
+     *
+     * ZIP 里 `files/attachments/…` 与 `files/avatars/…` 两棵子树的根。
+     * 路径常量本体在
+     * [com.example.personalassistant.core.backup.files.BackupFilePaths]，
+     * 这里只留一份给校验器 / 导入侧判断「这个条目是不是文件区段」。
+     */
+    const val DIR_FILES: String = "files"
 
     /** ZIP 文件名前缀 */
     const val ZIP_PREFIX: String = "cyrene-backup-"

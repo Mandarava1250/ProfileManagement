@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.personalassistant.core.backup.cleanup.AttachmentCleanupWorker
+import com.example.personalassistant.core.backup.files.BackupFilePaths
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -44,9 +45,11 @@ object AttachmentCleanupModule {
     ): AttachmentCleanupLogic {
         // 反射拿 attachmentStore.attachmentDir —— 它是私有 getter。
         // 与其 refactor AttachmentStore 暴露内部目录，不如直接在生产构造里再算一次
-        // （同一公式：filesDir + "attachments"）。如果未来 AttachmentStore 改了子目录名，
-        // 本公式会跟它脱钩 —— 届时把 AttachmentStore 的子目录常量改成 public 即可。
-        val dir = File(context.filesDir, "attachments")
+        // （同一公式：filesDir + 子目录名）。
+        //
+        // Phase 30 P7.2：子目录名改用 [BackupFilePaths.SUBDIR_ATTACHMENTS] ——
+        // 备份里的附件路径也是按这个常量拼的，两边共用一份常量就不会脱钩。
+        val dir = File(context.filesDir, BackupFilePaths.SUBDIR_ATTACHMENTS)
         return AttachmentCleanupLogic(
             attachmentDir = dir,
             referencedUrisProvider = { financeDao.allAttachmentUris() },

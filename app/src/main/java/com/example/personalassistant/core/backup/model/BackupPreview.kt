@@ -4,7 +4,7 @@ package com.example.personalassistant.core.backup.model
  * Phase 8 Sub-step 4'（plan 8f'）：备份预览数据集合
  *
  * 由 [com.example.personalassistant.core.backup.diff.BackupDiffCalculator.compute] 产出：
- * 拿「备份 payload」与「当前 DB snapshot」做差异，得到 21 张表的 [TableDiff]。
+ * 拿「备份 payload」与「当前 DB snapshot」做差异，得到 24 张表的 [TableDiff]。
  *
  * - [formatVersion] / [sourceDbVersion] / [createdAt] 直接来自备份 manifest，只读
  * - [perTable] 19 项，按 [BackupManifest.DEFAULT_TABLES] 顺序（外键依赖顺序）排好

@@ -18,7 +18,7 @@ import com.example.personalassistant.core.backup.diff.CurrentDbSnapshot
  */
 interface BackupSnapshotProvider {
     /**
-     * 拉取当前数据库 21 张表的全量快照。
+     * 拉取当前数据库 24 张表的全量快照。
      *
      * 必须在 IO 线程调用（包含 13 次 DB 读）；调用方负责选择协程上下文。
      */

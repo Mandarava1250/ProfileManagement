@@ -4,6 +4,9 @@ import com.example.personalassistant.core.backup.crypto.BackupContainer
 import com.example.personalassistant.core.backup.crypto.BackupCrypto
 import com.example.personalassistant.core.backup.crypto.BackupEncryption
 import com.example.personalassistant.core.backup.di.BackupJson
+import com.example.personalassistant.core.backup.files.BackupFilePaths
+import com.example.personalassistant.core.backup.files.BackupFilePayloadMapper
+import com.example.personalassistant.core.backup.files.BackupFileStore
 import com.example.personalassistant.core.backup.model.BackupChecksums
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupFormatVersion
@@ -52,7 +55,14 @@ import javax.inject.Singleton
  * Phase 23：17 张表（+ `habits` + `habit_checkins`）。
  * 批次 C：18 张表（+ `coin_pools`）；批次 D：19 张表（+ `coin_pool_settlements`）。
  * Phase 28 P2：20 张表（+ `course_sessions`）。
- * Phase 30：21 张表（+ `course_records`）—— 当前。
+ * Phase 30：21 张表（+ `course_records`）。
+ * Phase 30 P6：24 张表（+ `course_session_exceptions`）—— 当前。
+ *
+ * ## Phase 30 P7.2：附件 / 头像也进备份
+ * 除 24 张表的 JSON 外，ZIP 里还会多一棵 `files/` 子树（附件 / 头像文件本体），
+ * 路径与 JSON 里存的**相对路径**一一对应（换算见
+ * [com.example.personalassistant.core.backup.files.BackupFilePaths]）。
+ *
  * 写出顺序与 [BackupManifest.DEFAULT_TABLES] 保持一致 —— 父表先写，导入侧读回来时顺序才对得上。
  */
 @Singleton
@@ -121,10 +131,20 @@ class BackupExporter @Inject constructor(
     }
 
     /**
-     * 写出明文 ZIP（`manifest.json` + `checksums.json` + `data` 目录下的各表 JSON）。
+     * 写出明文 ZIP（`manifest.json` + `checksums.json` + `data` 目录下的各表 JSON
+     * + `files` 目录下的附件 / 头像文件）。
      *
-     * ZIP 内部结构**一个字都没动** —— 加密是在 ZIP 外面再包一层容器，
-     * 所以明文老备份与解密后的备份走的是同一条读写路径。
+     * ZIP 内部结构（除新增的 `files/` 区段外）**一个字都没动** ——
+     * 加密是在 ZIP 外面再包一层容器，所以明文老备份与解密后的备份走的是同一条读写路径。
+     *
+     * ## Phase 30 P7.2：附件 / 头像
+     * - `transactions.attachmentUri` / `user_profiles.avatarUri` 在写进 JSON 前
+     *   被换成**相对路径**（`files/attachments/x.jpg`）——
+     *   绝对路径换台设备就全失效了，换算规则见 [BackupFilePaths]。
+     * - 被引用的文件本体以同样的相对路径写进 ZIP 的 `files/` 区段。
+     * - 文件**读不到**（已被清理 / 路径不认识）→ 不写文件条目，
+     *   但 JSON 里的路径照旧换算 —— 导入后那条记录会指向一个不存在的文件，
+     *   这是**如实反映**（文件确实没了），比悄悄换成 null 更好排查。
      */
     private fun writeZip(
         payload: BackupPayload,
@@ -132,46 +152,51 @@ class BackupExporter @Inject constructor(
         encrypted: Boolean,
         algorithm: String?,
     ) {
+        // Phase 30 P7.2：先把绝对路径换算成备份里的相对路径
+        val relPayload = BackupFilePayloadMapper.toRelative(payload)
         ZipOutputStream(outputStream).use { zipOut ->
             val checksums = mutableMapOf<String, String>()
 
             // Phase 3：账户表最先写（记账 4 表的 accountId 指向它）
-            writeUserProfiles(zipOut, payload.userProfiles, checksums)
-            writeSemesters(zipOut, payload.semesters, checksums)
-            writeCourses(zipOut, payload.courses, checksums)
+            writeUserProfiles(zipOut, relPayload.userProfiles, checksums)
+            writeSemesters(zipOut, relPayload.semesters, checksums)
+            writeCourses(zipOut, relPayload.courses, checksums)
             // Phase 28 P2：课时表 —— courseId → courses.id，必须在 courses 之后写
-            writeCourseSessions(zipOut, payload.courseSessions, checksums)
+            writeCourseSessions(zipOut, relPayload.courseSessions, checksums)
             // Phase 30：成绩记录表 —— courseId → courses.id，同样必须在 courses 之后写
-            writeCourseRecords(zipOut, payload.courseRecords, checksums)
+            writeCourseRecords(zipOut, relPayload.courseRecords, checksums)
             // Phase 30 P6：课时例外表 —— courseId → courses.id，同样必须在 courses 之后写
-            writeCourseSessionExceptions(zipOut, payload.courseSessionExceptions, checksums)
-            writeTags(zipOut, payload.tags, checksums)
+            writeCourseSessionExceptions(zipOut, relPayload.courseSessionExceptions, checksums)
+            writeTags(zipOut, relPayload.tags, checksums)
             // Phase 16：清单表 —— tasks.listId 指向它，必须先写
-            writeTaskLists(zipOut, payload.taskLists, checksums)
-            writeTasks(zipOut, payload.tasks, checksums)
-            writeTaskTagCrossRefs(zipOut, payload.taskTagCrossRefs, checksums)
-            writeEvents(zipOut, payload.events, checksums)
+            writeTaskLists(zipOut, relPayload.taskLists, checksums)
+            writeTasks(zipOut, relPayload.tasks, checksums)
+            writeTaskTagCrossRefs(zipOut, relPayload.taskTagCrossRefs, checksums)
+            writeEvents(zipOut, relPayload.events, checksums)
             // Phase 16：日历事件分类 —— events.categoryId 指向它
-            writeEventCategories(zipOut, payload.eventCategories, checksums)
-            writeCategories(zipOut, payload.categories, checksums)
+            writeEventCategories(zipOut, relPayload.eventCategories, checksums)
+            writeCategories(zipOut, relPayload.categories, checksums)
             // Phase 30 记账改造：分类预算表 —— categories 的子表，必须在 categories 之后写
-            writeCategoryBudgets(zipOut, payload.categoryBudgets, checksums)
+            writeCategoryBudgets(zipOut, relPayload.categoryBudgets, checksums)
             // Phase 30 记账改造：固定支出表 —— categories 的子表，同样在 categories 之后写
-            writeRecurringExpenses(zipOut, payload.recurringExpenses, checksums)
-            writeMonthlyBudgets(zipOut, payload.monthlyBudgets, checksums)
-            writeDailyPools(zipOut, payload.dailyPools, checksums)
-            writeTransactions(zipOut, payload.transactions, checksums)
-            writeHolidays(zipOut, payload.holidays, checksums)
+            writeRecurringExpenses(zipOut, relPayload.recurringExpenses, checksums)
+            writeMonthlyBudgets(zipOut, relPayload.monthlyBudgets, checksums)
+            writeDailyPools(zipOut, relPayload.dailyPools, checksums)
+            writeTransactions(zipOut, relPayload.transactions, checksums)
+            writeHolidays(zipOut, relPayload.holidays, checksums)
             // Phase 16：「我」档案 —— 叶子表
-            writeStudentProfile(zipOut, payload.studentProfile, checksums)
+            writeStudentProfile(zipOut, relPayload.studentProfile, checksums)
             // Phase 23：习惯本体 —— habit_checkins 的父表，必须先写
-            writeHabits(zipOut, payload.habits, checksums)
+            writeHabits(zipOut, relPayload.habits, checksums)
             // Phase 23：习惯打卡记录 —— 叶子表，最后写
-            writeHabitCheckIns(zipOut, payload.habitCheckIns, checksums)
+            writeHabitCheckIns(zipOut, relPayload.habitCheckIns, checksums)
             // 批次 C：零钱池 —— 叶子表，排最后
-            writeCoinPools(zipOut, payload.coinPools, checksums)
+            writeCoinPools(zipOut, relPayload.coinPools, checksums)
             // 批次 D：零钱池日切结算流水 —— 叶子表，排最后
-            writeCoinPoolSettlements(zipOut, payload.coinPoolSettlements, checksums)
+            writeCoinPoolSettlements(zipOut, relPayload.coinPoolSettlements, checksums)
+
+            // Phase 30 P7.2：附件 / 头像文件（用**原始** payload 里的绝对路径去读文件）
+            writeFiles(zipOut, payload)
 
             val manifest = BackupManifest(
                 application = BackupFormatVersion.APPLICATION,
@@ -198,7 +223,34 @@ class BackupExporter @Inject constructor(
         }
     }
 
-    // 21 张表分别 dispatch（用唯一方法名避免 JVM signature clash）
+    /**
+     * Phase 30 P7.2：把被引用的附件 / 头像写进 ZIP 的 `files/` 区段。
+     *
+     * @param payload **原始** payload（里面还是绝对路径 —— 文件要按绝对路径去读）
+     */
+    private fun writeFiles(zipOut: ZipOutputStream, payload: BackupPayload) {
+        // 相对路径 → 绝对 URI（同一路径可能被多行引用，用 LinkedHashSet 去重）
+        val targets = LinkedHashMap<String, String>()
+        payload.transactions.forEach { tx ->
+            val uri = tx.attachmentUri ?: return@forEach
+            val rel = BackupFilePaths.toRelativePath(uri) ?: return@forEach
+            targets.putIfAbsent(rel, uri)
+        }
+        payload.userProfiles.forEach { profile ->
+            val uri = profile.avatarUri ?: return@forEach
+            val rel = BackupFilePaths.toRelativePath(uri) ?: return@forEach
+            targets.putIfAbsent(rel, uri)
+        }
+
+        targets.forEach { (relPath, absoluteUri) ->
+            val bytes = BackupFileStore.readBytes(absoluteUri) ?: return@forEach
+            zipOut.putNextEntry(ZipEntry(relPath))
+            zipOut.write(bytes)
+            zipOut.closeEntry()
+        }
+    }
+
+    // 24 张表分别 dispatch（用唯一方法名避免 JVM signature clash）
     private fun writeUserProfiles(zipOut: ZipOutputStream, data: List<UserProfileEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "user_profiles",
             json.encodeToString(ListSerializer(UserProfileEntity.serializer()), data).toByteArray(Charsets.UTF_8),

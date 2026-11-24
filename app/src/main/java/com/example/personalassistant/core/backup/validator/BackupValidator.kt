@@ -50,6 +50,8 @@ class BackupValidator @Inject constructor(
         val manifestBytes = mutableMapOf<String, ByteArray>()
         val checksumsBytes = mutableMapOf<String, ByteArray>()
         val tableBytes = mutableMapOf<String, ByteArray>()
+        // Phase 30 P7.2：附件 / 头像文件区段（`files/` 开头的条目）
+        val fileBytes = mutableMapOf<String, ByteArray>()
         var manifest: BackupManifest? = null
         var checksums: BackupChecksums? = null
 
@@ -59,10 +61,12 @@ class BackupValidator @Inject constructor(
                 val name = entry.name
                 val bytes = zipIn.readBytes()
 
-                when (name) {
-                    BackupFormatVersion.FILE_MANIFEST -> manifestBytes[name] = bytes
-                    BackupFormatVersion.FILE_CHECKSUMS -> checksumsBytes[name] = bytes
-                    else -> if (name.startsWith("${BackupFormatVersion.DIR_DATA}/")) {
+                when {
+                    name == BackupFormatVersion.FILE_MANIFEST -> manifestBytes[name] = bytes
+                    name == BackupFormatVersion.FILE_CHECKSUMS -> checksumsBytes[name] = bytes
+                    // Phase 30 P7.2：文件区段 —— 路径原样保留（相对路径就是 ZIP 内路径）
+                    name.startsWith("${BackupFormatVersion.DIR_FILES}/") -> fileBytes[name] = bytes
+                    name.startsWith("${BackupFormatVersion.DIR_DATA}/") -> {
                         val tableName = name.removePrefix("${BackupFormatVersion.DIR_DATA}/").removeSuffix(".json")
                         tableBytes[tableName] = bytes
                         if (!onPayload(name, bytes)) {
@@ -135,6 +139,8 @@ class BackupValidator @Inject constructor(
                 manifest = m,
                 checksums = cs,
                 tableBytes = tableBytes,
+                // Phase 30 P7.2：附件 / 头像文件区段一并带出去
+                fileBytes = fileBytes,
             )
         )
     }
@@ -155,4 +161,11 @@ data class ValidationBundle(
     val manifest: BackupManifest,
     val checksums: BackupChecksums,
     val tableBytes: Map<String, ByteArray>,
+    /**
+     * Phase 30 P7.2：附件 / 头像文件区段（ZIP 里 `files/` 开头的条目）。
+     *
+     * key 是**相对路径**（`files/attachments/x.jpg`），与 JSON 里存的路径一致。
+     * 老备份没有这个区段 → 空 map。
+     */
+    val fileBytes: Map<String, ByteArray> = emptyMap(),
 )
