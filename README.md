@@ -1,7 +1,7 @@
 # 多功能个人助手 App（Personal Assistant）
 
 纯离线 Android 个人助手 App，集 **课表 / 任务清单 / 记账 / 日历** 四大模块于一体，
-并提供 **多账户 + 账户头像 + 跨账户转账**、**全局搜索**、**备份恢复**、**主题系统**、
+并提供 **多账户 + 账户头像 + 跨账户转账**、**全局搜索**、**备份恢复（可选加密）**、**主题系统**、
 **习惯打卡 / 零钱池** 与 **学业档案 / 自定义 GPA 制式** 等能力。
 
 基于 **Jetpack Compose + Room + Hilt + MVVM + Clean Architecture** 构建。
@@ -31,6 +31,8 @@
 - 周次下沉到课时（`course_sessions.weeks`，可空 = 沿用课程级）；教师 / 地点同样可按课时覆盖（空串 = 沿用课程级）
 - 周视图课程网格、课程编辑页（节数滚轮 / 周次选择 / 教室 / 老师）、事件 vs 课程冲突检测
 - 滴答清单导入：SAF 选 JSON → 解析（多路 rrule 兜底）→ 预览 → 逐门写入
+- 调课 / 请假：按「某门课 × 某天」记**停课**或**改期**；课表上停课的块**仍然画出来**（灰底 + 名字划线 + 「已停课」），日历与日程流里**不出现**（那天就是没安排）；改期挪来的课按例外里定的新时段落位
+- 课程 → 日历事件一键生成：顶栏入口，**增量**（跳过已存在）/ **覆盖**（先删后建）两种模式；幂等键 = `(课程, 原定时刻)`，同一次课无论被挪到哪一天都不会重复生成
 
 ### 任务与清单（task）
 
@@ -55,6 +57,7 @@
 - 附件上传：PhotoPicker + Coil 缩略图，落盘 `filesDir/attachments`（长边压至 1080 / JPEG 85）
 - 账户头像：独立 `filesDir/avatars` 目录（长边 512），换图 / 清除 / 删账户三处级联清理
 - 跨账户转账：两行配对（`transferPairId`）+ 派生余额（`期初 + 收 − 支 + 转入 − 转出`）+ 账户总览卡
+- 分享：课表**文本**分享（按星期分组对齐）+ 账本 **CSV 文件**分享（FileProvider + `cacheDir`，带 BOM，Excel 双击不乱码）+ 一键**复制到剪贴板**
 
 ### 日历（calendar）
 
@@ -79,7 +82,10 @@
 ### 全局与设置
 
 - 全局搜索：**9 个数据源**（任务 / 日历事件 / 记账流水 / 课程 / 习惯 / 任务清单 / 标签 / 记账分类 / 日历分类）聚合 + 模糊匹配 + 分组展示 + 关键字高亮
-- 备份恢复：全表序列化（**23 张表**）→ SAF 导出 zip/json → 校验 → 事务化导入；WorkManager 周期备份
+- 备份恢复：全表序列化（**24 张表**）→ SAF 导出 zip/json → 校验 → 事务化导入；WorkManager 周期备份
+- 备份内容：ZIP = `manifest.json`（格式版本 + 创建时间 + 数据库版本）+ `checksums.json`（各表 JSON 的 sha256）+ `data/*.json`（各表 JSON）+ `files/attachments/` `files/avatars/`（附件与头像原文件）；**备份格式版本 6** —— v6 起附件与头像也进备份（v5 及更早的老备份只有数据库表）
+- 备份加密（**可选**，默认关，设置页开启）：整个 ZIP 外面再包一层加密容器 —— **口令模式**用 AES-256-GCM + PBKDF2-HmacSHA256 派生密钥（100000 次迭代，每份备份独立的随机盐与随机 nonce）；**免口令模式**用 Android Keystore 的设备密钥（用户不用记口令，换机后解不开）
+- 老备份照常能读：明文 / 密文分流只看文件头魔数（`CYRNBK01`），明文路径一个字都没改
 - 设置页卡片式布局：主题切换、账户管理（新建 / 切换 / 重命名 / 删除 + 期初余额 + 头像）、备份与恢复入口、通知权限引导
 - 危险操作：清除全部数据 —— 红色 Card 入口 + 「建议先备份」弹窗 + 长按 3 秒确认 + 完成反馈弹窗，覆盖 Room 表 / DataStore 偏好 / 附件 / 头像四个数据源，调度层 cancel 全部走在数据清之前
 
@@ -153,7 +159,7 @@ PersonalAssistant/
 │   └── local.ps1                        # 本地构建 / 安装 / 启动 / UI 走查 / 抓日志（PowerShell）
 ├── docs/
 │   ├── specs/                           # 需求说明书
-│   ├── plans/                           # 分阶段计划
+│   ├── plans/                           # 分阶段计划（Phase 30 起改存 .cyrene/docs/）
 │   ├── verified/                        # 真机 / 模拟器验证留档
 │   └── manual-verification/             # 人工目测清单
 ├── gradle/libs.versions.toml            # 版本目录（依赖集中管理）
@@ -168,18 +174,19 @@ PersonalAssistant/
 │       │   ├── core/
 │       │   │   ├── database/                    # AppDatabase + Converters + Migration_*
 │       │   │   ├── di/                          # CoreModule（DB / DataStore / Dispatcher）
-│       │   │   ├── backup/                      # 备份：model / serializer / validator / exporter / importer / scheduler
+│       │   │   ├── backup/                      # 备份：model / serializer / validator / exporter / importer / scheduler（+ crypto 加密 / decode 解码 / files 附件 / cleanup 清理 / diff 差异 / snapshot 快照）
 │       │   │   ├── storage/                     # ImageEncoder（附件与头像共用的编码/删除助手）
 │       │   │   ├── holiday/                     # 节假日库 + 感知策略 + 调度
 │       │   │   ├── lunar/                       # 农历转换（月视图角标）
 │       │   │   ├── notification/                # 通知渠道 + 权限
-│       │   │   ├── academic/                    # GpaRule + GpaRuleProvider（绩点制式，跨 feature 复用）
+│       │   │   ├── academic/                    # GpaRule + GpaRuleProvider（绩点制式）+ SemesterDateResolver（周次 ↔ 日期的单一真源）
 │       │   │   ├── reset/                       # 清除全部数据（Room / DataStore / 附件 / 头像）
+│       │   │   ├── share/                       # 分享：ShareLauncher（chooser + 剪贴板）/ CsvEscape / CsvFileWriter
 │       │   │   ├── ui/theme/                    # Color / Type / Shape / Theme
 │       │   │   ├── coroutine/                   # Dispatcher 提供
 │       │   │   └── utils/                       # DateUtils / CurrencyFormatter / NotificationHelper
 │       │   ├── feature/                         # 每个模块内部 data / domain / presentation 三层
-│       │   │   ├── timetable/                   # 课表（课时 / 编辑 / 冲突检测 / 滴答清单导入）
+│       │   │   ├── timetable/                   # 课表（课时 / 编辑 / 冲突检测 / 滴答清单导入 / 调课请假 / 一键生成日历事件）
 │       │   │   ├── task/                        # 任务 / 清单（四象限 / 标签 / 排序 / 重复 / 提醒）
 │       │   │   ├── calendar/                    # 日历（月周日视图 / 事件分类 / RRULE / 农历）
 │       │   │   ├── finance/                     # 记账（流水 / 分类 / 预算 / 零钱池 / 转账 / 报表 / 导入导出）
@@ -198,18 +205,19 @@ PersonalAssistant/
 
 ## 数据库概览
 
-共 **23 张表**（Room v25），主要表如下：
+共 **24 张表**（Room v26），主要表如下：
 
 | 表 | 说明 |
 |----|------|
 | `courses` | 课程本体（dayOfWeek / startTime / endTime 收窄为**主时段镜像**；semester、weeks、reminderMinutes、credit、gradePoint） |
 | `course_sessions` | 课时（courseId 外键 → courses、sortOrder、dayOfWeek、startTime/endTime 当天分钟数、teacher / location 空串 = 沿用课程级、weeks 可空 = 沿用课程级） |
 | `course_records` | 成绩记录（courseId 外键 → courses、semesterName、score 百分制、gradePoint、credit；`UNIQUE(courseId, semesterName)` = 一门课一个学期一条修读记录；重修多行） |
+| `course_session_exceptions` | 课时例外（调课 / 请假；courseId 外键 → courses、date、type 0=停课 1=改期、movedToDate、movedStartTime / movedEndTime、note；`UNIQUE(courseId, date)` = 一门课一天最多一条例外） |
 | `semesters` | 学期（name unique、startDate、endDate、isCurrent） |
 | `tasks` | 任务 = 清单项：priority、category、repeatType/repeatDays、reminderTime、manualOrder、holidayStrategy、listId、parentTaskId、amount、startAt、endAt、completedAt、isPinned |
 | `task_lists` | 清单（nameNormalized、displayName、colorHex、iconKey、sortOrder、isSystem、isArchived）；内置「收集箱」id = 1 |
 | `tags` / `task_tag_cross_ref` | 标签与任务 ↔ 标签关联 |
-| `events` | 日历事件（date、startTime、isAllDay、reminder、categoryId、rrule） |
+| `events` | 日历事件（date、startTime、isAllDay、reminder、categoryId、rrule、linkedCourseId / linkedCourseDate = 课程一键生成事件的幂等键） |
 | `event_categories` | 事件分类（name、color、iconKey、orderIndex） |
 | `transactions` | 记账流水（amount、type、categoryId、date、attachmentUri、accountId、transferAccountId、transferPairId、linkedTaskId） |
 | `categories` | 记账分类（含内置「转账」分类 `type = 2`，不进选择器） |
@@ -273,7 +281,7 @@ PersonalAssistant/
 - `POST_NOTIFICATIONS`：课程 / 任务 / 事件提醒（Android 13+ 运行时申请，已有引导 UI）
 - `RECEIVE_BOOT_COMPLETED`：开机重设 WorkManager 调度
 - `SCHEDULE_EXACT_ALARM` + `USE_EXACT_ALARM`：精确提醒
-- 备份走 Storage Access Framework 导出到本地，附件 / 头像存 `filesDir`（不申请存储权限）
+- 备份走 Storage Access Framework 导出到本地，附件 / 头像存 `filesDir`（不申请存储权限），**备份时一并打包进 ZIP**
 - PhotoPicker（`PickVisualMedia`）选图，立即拷为自有 `file://`，不需要持久化 URI 授权
 
 ---

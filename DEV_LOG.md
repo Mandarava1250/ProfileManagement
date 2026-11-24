@@ -4157,10 +4157,10 @@ UI 层所有写入先过守卫 —— 脏字符过滤掉、越界的夹回区间
 
 ---
 
-## 🚧 Phase 30 · 第三批 —— P6 课表（进行中）
+## ✅ Phase 30 · 第三批 —— P6 课表 + P8 分享
 
 > 分支：`feature/phase-30-optimize-and-extend`
-> 本批状态：**P6.0 + P6.1 已完成**；P6.2 ~ P6.5 待做
+> 本批状态：**P6.0 ~ P6.5 + P8 全部完成**；P7 备份加密见第四批，P9 收口见第五批
 
 ### 开工前先核对：计划原文与实际有 6 处对不上
 
@@ -4447,9 +4447,92 @@ for week in 1..totalWeeks:
 - `compileDebugAndroidTestKotlin` + `dexBuilderDebugAndroidTest` → BUILD SUCCESSFUL（androidTest 编译与 dex 通过，**未真跑**）
 - Room schema `app/schemas/.../26.json` 已生成，手写 DDL 与它逐字核对一致
 
-### 未做（Phase 30 P6 剩余）
+---
 
-- **P6.3** 渲染与投影：停课/改期状态位 + 网格 / 时间线 / 日历投影 / 日程流过滤
-- **P6.4** 课程 → 日历事件一键生成（Expander + UseCase + 批量写 + 幂等）
-- **P6.5** 测试：`SemesterDateResolverTest` / 例外表用例 / `Migration_25_26Test`（androidTest）
+## ✅ Phase 30 · 第四批 —— P7 备份加密与附件纳入备份
+
+**加密容器包在 ZIP 外面**
+
+容器 = 明文 ZIP 外面再包一层。文件头 8 字节魔数 `CYRNBK01` —— 明文 / 密文**分流只靠魔数**，明文老备份的路径一个字都没改。
+
+- 密钥派生：PBKDF2-HmacSHA256，100000 次迭代，**每份备份独立随机盐**
+- 加密：AES-256-GCM，独立随机 nonce
+- 免口令模式：Android Keystore 的设备密钥（不可导出、绑定设备 —— 换机后解不开，这是它的代价）
+
+**根治：两份解码清单漂移**
+
+P6.1 我加了 `course_session_exceptions` 到 `BackupManifest` 和 `BackupImporter`，**忘了 `BackupPreviewViewModel.decodePayload`** →「恢复备份 → 预览后导入」会**静默丢掉课时例外表**。
+
+P6.3 只是手工补上漏的那一张，两份清单**仍然各自维护**。这一批把解码收进 `core/backup/decode/BackupPayloadDecoder`，两边共用一份；`BackupTableCodecs` 把每张表的编解码契约收成一处。
+
+**守门测试靠实体类型比对，不靠名字**
+
+从 `BackupPayload` 的序列化描述符取出 24 个实体全限定名，跟 codec 集合比对 ——「给 payload 加了字段、忘了在 `TABLE_CODECS` 加一行」→ 两边不等 → **立刻炸**。
+
+名字对不上完全不影响（`habitCheckIns` ↔ `habit_checkins` 这类不规则无碍）。
+
+⚠️ **守门规则本身也做了自检**：用「抽掉一张表」和「多加一张表」的清单跑同一套比较逻辑，断言必须被判为不等 —— 防止将来有人把比较逻辑改坏，守门变成恒绿。
+
+**附件与头像进备份 → `FORMAT_VERSION` 5 → 6**
+
+ZIP 新增 `files/attachments/` `files/avatars/`（`manifest` / `checksums` / `data` 结构一字未动）。`attachmentUri` / `avatarUri` 改成与 ZIP 内路径同构的相对路径，导入时换回本机绝对路径 ——**库里的口径始终不变**，UI / DAO / 业务代码一个字没改。
+
+这次升版**有语义依据**：改既有字段语义才需要升版。单独把版本号改成 6 就是空升版。
+
+**老备份的原样保留**
+
+老备份里的绝对路径**原样保留** —— 老备份本来就没带文件，换算成新设备的路径只会得到一个同样不存在的文件，那是**假修复**。相对路径但格式非法（`../` 穿越等）记 null，不落一个会指向任意位置的路径。
+
+**两类缺失必须分开**
+
+`findOrphans`（磁盘有文件、库里没引用）→ **删**；`findMissingFiles`（库里有引用、磁盘没文件）→ **只报告不删** —— 后者删库才是真丢数据。
+
+**自动备份失败不再静默**
+
+`DailyAutoBackupWorker` 原来失败走 `Result.retry()`，用户完全不知道备份坏了。现在改走通知。
+
+**已知缺口（如实记）**
+
+- **Keystore 那条路没有 JVM 覆盖** —— 需要真机或 instrumented test；JVM 单测只测了容器层行为
+- `BackupPassphraseStore`（DataStore + Keystore 包装口令）同样没测
+- **加密 + 大附件有 OOM 风险** —— 加密模式要把整个 ZIP 读进内存再加密，而 P7.2 让备份带上了附件原文件（1080px JPEG，单张几十到几百 KB）。真机压测没做
+- **导入预览阶段就落盘** —— 用户预览完直接退出 → 那些文件成孤儿，24h 后被清理。没做 UI 提示
+- `avatars/` 没有周期清理链路（Phase 4 就这样），孤儿头像仍不会被自动收掉
+- 守门测试用反射读 `BackupTableCodec` 的 private 序列化器字段；按字段类型匹配，Kotlin 改字段名不会失效
+
+---
+
+## ✅ Phase 30 · 第五批 —— P9 收口
+
+**版本号统一**
+
+- `app/build.gradle.kts`：`versionCode` 5 → **6**，`versionName` `0.2.0` → **`0.3.0`**
+- `BackupFormatVersion.FORMAT_VERSION`：5 → **6**（P7.2 升的，有语义依据）
+
+全仓**只有这一处**版本号来源 —— `CrashLogger` 用 `PackageManager` 动态读，设置页本来就没写版本号，README 全文也不含版本号，都不用跟。
+
+**顺手修掉一个真的代码缺口**
+
+`CourseDao.observeBySessionDay` 的 SQL **没有学期过滤** —— 用户有多个学期时，「周三第 3 节有哪些课」会把所有学期周三第 3 节的课都查出来。
+
+补 `AND (:semester IS NULL OR c.semester = :semester)`，口径跟既有的 `CalendarRepositoryImpl.isInCurrentSemester` **逐字一致**（null 不过滤；非 null 严格相等 —— 没归学期的课不出现）。
+
+⚠️ 刻意**不用** `OR c.semester IS NULL`：那会让这个方法与日历页（`observeBySessionDays` + 内存层过滤）口径分叉 —— 两个「语义相同」的方法给出不同结果，比都不加过滤更难排查。
+
+**文档三处对不上，一次性订正**
+
+代码侧的 P6 / P7 / P8 做得很扎实，但 **README / DEV_LOG / 计划文档三份都停在开工那一刻**：16 处「文档说没有、代码有」和「代码注释说 21/23 张表、实际 24 张表」。
+
+- **README**：表数 23 → **24**（Room v25 → **v26**）、表清单补 `course_session_exceptions` 与 `events` 的两列新键、目录树补 `core/academic/` `core/share/`、功能小节补「调课请假 / 一键生成日历事件 / 分享 / 备份加密」
+- **代码注释**：`AppDatabase` 类头补第 24 张表、`BackupSerializer` 的「21 张表」订正成 24、`BackupManifest` 的「23 张表」订正、`ProfileSection` 的**用户可见文案**「清除全部数据：21 张表」→「24 张表」
+- **计划文档**：70 条 checkbox 回填（打勾 / N/A / 留白），每条勾都附注「实际实现跟计划原文的差异」—— 比如 `SemesterDateResolver` 实际落在 `core/academic/`（避免循环依赖）、批量写接口改成端口化、闹钟 id 断言被替换的理由
+
+⚠️ 计划文档在 `.cyrene/` 下，**被 gitignore** —— 那是我的内部工作区，回填只留本机，不进仓库。
+
+### 剩余与未做（如实记）
+
+- **`connectedDebugAndroidTest` 没跑** —— 本机无在线设备（AVD 是 `pm_ui36` / `pm_ui37`），只做到编译 + dex 通过。里面依赖真实 SQLite 行为的断言（迁移级联删除、UNIQUE 约束、学期过滤）**只在逻辑上成立，没在真 SQLite 上验证过**
+- **发布动作（merge Develop / merge main / push / tag）未执行** —— 按约定需要单独点头
+- **真机压测没做** —— 加密备份带大量附件的内存占用、Keystore 那条路、导入预览就落盘的副作用，都需要真机量一次
+- **头像没有周期清理链路** —— `avatars/` 至今没有孤儿回收
 
