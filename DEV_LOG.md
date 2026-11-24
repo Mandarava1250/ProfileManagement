@@ -4529,6 +4529,12 @@ ZIP 新增 `files/attachments/` `files/avatars/`（`manifest` / `checksums` / `d
 
 ⚠️ 计划文档在 `.cyrene/` 下，**被 gitignore** —— 那是我的内部工作区，回填只留本机，不进仓库。
 
+### 最终验证（收口）
+
+- `gradlew :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` → **BUILD SUCCESSFUL**
+- **1809 个 JVM 用例 / 0 失败**（166 个测试类）—— Phase 30 收口时的最终数字
+- `compileDebugAndroidTestKotlin` → BUILD SUCCESSFUL（androidTest 编译通过，**未真跑**）
+
 ### 剩余与未做（如实记）
 
 - **`connectedDebugAndroidTest` 没跑** —— 本机无在线设备（AVD 是 `pm_ui36` / `pm_ui37`），只做到编译 + dex 通过。里面依赖真实 SQLite 行为的断言（迁移级联删除、UNIQUE 约束、学期过滤）**只在逻辑上成立，没在真 SQLite 上验证过**
