@@ -143,8 +143,15 @@ class FakeCourseDao : CourseDao {
      *   语义上等价于「这门课只有主时段那一个课时」，
      *   也跟真库 `COALESCE(s.xxx, c.xxx)` 的回落分支一致。
      */
-    override fun observeBySessionDay(dayOfWeek: Int): Flow<List<CourseWithSessionRow>> =
-        flowOf(store.values.flatMap { it.sessionRows() }.filter { it.sessionDayOfWeek == dayOfWeek })
+    override fun observeBySessionDay(semester: String?, dayOfWeek: Int): Flow<List<CourseWithSessionRow>> =
+        flowOf(
+            store.values.flatMap { it.sessionRows() }
+                .filter { it.sessionDayOfWeek == dayOfWeek }
+                // Phase 30 P6.3：学期过滤（跟真库 SQL 同款口径）
+                // - semester == null → 不过滤
+                // - semester != null → 严格相等（没归学期的课不出现）
+                .filter { semester == null || it.course.semester == semester },
+        )
 
     /** Phase 28 P6：一次拿多天（语义同 [observeBySessionDay]） */
     override fun observeBySessionDays(days: List<Int>): Flow<List<CourseWithSessionRow>> =

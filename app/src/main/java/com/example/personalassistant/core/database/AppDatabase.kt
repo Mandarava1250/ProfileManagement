@@ -87,6 +87,7 @@ const val APP_DATABASE_VERSION = 26
  * 21. course_records  - 成绩记录（Phase 30：一门课的多次成绩；courseId 外键 → courses，删课连带删）
  * 22. category_budgets - 分类预算（Phase 30 记账改造：某分类某月的额度；复合外键 → categories，删分类连带删）
  * 23. recurring_expenses - 固定支出（Phase 30 记账改造：每月自动发生的支出；复合外键 → categories）
+ * 24. course_session_exceptions - 课时例外（Phase 30 P6：某门课某天的停课 / 改期；courseId 外键 → courses，(courseId, date) 唯一）
  *
  * ⚠️ schema 变更必须按以下流程：
  *   1. 修改对应 Entity

@@ -72,6 +72,30 @@ interface CourseDao {
      * ⚠️ 这里查不到「没有课时记录的老课程」—— 那种课由
      * [observeByDayOfWeek]（主时段镜像）兜底，两边合并才是完整的当天课程。
      *
+     * ## Phase 30 P6.3：加学期过滤（修 P1 遗留 R6）
+     *
+     * 改之前只有 `WHERE s.dayOfWeek = :dayOfWeek` —— **没有任何学期条件**。
+     * 用户有多个学期时，「周三第 3 节有哪些课」会把**所有学期**周三第 3 节的课
+     * 全查出来：上学期的课、下学期的课混在一起。
+     *
+     * ## 学期语义（为什么是「严格相等」而不是「OR IS NULL」）
+     *
+     * - **[semester] 为 null → 不过滤**（全部学期都返回）。
+     *   跟 `CalendarRepositoryImpl.isInCurrentSemester` 的
+     *   `currentSemesterName == null ||` 分支一致 —— 没有当前学期时，
+     *   本来就没有学期维度，不该凭空过滤掉一部分课。
+     * - **[semester] 不为 null → `c.semester = :semester` 严格相等**。
+     *   于是**课程自己没归学期**（`c.semester IS NULL`）的课**不会**出现。
+     *   这跟日历页的既有口径**逐字一致**（`isInCurrentSemester` 同款），理由也相同：
+     *   这类数据只可能来自「删掉了学期行」（外键 `ON DELETE SET NULL`）或旧备份导入 ——
+     *   它本来就「不属于任何学期」，算进当前学期反而会造出
+     *   「上学期删了但课还赖在日历上」的幽灵课程。
+     *
+     * ⚠️ 刻意**不用** `OR c.semester IS NULL`：那会让本方法与日历页
+     * （[observeBySessionDays] + 内存层 `isInCurrentSemester`）口径分叉 ——
+     * 两个「语义相同」的方法给出不同结果，比都不加过滤更难排查。
+     *
+     * @param semester 学期名；null = 不过滤（返回全部学期）
      * @param dayOfWeek 1=周一 … 7=周日
      */
     @Query(
@@ -90,15 +114,21 @@ interface CourseDao {
         FROM courses c
         INNER JOIN course_sessions s ON s.courseId = c.id
         WHERE s.dayOfWeek = :dayOfWeek
+          AND (:semester IS NULL OR c.semester = :semester)
         ORDER BY s.startTime, c.id, s.sortOrder, s.id
         """
     )
-    fun observeBySessionDay(dayOfWeek: Int): Flow<List<CourseWithSessionRow>>
+    fun observeBySessionDay(semester: String?, dayOfWeek: Int): Flow<List<CourseWithSessionRow>>
 
     /**
      * 一次拿多个 dayOfWeek 的「课程 × 课时」（月汇总用）
      *
      * 语义同 [observeBySessionDay]，只是把「某一天」换成「这若干天」。
+     *
+     * ⚠️ 本方法**没有**学期参数 —— 它的调用方（日历页）走的是
+     * 「拉全量 → 内存层用 `isInCurrentSemester` 过滤」这条路，
+     * 因为镜像兜底那条查询（`observeByDayOfWeekIn`）没有学期参数。
+     * 学期口径与 [observeBySessionDay] 一致，只是落点不同（内存层 vs SQL 层）。
      */
     @Query(
         """
