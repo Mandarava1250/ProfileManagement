@@ -81,6 +81,38 @@ class FakeCalendarRepository : CalendarRepository {
         eventsState.value = eventsState.value.filter { it.date >= date }
     }
 
+    // ===== Phase 30 P6.4：课程 → 日历事件 =====
+
+    override suspend fun addEvents(events: List<Event>): List<Long> {
+        val ids = events.map { event ->
+            val id = nextId++
+            addCount++
+            eventsState.value = eventsState.value + event.copy(
+                id = id,
+                updatedAt = System.currentTimeMillis(),
+            )
+            id
+        }
+        return ids
+    }
+
+    override suspend fun findEventsByCourse(courseId: Long): List<Event> =
+        eventsState.value.filter { it.linkedCourseId == courseId }
+
+    override suspend fun deleteEventsByCourse(courseId: Long): Int {
+        val before = eventsState.value.size
+        eventsState.value = eventsState.value.filter { it.linkedCourseId != courseId }
+        return before - eventsState.value.size
+    }
+
+    override suspend fun replaceEventsByCourse(
+        courseId: Long,
+        events: List<Event>,
+    ): List<Long> {
+        eventsState.value = eventsState.value.filter { it.linkedCourseId != courseId }
+        return addEvents(events)
+    }
+
     // ===== 联动聚合（Sub-step 2） — 占位实现 =====
 
     /**

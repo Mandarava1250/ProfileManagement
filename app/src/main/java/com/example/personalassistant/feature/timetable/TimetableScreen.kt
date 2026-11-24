@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.timetable
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,6 +101,10 @@ fun TimetableScreen(
 
     // 学期创建对话框状态。无学期时"点 +"会进这里；有学期时 SemesterSelector 菜单底部也能触发新学期。
     var showCreateSemester by remember { mutableStateOf(false) }
+
+    // Phase 30 P6.4：「生成日历事件」的模式选择框
+    // （增量 = 跳过已存在的；覆盖 = 先删后建 —— 两种模式后果差很多，不能替用户默认）
+    var showGenerateEventDialog by remember { mutableStateOf(false) }
 
     // 表头与网格共用的横向滚动状态
     val hScroll = rememberScrollState()
@@ -177,6 +185,16 @@ fun TimetableScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "课表设置",
+                            )
+                        }
+                        // Phase 30 P6.4：把当前学期的课一键生成成日历事件
+                        // 点开对话框选模式（增量 / 覆盖）——
+                        // 这版 Material3 的 IconButton 没有 onLongClick 重载，
+                        // 用 combinedClickable 硬凑会让这颗按钮的触控区 / 涟漪跟旁边两颗不一致。
+                        IconButton(onClick = { showGenerateEventDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.EventAvailable,
+                                contentDescription = "生成日历事件",
                             )
                         }
                     },
@@ -334,6 +352,92 @@ fun TimetableScreen(
             },
         )
     }
+
+    // Phase 30 P6.4：「生成日历事件」的模式选择框。
+    // 与 SemesterCreateDialog 平级 —— 弹窗自己开窗口，不塞进 Scaffold 的内容区。
+    if (showGenerateEventDialog) {
+        GenerateEventModeDialog(
+            onDismiss = { showGenerateEventDialog = false },
+            onIncremental = {
+                showGenerateEventDialog = false
+                viewModel.generateCalendarEvents(overwrite = false)
+            },
+            onOverwrite = {
+                showGenerateEventDialog = false
+                viewModel.generateCalendarEvents(overwrite = true)
+            },
+        )
+    }
+}
+
+/**
+ * Phase 30 P6.4：选生成模式（增量 / 覆盖）
+ *
+ * ## 为什么一定要问
+ *
+ * 两种模式的**后果差很多**，不能替用户默认：
+ * - **增量**：只补没有的，已存在的跳过 —— 点了不会破坏任何东西
+ * - **覆盖**：先删掉这些课已有的事件，再按现在的课表重建 ——
+ *   课表改过（加了一节课时 / 改了时间）时只有它能反映出来，但它会**删掉旧事件**
+ *
+ * 之前试过「点 = 增量、长按 = 覆盖」，但这版 Material3 的 IconButton 没有
+ * `onLongClick` 重载，用 `combinedClickable` 硬凑的话这颗按钮的触控区 / 涟漪
+ * 跟旁边两颗 IconButton 不一致 —— 顶栏三个按钮长得不一样，看着就是 bug。
+ * 所以改成显式的对话框：让用户看得见自己在选什么。
+ */
+@Composable
+private fun GenerateEventModeDialog(
+    onDismiss: () -> Unit,
+    onIncremental: () -> Unit,
+    onOverwrite: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("生成日历事件") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "把当前学期的课写进日历。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                // 两个模式各占一行：标题 + 一句说明
+                // （说明写在标题下面 —— 光看「增量生成」四个字，用户猜不出差别在哪）
+                TextButton(
+                    onClick = onIncremental,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        Text("增量生成", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "跳过已经存在的事件，只补没有的",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onOverwrite,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        Text("覆盖生成", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "先删掉这些课已有的事件，再按现在的课表重建",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

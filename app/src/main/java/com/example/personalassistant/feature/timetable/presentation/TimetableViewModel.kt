@@ -5,6 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.core.utils.DateUtils
+// Phase 30 P6.4：把课表生成成日历事件。
+//
+// ⚠️ 这里依赖的是**课表侧的端口接口**，不是日历侧的实现 ——
+// 端口定义在使用方（课表），实现与绑定都在提供方（日历），
+// 于是整个模块里只有 calendar → timetable 这一个依赖方向。
+// 见 [com.example.personalassistant.feature.timetable.domain.CourseEventGenerator]。
+import com.example.personalassistant.feature.timetable.domain.CourseEventGenerator
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseConflict
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
@@ -61,6 +68,8 @@ class TimetableViewModel @Inject constructor(
     private val observeTimeSlotSchedule: ObserveTimeSlotScheduleUseCase,
     private val saveTimeSlotSchedule: SaveTimeSlotScheduleUseCase,
     private val resetTimeSlotSchedule: ResetTimeSlotScheduleUseCase,
+    // Phase 30 P6.4：把当前学期的课一键生成成日历事件（端口，实现在日历侧）
+    private val courseEventGenerator: CourseEventGenerator,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -173,6 +182,41 @@ class TimetableViewModel @Inject constructor(
     /** 回到当前周 */
     fun jumpToCurrentWeek() {
         _manualWeekNumber.value = null
+    }
+
+    /**
+     * Phase 30 P6.4：把当前学期的课一键生成成日历事件
+     *
+     * @param overwrite true = 覆盖模式（先删掉这几门课已有的事件再重写）——
+     *   课表改了（加了一节课时 / 改了时间）但事件还是旧的，就得用覆盖才能反映出来
+     */
+    fun generateCalendarEvents(overwrite: Boolean = false) {
+        viewModelScope.launch {
+            val semesterName = uiState.value.currentSemester?.name
+            if (semesterName == null) {
+                _errorMessage.value = "没有当前学期，无法生成日历事件"
+                return@launch
+            }
+            runCatching {
+                // 具体怎么展开、怎么去重、写到哪张表 —— 日历侧的事。
+                // 这里只调端口拿三个计数回来。
+                courseEventGenerator.generate(semesterName, overwrite)
+            }.onSuccess { result ->
+                _errorMessage.value = if (overwrite) {
+                    buildString {
+                        append("已覆盖生成 ${result.created} 个日历事件")
+                        if (result.overwritten > 0) append("（替换掉 ${result.overwritten} 个旧事件）")
+                    }
+                } else {
+                    buildString {
+                        append("已生成 ${result.created} 个日历事件")
+                        if (result.skipped > 0) append("，跳过 ${result.skipped} 个（已存在）")
+                    }
+                }
+            }.onFailure {
+                _errorMessage.value = it.message ?: "生成日历事件失败"
+            }
+        }
     }
 
     // ==================== Phase 26：双视图 ====================

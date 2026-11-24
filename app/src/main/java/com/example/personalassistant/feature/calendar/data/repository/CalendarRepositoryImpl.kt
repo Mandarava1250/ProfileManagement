@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
+import androidx.room.withTransaction
 import com.example.personalassistant.core.academic.SemesterDateResolver
+import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.mapper.buildCoursesByDay
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -58,6 +61,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class CalendarRepositoryImpl @Inject constructor(
+    // Phase 30 P6.4：批量写 / 删改要用事务（`withTransaction` 需要真 Room 实例）
+    private val appDatabase: AppDatabase,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
     private val courseDao: CourseDao,
@@ -104,6 +109,49 @@ class CalendarRepositoryImpl @Inject constructor(
 
     override suspend fun deleteEventsBefore(date: Long) {
         eventDao.deleteBefore(date)
+    }
+
+    // ===== Phase 30 P6.4：课程 → 日历事件 =====
+
+    /**
+     * 批量写入（一个事务）
+     *
+     * 一学期 100-200 个课次 —— 逐条 [addEvent] 就是 100-200 次事务，
+     * 中途失败会留下「写了一半」的日历。这里整批一个事务，要么全成要么全回滚。
+     */
+    override suspend fun addEvents(events: List<Event>): List<Long> = withContext(dispatcher) {
+        if (events.isEmpty()) return@withContext emptyList()
+        appDatabase.withTransaction {
+            eventDao.insertAll(events.map { it.toEntity() })
+        }
+    }
+
+    override suspend fun findEventsByCourse(courseId: Long): List<Event> = withContext(dispatcher) {
+        eventDao.getByLinkedCourse(courseId).map { it.toDomain() }
+    }
+
+    override suspend fun deleteEventsByCourse(courseId: Long): Int = withContext(dispatcher) {
+        eventDao.deleteByLinkedCourse(courseId)
+    }
+
+    /**
+     * 用一批新事件替换某门课已有的事件（删 + 插，一个事务）
+     *
+     * ⚠️ 删除和写入**必须原子** —— 分成两步的话，中途失败会留下
+     * 「这门课的事件没了但没重建」的状态，用户一学期的课从日历上凭空消失。
+     */
+    override suspend fun replaceEventsByCourse(
+        courseId: Long,
+        events: List<Event>,
+    ): List<Long> = withContext(dispatcher) {
+        appDatabase.withTransaction {
+            eventDao.deleteByLinkedCourse(courseId)
+            if (events.isEmpty()) {
+                emptyList()
+            } else {
+                eventDao.insertAll(events.map { it.toEntity() })
+            }
+        }
     }
 
     // ===== 联动聚合（Sub-step 2） =====

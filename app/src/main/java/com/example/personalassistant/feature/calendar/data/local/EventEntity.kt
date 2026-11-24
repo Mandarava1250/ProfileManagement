@@ -18,7 +18,8 @@ import kotlinx.serialization.Serializable
     indices = [
         Index("date"),
         Index(value = ["date", "startTime"]),
-        // Phase 30 P6：「课程 → 日历事件」的幂等键 —— 按 (课程, 那一天) 查重
+        // Phase 30 P6：「课程 → 日历事件」的幂等键 —— 按 (课程, 这一节课的**原定时刻**) 查重
+        // （不是「那一天」—— 同一天两节课要能各占一个键，靠的就是时刻里的分钟数）
         Index(value = ["linkedCourseId", "linkedCourseDate"])
     ]
 )

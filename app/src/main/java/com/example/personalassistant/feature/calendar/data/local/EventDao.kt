@@ -14,8 +14,16 @@ interface EventDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(event: EventEntity): Long
 
+    /**
+     * 批量插入（**一个事务**）
+     *
+     * Room 的 list 版 `@Insert` 本身就是一次事务 —— 一学期 100-200 个事件
+     * 一次写完，中途失败整批回滚，不会留下「写了一半」的日历。
+     *
+     * @return 新行 id（与入参同序）
+     */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(events: List<EventEntity>)
+    suspend fun insertAll(events: List<EventEntity>): List<Long>
 
     @Update
     suspend fun update(event: EventEntity)
@@ -109,4 +117,25 @@ interface EventDao {
      */
     @Query("DELETE FROM events")
     suspend fun clearAll(): Int
+
+    // ===== Phase 30 P6.4：课程 → 日历事件 =====
+
+    /**
+     * 某门课生成的全部事件（幂等检查用）
+     *
+     * 走 `(linkedCourseId, linkedCourseDate)` 复合索引 —— 幂等键就是这两列。
+     *
+     * ⚠️ 用户手建的事件 `linkedCourseId` 是 null，**不在结果里** ——
+     * 「覆盖生成」不该把用户自己建的事件删掉。
+     */
+    @Query("SELECT * FROM events WHERE linkedCourseId = :courseId ORDER BY date ASC, startTime ASC")
+    suspend fun getByLinkedCourse(courseId: Long): List<EventEntity>
+
+    /**
+     * 删掉某门课生成的全部事件（覆盖模式用）
+     *
+     * @return 实际删掉的行数
+     */
+    @Query("DELETE FROM events WHERE linkedCourseId = :courseId")
+    suspend fun deleteByLinkedCourse(courseId: Long): Int
 }

@@ -90,6 +90,46 @@ interface CalendarRepository {
      */
     suspend fun deleteEventsBefore(date: Long)
 
+    // ===== Phase 30 P6.4：课程 → 日历事件 =====
+
+    /**
+     * 批量写入事件（**一个事务**）
+     *
+     * 为什么不能逐条调 [addEvent]：一学期 100-200 个课次 = 100-200 次事务，
+     * 中途失败会留下「写了一半」的日历 —— 用户看到一半课有事件、一半没有。
+     * 这里整批要么全成功要么全回滚。
+     *
+     * @return 落库后的行 id（与入参同序）
+     */
+    suspend fun addEvents(events: List<Event>): List<Long>
+
+    /**
+     * 某门课生成的全部事件（幂等检查用）
+     *
+     * 事件带 `linkedCourseId` —— 用户手建的事件这个字段是 null，不受影响。
+     */
+    suspend fun findEventsByCourse(courseId: Long): List<Event>
+
+    /**
+     * 删掉某门课生成的全部事件
+     *
+     * @return 实际删掉的事件数
+     */
+    suspend fun deleteEventsByCourse(courseId: Long): Int
+
+    /**
+     * 用一批新事件**替换**某门课已有的事件（删 + 插，**一个事务**）
+     *
+     * 「课程 → 日历事件」的覆盖模式用这个：课表改了（加了一节课时 / 改了时间），
+     * 旧的事件已经是过期的，必须先删掉再重写。
+     *
+     * ⚠️ 删除和写入**必须原子** —— 分成两步的话，中途失败会留下
+     * 「这门课的事件没了但没重建」的状态，用户一学期的课从日历上凭空消失。
+     *
+     * @return 新写入的行 id
+     */
+    suspend fun replaceEventsByCourse(courseId: Long, events: List<Event>): List<Long>
+
     // ===== 联动聚合（Sub-step 2） =====
 
     /**

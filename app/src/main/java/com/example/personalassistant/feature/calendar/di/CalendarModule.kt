@@ -1,9 +1,11 @@
 package com.example.personalassistant.feature.calendar.di
 
+import com.example.personalassistant.feature.calendar.data.CalendarCourseEventGenerator
 import com.example.personalassistant.feature.calendar.data.reminder.EventAlarmManagerReminderScheduler
 import com.example.personalassistant.feature.calendar.data.repository.CalendarRepositoryImpl
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarRepository
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
+import com.example.personalassistant.feature.timetable.domain.CourseEventGenerator
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -45,6 +47,22 @@ abstract class CalendarModule {
     abstract fun bindEventReminderScheduler(
         impl: EventAlarmManagerReminderScheduler,
     ): ReminderScheduler
+
+    /**
+     * Phase 30 P6.4：课表侧端口 [CourseEventGenerator] 的绑定
+     *
+     * ⚠️ **绑定放在日历侧，不是课表侧** —— 这是端口化的要点：
+     * 端口接口住在**使用方**（课表），但实现和绑定都住在**提供方**（日历）。
+     * 于是 Hilt 图里只有 `calendar → timetable` 这一个方向，
+     * 不会出现 `timetable → calendar` 的反向依赖（那会跟 calendar → timetable 构成环）。
+     *
+     * 课表的 `TimetableViewModel` 只注入这个接口，编译期就看不见日历侧的任何类型。
+     */
+    @Binds
+    @Singleton
+    abstract fun bindCourseEventGenerator(
+        impl: CalendarCourseEventGenerator,
+    ): CourseEventGenerator
 
     companion object {
         const val NAMED_EVENT = "eventReminderScheduler"
