@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPreview
 import com.example.personalassistant.core.backup.model.ImportStrategy
 import com.example.personalassistant.core.backup.model.TableDiff
@@ -151,11 +152,20 @@ fun BackupPreviewScreen(
                     onConfirm = viewModel::confirmImport,
                 )
                 is BackupPreviewViewModel.PreviewUiState.Error -> {
+                    // Phase 30 P7.1：加密相关的错误要给**能行动**的提示 ——
+                    // 「这个备份需要口令」和「口令不对」是两回事。
+                    // ⚠️ stringResource 不能在 LaunchedEffect 里调 —— 那不是 composable 上下文，
+                    //    所以先在这里取好再传进去。
+                    val needPassphrase = stringResource(R.string.backup_encryption_need_passphrase)
+                    val wrongPassphrase = stringResource(R.string.backup_encryption_wrong_passphrase)
                     CenterLoading()
                     LaunchedEffect(s) {
-                        snackbarHostState.showSnackbar(
-                            "解析失败：${s.message ?: s.error.name}"
-                        )
+                        val text = when (s.error) {
+                            BackupError.PASSPHRASE_REQUIRED -> needPassphrase
+                            BackupError.DECRYPT_FAILED -> wrongPassphrase
+                            else -> "解析失败：${s.message ?: s.error.name}"
+                        }
+                        snackbarHostState.showSnackbar(text)
                     }
                 }
                 is BackupPreviewViewModel.PreviewUiState.Imported -> CenterLoading()

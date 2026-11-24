@@ -19,6 +19,14 @@ object NotificationHelper {
     const val CHANNEL_FINANCE = "channel_finance"
 
     /**
+     * Phase 30 P7.1：备份相关通知（目前只有「自动备份失败」）。
+     *
+     * 单独一个渠道而不是塞进 [CHANNEL_FINANCE]：备份失败是**数据安全**问题，
+     * 跟「零钱池刷新」混在一起会被用户当成日常噪音划掉。
+     */
+    const val CHANNEL_BACKUP = "channel_backup"
+
+    /**
      * 发送一条通知
      *
      * @param context Context

@@ -23,11 +23,19 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.R
+import com.example.personalassistant.core.backup.crypto.BackupEncryptionMode
 import com.example.personalassistant.feature.settings.BackupPreferencesUi
+import com.example.personalassistant.feature.settings.dialogs.BackupEncryptionDialog
 import com.example.personalassistant.feature.settings.theme.ThemeMode
 import com.example.personalassistant.feature.settings.theme.ThemePreferences
 
@@ -52,10 +60,17 @@ fun ProfileSection(
     onBackupNow: () -> Unit,
     onPreviewRestore: () -> Unit,
     onQuickRestore: () -> Unit,
+    // ===== Phase 30 P7.1：备份加密 =====
+    onEnablePassphraseEncryption: (String, String) -> Unit,
+    onEnableDeviceKeyEncryption: () -> Unit,
+    onDisableBackupEncryption: () -> Unit,
     resetRunning: Boolean,
     onRequestReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 开启加密的弹窗（开关拨到「开」时弹出来让用户选模式 / 设口令）
+    var showEncryptionDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -206,6 +221,55 @@ fun ProfileSection(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+                // ===== Phase 30 P7.1：备份加密 =====
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.backup_encryption_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = when {
+                                !backupState.encryptionEnabled ->
+                                    stringResource(R.string.backup_encryption_desc_off)
+                                backupState.encryptionMode == BackupEncryptionMode.DEVICE_KEY ->
+                                    stringResource(R.string.backup_encryption_desc_device_key)
+                                backupState.encryptionHasPassphrase ->
+                                    stringResource(R.string.backup_encryption_desc_passphrase)
+                                else ->
+                                    stringResource(R.string.backup_encryption_desc_passphrase_missing)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(
+                        checked = backupState.encryptionEnabled,
+                        onCheckedChange = { enabled ->
+                            // 开启要选模式（口令 / 免口令），关掉直接关
+                            if (enabled) showEncryptionDialog = true else onDisableBackupEncryption()
+                        },
+                    )
+                }
+
+                // 已开启但还没设口令 → 给一个「设置口令」的入口
+                if (backupState.encryptionEnabled &&
+                    backupState.encryptionMode == BackupEncryptionMode.PASSPHRASE &&
+                    !backupState.encryptionHasPassphrase
+                ) {
+                    Spacer8()
+                    OutlinedButton(
+                        onClick = { showEncryptionDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.backup_encryption_set_passphrase))
+                    }
+                }
+
+                Spacer8()
+
                 // 立即备份
                 Button(
                     onClick = onBackupNow,
@@ -285,6 +349,22 @@ fun ProfileSection(
                 }
             }
         }
+    }
+
+    // ===== Phase 30 P7.1：开启备份加密的弹窗 =====
+    if (showEncryptionDialog) {
+        BackupEncryptionDialog(
+            initialMode = backupState.encryptionMode,
+            onConfirmPassphrase = { passphrase, confirm ->
+                showEncryptionDialog = false
+                onEnablePassphraseEncryption(passphrase, confirm)
+            },
+            onConfirmDeviceKey = {
+                showEncryptionDialog = false
+                onEnableDeviceKeyEncryption()
+            },
+            onDismiss = { showEncryptionDialog = false },
+        )
     }
 }
 

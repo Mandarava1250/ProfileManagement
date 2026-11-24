@@ -127,6 +127,14 @@ class PersonalAssistantApp : Application(), Configuration.Provider {
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "零钱池刷新、月度报表等"
+            },
+            // Phase 30 P7.1：备份失败提醒（默认重要度 —— 数据安全不容错过）
+            NotificationChannel(
+                NotificationHelper.CHANNEL_BACKUP,
+                "备份提醒",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "自动备份失败等提醒"
             }
         ).forEach { nm.createNotificationChannel(it) }
     }

@@ -1,6 +1,8 @@
 package com.example.personalassistant.core.backup.importer
 
 import androidx.room.withTransaction
+import com.example.personalassistant.core.backup.crypto.BackupContainerReader
+import com.example.personalassistant.core.backup.decode.BackupPayloadDecoder
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupPreview
@@ -53,8 +55,8 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
 import com.example.personalassistant.feature.profile.data.local.UserProfileDao
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
@@ -106,13 +108,27 @@ class BackupImporter @Inject constructor(
     private val currentAccountRepository: CurrentAccountRepository,
     @com.example.personalassistant.core.backup.di.BackupJson
     private val json: Json,
+    private val containerReader: BackupContainerReader,
 ) : IBackupImporter {
 
     /**
-     * 主入口：从输入流读取 ZIP，校验后写入 Room
+     * 主入口：从输入流读取备份，校验后写入 Room
+     *
+     * ## Phase 30 P7.1：解密放在最前面
+     * [containerReader] 负责「读文件 → 判断明文/密文 → 必要时解密 → 给出明文 ZIP 字节」。
+     * - 明文老备份：字节**原样**通过，后面一个字都不改；
+     * - 密文备份：先解密成明文 ZIP，再走原来那套校验 / 解码 / 写库。
+     *
+     * ⚠️ 解密**必须在 Room 事务外** —— 先在内存里把明文 ZIP 拿到手，
+     * 后面才开事务写库。解密 + 写库放同一个事务里 = 整个加密包进 SQLite 事务，
+     * 大文件直接把库卡死。
      */
     suspend fun import(inputStream: InputStream): BackupResult<BackupPayload> {
-        val zipIn = ZipInputStream(inputStream)
+        val plainZip = when (val result = containerReader.readPlainZip(inputStream)) {
+            is BackupResult.Failure -> return result
+            is BackupResult.Success -> result.value
+        }
+        val zipIn = ZipInputStream(ByteArrayInputStream(plainZip))
         val validation = try {
             validator.validateAndExtract(zipIn)
         } catch (t: Throwable) {
@@ -130,118 +146,12 @@ class BackupImporter @Inject constructor(
 
     private suspend fun importValidatedBundle(bundle: ValidationBundle): BackupResult<BackupPayload> {
         // ===== 解码各表 JSON 字节 =====
+        //
+        // Phase 30 P7.1：解码清单收拢到 [BackupPayloadDecoder] —— 整表替换与
+        // 「预览后导入」两条路径共用同一份表清单（以前各自维护一份，
+        // P6.1 加 course_session_exceptions 时漏改一处，预览路径静默丢表）。
         val payload = try {
-            BackupPayload(
-                // Phase 3：账户表（旧备份缺这个条目 → decodeTable 返回空列表，走兼容分支）
-                userProfiles = decodeTable(
-                    bundle.tableBytes["user_profiles"],
-                    ListSerializer(UserProfileEntity.serializer()),
-                ),
-                semesters = decodeTable(
-                    bundle.tableBytes["semesters"],
-                    ListSerializer(SemesterEntity.serializer()),
-                ),
-                courses = decodeTable(
-                    bundle.tableBytes["courses"],
-                    ListSerializer(CourseEntity.serializer()),
-                ),
-                // Phase 28 P2：课时表（旧备份缺这个条目 → decodeTable 返回空列表）
-                courseSessions = decodeTable(
-                    bundle.tableBytes["course_sessions"],
-                    ListSerializer(CourseSessionEntity.serializer()),
-                ),
-                // Phase 30：成绩记录表（旧备份缺这个条目 → decodeTable 返回空列表）
-                courseRecords = decodeTable(
-                    bundle.tableBytes["course_records"],
-                    ListSerializer(CourseRecordEntity.serializer()),
-                ),
-                // Phase 30 P6：课时例外表（旧备份缺这个条目 → decodeTable 返回空列表）
-                courseSessionExceptions = decodeTable(
-                    bundle.tableBytes["course_session_exceptions"],
-                    ListSerializer(CourseSessionExceptionEntity.serializer()),
-                ),
-                tags = decodeTable(
-                    bundle.tableBytes["tags"],
-                    ListSerializer(TagEntity.serializer()),
-                ),
-                // Phase 16：清单表（旧备份缺这个条目 → decodeTable 返回空列表，走兼容分支）
-                taskLists = decodeTable(
-                    bundle.tableBytes["task_lists"],
-                    ListSerializer(TaskListEntity.serializer()),
-                ),
-                tasks = decodeTable(
-                    bundle.tableBytes["tasks"],
-                    ListSerializer(TaskEntity.serializer()),
-                ),
-                taskTagCrossRefs = decodeTable(
-                    bundle.tableBytes["task_tag_cross_ref"],
-                    ListSerializer(TaskTagCrossRef.serializer()),
-                ),
-                events = decodeTable(
-                    bundle.tableBytes["events"],
-                    ListSerializer(EventEntity.serializer()),
-                ),
-                // Phase 16：日历事件分类（旧备份缺这个条目 → decodeTable 返回空列表）
-                eventCategories = decodeTable(
-                    bundle.tableBytes["event_categories"],
-                    ListSerializer(EventCategoryEntity.serializer()),
-                ),
-                categories = decodeTable(
-                    bundle.tableBytes["categories"],
-                    ListSerializer(CategoryEntity.serializer()),
-                ),
-                // Phase 30 记账改造：分类预算表（旧备份缺这个条目 → decodeTable 返回空列表）
-                categoryBudgets = decodeTable(
-                    bundle.tableBytes["category_budgets"],
-                    ListSerializer(CategoryBudgetEntity.serializer()),
-                ),
-                // Phase 30 记账改造：固定支出表（旧备份缺这个条目 → decodeTable 返回空列表）
-                recurringExpenses = decodeTable(
-                    bundle.tableBytes["recurring_expenses"],
-                    ListSerializer(RecurringExpenseEntity.serializer()),
-                ),
-                monthlyBudgets = decodeTable(
-                    bundle.tableBytes["monthly_budgets"],
-                    ListSerializer(MonthlyBudgetEntity.serializer()),
-                ),                dailyPools = decodeTable(
-                    bundle.tableBytes["daily_pools"],
-                    ListSerializer(DailyPoolEntity.serializer()),
-                ),
-                transactions = decodeTable(
-                    bundle.tableBytes["transactions"],
-                    ListSerializer(TransactionEntity.serializer()),
-                ),
-                // Phase 8 Sub-step 7：节假日表
-                holidays = decodeTable(
-                    bundle.tableBytes["holidays"],
-                    ListSerializer(HolidayEntity.serializer()),
-                ),
-                // Phase 16：「我」档案（旧备份缺这个条目 → decodeTable 返回空列表）
-                studentProfile = decodeTable(
-                    bundle.tableBytes["student_profile"],
-                    ListSerializer(StudentProfileEntity.serializer()),
-                ),
-                // Phase 23：习惯本体（旧备份缺这个条目 → decodeTable 返回空列表）
-                habits = decodeTable(
-                    bundle.tableBytes["habits"],
-                    ListSerializer(HabitEntity.serializer()),
-                ),
-                // Phase 23：习惯打卡记录（旧备份缺这个条目 → decodeTable 返回空列表）
-                habitCheckIns = decodeTable(
-                    bundle.tableBytes["habit_checkins"],
-                    ListSerializer(HabitCheckInEntity.serializer()),
-                ),
-                // 批次 C：零钱池（旧备份缺这个条目 → decodeTable 返回空列表）
-                coinPools = decodeTable(
-                    bundle.tableBytes["coin_pools"],
-                    ListSerializer(CoinPoolEntity.serializer()),
-                ),
-                // 批次 D：零钱池结算流水（旧备份缺这个条目 → decodeTable 返回空列表）
-                coinPoolSettlements = decodeTable(
-                    bundle.tableBytes["coin_pool_settlements"],
-                    ListSerializer(CoinPoolSettlementEntity.serializer()),
-                ),
-            )
+            BackupPayloadDecoder.decode(bundle.tableBytes, json)
         } catch (t: Throwable) {
             return BackupResult.Failure(
                 BackupError.SERIALIZATION_FAILED,
@@ -565,14 +475,6 @@ class BackupImporter @Inject constructor(
         if (accounts.none { it.id == current }) {
             currentAccountRepository.setCurrentAccountId(accounts.first().id)
         }
-    }
-
-    private fun <T> decodeTable(
-        bytes: ByteArray?,
-        serializer: kotlinx.serialization.KSerializer<List<T>>,
-    ): List<T> {
-        if (bytes == null) return emptyList()
-        return json.decodeFromString(serializer, bytes.toString(Charsets.UTF_8))
     }
 
     // ==================== Phase 8 Sub-step 4'（plan 8f'）：合并模式 ====================

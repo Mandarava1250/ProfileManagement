@@ -2,6 +2,8 @@ package com.example.personalassistant.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.backup.crypto.BackupEncryptionMode
+import com.example.personalassistant.core.backup.crypto.BackupPassphraseStore
 import com.example.personalassistant.core.backup.di.BackupWorkerScheduler
 import com.example.personalassistant.core.backup.exporter.BackupExporter
 import com.example.personalassistant.core.backup.importer.BackupImporter
@@ -75,6 +77,8 @@ class SettingsViewModel @Inject constructor(
     private val setAccountAvatar: SetAccountAvatarUseCase,
     private val resetRepository: ResetRepository,
     private val categoryBudgetSettings: CategoryBudgetSettings,
+    // Phase 30 P7.1：备份加密的口令 / 密钥存取
+    private val passphraseStore: BackupPassphraseStore,
 ) : ViewModel() {
 
     /** 主题偏好快照（mode + dynamicColor） */
@@ -463,7 +467,10 @@ class SettingsViewModel @Inject constructor(
                 return@launch
             }
             val payload = (payloadResult as BackupResult.Success).value
-            val result = withContext(Dispatchers.IO) { exporter.export(payload, outputStream) }
+            // Phase 30 P7.1：按当前加密设置导出。
+            // ⚠️ 拿不到密钥时 exporter 会直接失败（不会退化成明文备份）。
+            val encryption = passphraseStore.currentEncryption()
+            val result = withContext(Dispatchers.IO) { exporter.export(payload, outputStream, encryption) }
             when (result) {
                 is BackupResult.Success -> {
                     repository.setLastBackupAt(System.currentTimeMillis())
@@ -475,6 +482,63 @@ class SettingsViewModel @Inject constructor(
                     onComplete(false)
                 }
             }
+        }
+    }
+
+    // ==================== Phase 30 P7.1：备份加密设置 ====================
+
+    /**
+     * 开启「口令加密」。
+     *
+     * @param passphrase 用户输入的口令（**不落明文**）
+     * @param confirm 二次确认的口令
+     */
+    fun enablePassphraseEncryption(passphrase: String, confirm: String) {
+        viewModelScope.launch {
+            when {
+                passphrase.isBlank() -> {
+                    _statusMessage.value = "口令不能为空"
+                }
+                passphrase != confirm -> {
+                    _statusMessage.value = "两次输入的口令不一致"
+                }
+                passphrase.length < MIN_PASSPHRASE_LENGTH -> {
+                    _statusMessage.value = "口令至少需要 $MIN_PASSPHRASE_LENGTH 位"
+                }
+                else -> {
+                    val ok = passphraseStore.enableWithPassphrase(passphrase.toCharArray())
+                    _statusMessage.value = if (ok) {
+                        "已开启备份加密（口令模式）"
+                    } else {
+                        "开启失败：无法访问系统密钥库"
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 开启「免口令加密」（Android Keystore 设备密钥）。
+     *
+     * 这种备份**只能在这台设备上恢复** —— 密钥在 Keystore 里，换设备就没了。
+     * 所以 UI 上要写清楚。
+     */
+    fun enableDeviceKeyEncryption() {
+        viewModelScope.launch {
+            val ok = passphraseStore.enableWithDeviceKey()
+            _statusMessage.value = if (ok) {
+                "已开启备份加密（免口令，仅本机密钥）"
+            } else {
+                "开启失败：无法访问系统密钥库"
+            }
+        }
+    }
+
+    /** 关闭备份加密（以后备份都是明文 ZIP；已有的加密备份不受影响） */
+    fun disableBackupEncryption() {
+        viewModelScope.launch {
+            passphraseStore.disable()
+            _statusMessage.value = "已关闭备份加密"
         }
     }
 
@@ -495,18 +559,22 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * 合并 autoBackup + folderUri + lastBackupAt 三个 Flow 成一个 UI 状态
+     * 合并 autoBackup + folderUri + lastBackupAt + 加密设置 成一个 UI 状态
      */
     private fun combineBackupFlows(): kotlinx.coroutines.flow.Flow<BackupPreferencesUi> =
         kotlinx.coroutines.flow.combine(
             repository.autoBackupEnabled,
             repository.backupFolderUri,
             repository.lastBackupAt,
-        ) { enabled, uri, lastAt ->
+            passphraseStore.settings,
+        ) { enabled, uri, lastAt, encryption ->
             BackupPreferencesUi(
                 autoBackupEnabled = enabled,
                 backupFolderUri = uri,
                 lastBackupAt = lastAt,
+                encryptionEnabled = encryption.enabled,
+                encryptionMode = encryption.mode,
+                encryptionHasPassphrase = encryption.hasPassphrase,
             )
         }
 
@@ -540,9 +608,21 @@ data class BackupPreferencesUi(
     val autoBackupEnabled: Boolean = false,
     val backupFolderUri: String = "",
     val lastBackupAt: Long = 0L,
+    // ===== Phase 30 P7.1：备份加密 =====
+    /** 备份是否加密 */
+    val encryptionEnabled: Boolean = false,
+    /** 加密模式：口令 / 免口令（本机密钥） */
+    val encryptionMode: BackupEncryptionMode = BackupEncryptionMode.PASSPHRASE,
+    /** 是否已经设置过口令（口令模式下用来提示「还没设口令」） */
+    val encryptionHasPassphrase: Boolean = false,
 ) {
     val hasFolderSelected: Boolean get() = backupFolderUri.isNotBlank()
     val neverBackedUp: Boolean get() = lastBackupAt == 0L
+
+    /** 加密已开但没设口令 → 不能备份（宁可失败也不要写出明文） */
+    val encryptionReady: Boolean
+        get() = !encryptionEnabled ||
+            (encryptionMode == BackupEncryptionMode.DEVICE_KEY || encryptionHasPassphrase)
 }
 
 /**
@@ -567,3 +647,12 @@ data class HolidayPreferencesUi(
     val needsSync: Boolean
         get() = maxYear != null && currentYear > maxYear
 }
+
+/**
+ * Phase 30 P7.1：备份口令的最短长度。
+ *
+ * 6 位是「能挡住随手翻看」的下限 —— 再短就基本等于没有口令
+ * （4 位数字只有 1 万种组合，拿到密文的人暴力枚举一下就破了）。
+ * 真正的强度还是要靠用户自己用长口令，这里只是拦住明显太弱的。
+ */
+private const val MIN_PASSPHRASE_LENGTH = 6

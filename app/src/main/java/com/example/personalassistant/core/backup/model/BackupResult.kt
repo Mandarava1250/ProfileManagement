@@ -46,6 +46,18 @@ enum class BackupError {
     /** 数据库写入失败（事务回滚）*/
     IMPORT_FAILED,
 
+    // ===== 加密（Phase 30 P7.1）=====
+    /**
+     * 备份是加密的，但当前设备拿不到对应密钥
+     * （口令没设 / Keystore 密钥失效 / 备份是别的设备用设备密钥做的）。
+     *
+     * 单独一个码，不跟 [DECRYPT_FAILED] 混：前者是「你得给我口令」，
+     * 后者是「你给的口令不对」—— UI 提示要不一样。
+     */
+    PASSPHRASE_REQUIRED,
+    /** 解密失败（GCM tag 校验不过 = 口令不对或文件被改过）*/
+    DECRYPT_FAILED,
+
     // ===== 偏好 =====
     /** DataStore 读写失败 */
     PREF_READ_FAILED,

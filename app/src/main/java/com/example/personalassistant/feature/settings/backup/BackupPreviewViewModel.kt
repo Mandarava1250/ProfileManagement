@@ -3,6 +3,8 @@ package com.example.personalassistant.feature.settings.backup
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.backup.crypto.BackupContainerReader
+import com.example.personalassistant.core.backup.decode.BackupPayloadDecoder
 import com.example.personalassistant.core.backup.diff.BackupDiffCalculator
 import com.example.personalassistant.core.backup.importer.IBackupImporter
 import com.example.personalassistant.core.backup.model.BackupError
@@ -15,30 +17,6 @@ import com.example.personalassistant.core.backup.model.TableDiff
 import com.example.personalassistant.core.backup.snapshot.BackupSnapshotProvider
 import com.example.personalassistant.core.backup.validator.IBackupValidator
 import com.example.personalassistant.core.backup.validator.ValidationBundle
-import com.example.personalassistant.core.holiday.model.HolidayEntity
-import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
-import com.example.personalassistant.feature.calendar.data.local.EventEntity
-import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
-import com.example.personalassistant.feature.finance.data.local.CategoryEntity
-import com.example.personalassistant.feature.finance.data.local.CoinPoolEntity
-import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementEntity
-import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
-import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
-import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
-import com.example.personalassistant.feature.finance.data.local.TransactionEntity
-import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
-import com.example.personalassistant.feature.habit.data.local.HabitEntity
-import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
-import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
-import com.example.personalassistant.feature.task.data.local.TagEntity
-import com.example.personalassistant.feature.task.data.local.TaskEntity
-import com.example.personalassistant.feature.task.data.local.TaskListEntity
-import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
-import com.example.personalassistant.feature.timetable.data.local.CourseEntity
-import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
-import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
-import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionEntity
-import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,8 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
@@ -82,6 +60,7 @@ class BackupPreviewViewModel @Inject constructor(
     private val importer: IBackupImporter,
     @com.example.personalassistant.core.backup.di.BackupJson
     private val json: Json,
+    private val containerReader: BackupContainerReader,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<PreviewUiState>(PreviewUiState.Idle)
@@ -119,8 +98,14 @@ class BackupPreviewViewModel @Inject constructor(
                 openValidateAndDecode(uri, inputStreamProvider)
             }
             val payload = payloadResult.getOrElse { t: Throwable ->
+                // Phase 30 P7.1：保留真实错误码 —— 「需要口令」与「口令不对」
+                // 是两回事，UI 提示必须不一样。
+                val error = (t as? BackupReadException)?.error ?: BackupError.INVALID_ZIP
+                val message = (t as? BackupReadException)?.message
+                    ?: t.message
+                    ?: t::class.java.simpleName
                 _state.update {
-                    PreviewUiState.Error(BackupError.INVALID_ZIP, t.message ?: t::class.java.simpleName)
+                    PreviewUiState.Error(error, message)
                 }
                 return@launch
             }
@@ -144,122 +129,34 @@ class BackupPreviewViewModel @Inject constructor(
     }
 
     /**
-     * 打开 SAF → ZipInputStream → 校验 → 解码 21 张表 → 返回 [BackupPayload]
+     * 打开 SAF → 读明文 ZIP（必要时解密）→ 校验 → 解码 → 返回 [BackupPayload]
+     *
+     * ## Phase 30 P7.1：解密在最前面
+     * [containerReader] 负责「读文件 → 看魔数 → 明文直通 / 密文解密」。
+     * 明文老备份的字节**原样**通过，后面一个字都不改。
+     *
+     * ## Phase 30 P7.1：解码走共用入口
+     * 逐表解码收拢到 [BackupPayloadDecoder] —— 与整表替换路径共用同一份表清单。
+     * 以前这里自己维护一份清单，P6.1 加 `course_session_exceptions` 时漏改了这一份，
+     * 导致「预览后导入」静默丢掉课时例外表。
      */
-    private fun openValidateAndDecode(
+    private suspend fun openValidateAndDecode(
         uri: Uri?,
         provider: (Uri?) -> InputStream?,
     ): BackupPayload {
         val raw = provider(uri) ?: throw IllegalStateException("无法打开备份文件（uri=$uri）")
-        return raw.use { outside ->
-                ZipInputStream(outside).use { zip ->
-                    val result = validator.validateAndExtract(zip)
-                    val bundle: ValidationBundle = when (result) {
-                        is BackupResult.Success -> result.value
-                        is BackupResult.Failure -> throw IllegalStateException(
-                            result.message ?: result.error.name,
-                        )
-                    }
-                    decodePayload(bundle)
-                }
-            }
-    }
-
-    /**
-     * 把 [ValidationBundle] 中的 23 张表 JSON 字节解码成 [BackupPayload]
-     *
-     * 顺序与 [BackupManifest.DEFAULT_TABLES] 完全对应；与 [BackupImporter] 中的
-     * 内部 `importValidatedBundle` 等价实现，但走自己的代码路径避免耦合。
-     *
-     * Phase 16：新增 task_lists / event_categories / student_profile；
-     * 删除 sub_tasks（子任务已并入 tasks，父任务 id 由 tasks.parentTaskId 表达）。
-     *
-     * Phase 23：新增 habits / habit_checkins（习惯打卡）。
-     * 批次 C/D：新增 coin_pools / coin_pool_settlements；Phase 28 P2：新增 course_sessions；
-     * Phase 30：新增 course_records（成绩记录）。
-     * ⚠️ 本类是备份模块的**唯一外部解码入口**，少解一张表 = 预览里该表恒为 0 行，
-     *    用户在预览屏上选策略也没用（payload 里根本没有数据）——新增表时必须同步这里。
-     *
-     * ✅ Phase 30 已补：coin_pools / coin_pool_settlements 此前漏解（字段默认空列表，
-     *    （清单 20 张表，本类只解了 18 张）—— 走「预览后导入」这条路径时，
-     *    备份里的零钱池余额与结算流水会静默丢失（整表替换路径 [BackupImporter.import] 不受影响）。
-     *
-     * ✅ Phase 30 同批已补：course_records（成绩记录）—— 同一个坑，
-     *    漏解 = 预览里它恒为 0 行，「预览后导入」会静默丢掉备份里的成绩。
-     */
-    private fun decodePayload(bundle: ValidationBundle): BackupPayload {
-        fun <T> bytes(table: String, ser: kotlinx.serialization.KSerializer<List<T>>): List<T> {
-            val raw = bundle.tableBytes[table] ?: return emptyList()
-            return json.decodeFromString(ser, raw.toString(Charsets.UTF_8))
+        val plainZip = when (val result = raw.use { containerReader.readPlainZip(it) }) {
+            is BackupResult.Failure -> throw BackupReadException(result.error, result.message)
+            is BackupResult.Success -> result.value
         }
-        return BackupPayload(
-            userProfiles = bytes("user_profiles", ListSerializer(UserProfileEntity.serializer())),
-            semesters = bytes("semesters", ListSerializer(SemesterEntity.serializer())),
-            courses = bytes("courses", ListSerializer(CourseEntity.serializer())),
-            // Phase 28 P2/P6：课时表 —— 漏解这张表 = 预览里它恒为 0 行，
-            // 用户在预览屏上选策略也没用（payload 里根本没有数据）。
-            courseSessions = bytes("course_sessions", ListSerializer(CourseSessionEntity.serializer())),
-            // Phase 30：成绩记录表 —— 漏解这张表 = 预览里它恒为 0 行，
-            // 用户在预览屏上选策略也没用（payload 里根本没有数据），
-            // 「恢复备份 → 预览后导入」这条路径会把备份里的成绩整个丢掉。
-            courseRecords = bytes("course_records", ListSerializer(CourseRecordEntity.serializer())),
-            // Phase 30 P6：课时例外表 —— 漏解这张表 = 预览里它恒为 0 行，
-            // 「恢复备份 → 预览后导入」这条路径会把备份里的调课 / 请假记录整个丢掉。
-            courseSessionExceptions = bytes(
-                "course_session_exceptions",
-                ListSerializer(CourseSessionExceptionEntity.serializer()),
-            ),
-            tags = bytes("tags", ListSerializer(TagEntity.serializer())),
-            taskLists = bytes("task_lists", ListSerializer(TaskListEntity.serializer())),
-            tasks = bytes("tasks", ListSerializer(TaskEntity.serializer())),
-            taskTagCrossRefs = bytes(
-                "task_tag_cross_ref",
-                ListSerializer(TaskTagCrossRef.serializer()),
-            ),
-            events = bytes("events", ListSerializer(EventEntity.serializer())),
-            eventCategories = bytes(
-                "event_categories",
-                ListSerializer(EventCategoryEntity.serializer()),
-            ),
-            categories = bytes("categories", ListSerializer(CategoryEntity.serializer())),
-            // Phase 30 记账改造：分类预算表 —— 漏解这张表 = 预览里它恒为 0 行，
-            // 用户在预览屏上选策略也没用（payload 里根本没有数据），
-            // 「恢复备份 → 预览后导入」这条路径会把备份里的分类额度整个丢掉。
-            categoryBudgets = bytes(
-                "category_budgets",
-                ListSerializer(CategoryBudgetEntity.serializer()),
-            ),
-            // Phase 30 记账改造：固定支出表 —— 漏解这张表 = 预览里它恒为 0 行，
-            // 「恢复备份 → 预览后导入」这条路径会把备份里的固定支出登记整个丢掉。
-            recurringExpenses = bytes(
-                "recurring_expenses",
-                ListSerializer(RecurringExpenseEntity.serializer()),
-            ),
-            monthlyBudgets = bytes(
-                "monthly_budgets",
-                ListSerializer(MonthlyBudgetEntity.serializer()),
-            ),
-            dailyPools = bytes("daily_pools", ListSerializer(DailyPoolEntity.serializer())),
-            transactions = bytes("transactions", ListSerializer(TransactionEntity.serializer())),
-            holidays = bytes("holidays", ListSerializer(HolidayEntity.serializer())),
-            studentProfile = bytes(
-                "student_profile",
-                ListSerializer(StudentProfileEntity.serializer()),
-            ),
-            habits = bytes("habits", ListSerializer(HabitEntity.serializer())),
-            habitCheckIns = bytes("habit_checkins", ListSerializer(HabitCheckInEntity.serializer())),
-            // 批次 C/D：零钱池 + 日切结算流水
-            //
-            // Phase 30 补：这两张表此前**漏解** —— 字段有 `= emptyList()` 默认值，
-            // 所以编译得过、运行时静默变成空列表。后果是「恢复备份 → 预览后导入」
-            // 这条路径会把备份里的零钱池余额与结算流水整个丢掉
-            // （整表替换路径没事，它自己解全部 20 张）。
-            coinPools = bytes("coin_pools", ListSerializer(CoinPoolEntity.serializer())),
-            coinPoolSettlements = bytes(
-                "coin_pool_settlements",
-                ListSerializer(CoinPoolSettlementEntity.serializer()),
-            ),
-        )
+        return ZipInputStream(ByteArrayInputStream(plainZip)).use { zip ->
+            val result = validator.validateAndExtract(zip)
+            val bundle: ValidationBundle = when (result) {
+                is BackupResult.Success -> result.value
+                is BackupResult.Failure -> throw BackupReadException(result.error, result.message)
+            }
+            BackupPayloadDecoder.decode(bundle.tableBytes, json)
+        }
     }
 
     /**
@@ -387,3 +284,15 @@ class BackupPreviewViewModel @Inject constructor(
 private object BackupFormatVersionHolder {
     const val APPLICATION = "com.example.personalassistant"
 }
+
+/**
+ * Phase 30 P7.1：读备份失败时携带**真实错误码**的异常。
+ *
+ * 以前读失败一律抛 [IllegalStateException]，VM 只能把它归成 `INVALID_ZIP` ——
+ * 于是「这个备份需要口令」和「这个 ZIP 坏了」在用户看来一模一样。
+ * 现在错误码能一路带到 UI。
+ */
+private class BackupReadException(
+    val error: BackupError,
+    message: String?,
+) : RuntimeException(message ?: error.name)

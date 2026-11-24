@@ -152,8 +152,10 @@ fun SettingsScreen(
     // Phase 14：快速替换是破坏性操作 —— 选好文件后先确认，确认前把流留着
     var pendingImportStream by remember { mutableStateOf<InputStream?>(null) }
     var showImportConfirm by remember { mutableStateOf(false) }
+    // Phase 30 P7.1：mime type 与文件名跟着「是否加密」走 ——
+    // 明文 .zip / application/zip，密文 .cyrbak / application/octet-stream。
     val createBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip"),
+        contract = CreateBackupDocumentContract(),
     ) { uri ->
         if (uri != null) {
             val outputStream = context.contentResolver.openOutputStream(uri)
@@ -161,6 +163,23 @@ fun SettingsScreen(
                 viewModel.exportNow(outputStream) { /* success handled by snackbar */ }
             }
         }
+    }
+
+    // 发起一次备份保存（「立即备份」与「先备份再清」共用）
+    val launchBackupDocument: () -> Unit = {
+        val encrypted = backupState.encryptionEnabled
+        val spec = if (encrypted) {
+            BackupDocumentSpec(
+                mimeType = "application/octet-stream",
+                fileName = "cyrene-backup-${System.currentTimeMillis()}.cyrbak",
+            )
+        } else {
+            BackupDocumentSpec(
+                mimeType = "application/zip",
+                fileName = "cyrene-backup-${System.currentTimeMillis()}.zip",
+            )
+        }
+        createBackupLauncher.launch(spec)
     }
 
     // ===== 立即恢复 launcher（打开 .zip，走「快速替换」路径：整表替换）=====
@@ -301,10 +320,15 @@ fun SettingsScreen(
                         onAutoBackupChange = viewModel::setAutoBackup,
                         onPickBackupFolder = { openTreeLauncher.launch(null) },
                         onBackupNow = {
-                            createBackupLauncher.launch("cyrene-backup-${System.currentTimeMillis()}.zip")
+                            // Phase 30 P7.1：文件名与 mime type 跟着加密开关走
+                            launchBackupDocument()
                         },
                         onPreviewRestore = { navController.navigate(Screen.BackupPreview.route) },
                         onQuickRestore = { openBackupLauncher.launch(arrayOf("application/zip")) },
+                        // ===== Phase 30 P7.1：备份加密 =====
+                        onEnablePassphraseEncryption = viewModel::enablePassphraseEncryption,
+                        onEnableDeviceKeyEncryption = viewModel::enableDeviceKeyEncryption,
+                        onDisableBackupEncryption = viewModel::disableBackupEncryption,
                         resetRunning = resetState is SettingsViewModel.ResetUiState.Running,
                         onRequestReset = viewModel::requestReset,
                     )
@@ -361,9 +385,7 @@ fun SettingsScreen(
             SuggestBackupBeforeResetDialog(
                 onBackupThenReset = {
                     // 直接复用 createBackupLauncher，先备份再清
-                    createBackupLauncher.launch(
-                        "cyrene-backup-${System.currentTimeMillis()}.zip"
-                    )
+                    launchBackupDocument()
                     viewModel.cancelReset()
                 },
                 onSkipBackup = viewModel::skipBackupAndReset,

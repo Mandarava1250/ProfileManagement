@@ -1,5 +1,8 @@
 package com.example.personalassistant.core.backup.exporter
 
+import com.example.personalassistant.core.backup.crypto.BackupContainer
+import com.example.personalassistant.core.backup.crypto.BackupCrypto
+import com.example.personalassistant.core.backup.crypto.BackupEncryption
 import com.example.personalassistant.core.backup.di.BackupJson
 import com.example.personalassistant.core.backup.model.BackupChecksums
 import com.example.personalassistant.core.backup.model.BackupError
@@ -58,68 +61,48 @@ class BackupExporter @Inject constructor(
 ) {
 
     /**
-     * 把 payload 写入 [outputStream]，自动包裹成 ZIP
+     * 把 payload 写入 [outputStream]。
+     *
+     * @param encryption 这次备份要不要加密、用哪种方式。
+     *   - [BackupEncryption.Plaintext]：直接写明文 ZIP（**老行为，一个字节都不变**）
+     *   - [BackupEncryption.Passphrase]：口令派生密钥，ZIP 外面再包一层加密容器
+     *   - [BackupEncryption.DeviceKey]：Keystore 设备密钥，同上
+     *   - [BackupEncryption.Unavailable]：用户开了加密但这台设备拿不到密钥
+     *     → **直接失败**，绝不退化成明文备份（用户以为加密了，实际是明文）
      */
-    fun export(payload: BackupPayload, outputStream: OutputStream): BackupResult<Unit> {
+    fun export(
+        payload: BackupPayload,
+        outputStream: OutputStream,
+        encryption: BackupEncryption,
+    ): BackupResult<Unit> {
         return try {
-            ZipOutputStream(outputStream).use { zipOut ->
-                val checksums = mutableMapOf<String, String>()
+            when (encryption) {
+                is BackupEncryption.Plaintext -> {
+                    writeZip(payload, outputStream, encrypted = false, algorithm = null)
+                }
 
-                // Phase 3：账户表最先写（记账 4 表的 accountId 指向它）
-                writeUserProfiles(zipOut, payload.userProfiles, checksums)
-                writeSemesters(zipOut, payload.semesters, checksums)
-                writeCourses(zipOut, payload.courses, checksums)
-                // Phase 28 P2：课时表 —— courseId → courses.id，必须在 courses 之后写
-                writeCourseSessions(zipOut, payload.courseSessions, checksums)
-                // Phase 30：成绩记录表 —— courseId → courses.id，同样必须在 courses 之后写
-                writeCourseRecords(zipOut, payload.courseRecords, checksums)
-                // Phase 30 P6：课时例外表 —— courseId → courses.id，同样必须在 courses 之后写
-                writeCourseSessionExceptions(zipOut, payload.courseSessionExceptions, checksums)
-                writeTags(zipOut, payload.tags, checksums)
-                // Phase 16：清单表 —— tasks.listId 指向它，必须先写
-                writeTaskLists(zipOut, payload.taskLists, checksums)
-                writeTasks(zipOut, payload.tasks, checksums)
-                writeTaskTagCrossRefs(zipOut, payload.taskTagCrossRefs, checksums)
-                writeEvents(zipOut, payload.events, checksums)
-                // Phase 16：日历事件分类 —— events.categoryId 指向它
-                writeEventCategories(zipOut, payload.eventCategories, checksums)
-                writeCategories(zipOut, payload.categories, checksums)
-                // Phase 30 记账改造：分类预算表 —— categories 的子表，必须在 categories 之后写
-                writeCategoryBudgets(zipOut, payload.categoryBudgets, checksums)
-                // Phase 30 记账改造：固定支出表 —— categories 的子表，同样在 categories 之后写
-                writeRecurringExpenses(zipOut, payload.recurringExpenses, checksums)
-                writeMonthlyBudgets(zipOut, payload.monthlyBudgets, checksums)
-                writeDailyPools(zipOut, payload.dailyPools, checksums)
-                writeTransactions(zipOut, payload.transactions, checksums)
-                writeHolidays(zipOut, payload.holidays, checksums)
-                // Phase 16：「我」档案 —— 叶子表
-                writeStudentProfile(zipOut, payload.studentProfile, checksums)
-                // Phase 23：习惯本体 —— habit_checkins 的父表，必须先写
-                writeHabits(zipOut, payload.habits, checksums)
-                // Phase 23：习惯打卡记录 —— 叶子表，最后写
-                writeHabitCheckIns(zipOut, payload.habitCheckIns, checksums)
-                // 批次 C：零钱池 —— 叶子表，排最后
-                writeCoinPools(zipOut, payload.coinPools, checksums)
-                // 批次 D：零钱池日切结算流水 —— 叶子表，排最后
-                writeCoinPoolSettlements(zipOut, payload.coinPoolSettlements, checksums)
+                is BackupEncryption.Passphrase -> {
+                    // 每次导出都用**全新**的盐与 nonce —— 复用会毁掉 GCM 的安全性
+                    val salt = BackupCrypto.randomSalt()
+                    val nonce = BackupCrypto.randomNonce()
+                    val key = BackupCrypto.deriveKey(encryption.passphrase, salt)
+                    val zipBytes = writeZipToBytes(payload, encrypted = true, algorithm = ALGORITHM_PASSPHRASE)
+                    val container = BackupContainer.wrap(zipBytes, salt, BackupCrypto.KDF_ITERATIONS, nonce, key)
+                    outputStream.use { it.write(container) }
+                }
 
-                val manifest = BackupManifest(
-                    application = BackupFormatVersion.APPLICATION,
-                    formatVersion = BackupFormatVersion.FORMAT_VERSION,
-                    dbVersion = BackupFormatVersion.DB_VERSION,
-                    createdAt = System.currentTimeMillis(),
-                    tables = BackupManifest.DEFAULT_TABLES,
-                )
-                val manifestJson = json.encodeToString(BackupManifest.serializer(), manifest)
-                zipOut.putNextEntry(ZipEntry(BackupFormatVersion.FILE_MANIFEST))
-                zipOut.write(manifestJson.toByteArray(Charsets.UTF_8))
-                zipOut.closeEntry()
+                is BackupEncryption.DeviceKey -> {
+                    val zipBytes = writeZipToBytes(payload, encrypted = true, algorithm = ALGORITHM_DEVICE_KEY)
+                    val container = BackupContainer.wrapWithDeviceKey(zipBytes, encryption.key)
+                    outputStream.use { it.write(container) }
+                }
 
-                val checksumsWrapper = BackupChecksums(checksums)
-                val checksumsJson = json.encodeToString(BackupChecksums.serializer(), checksumsWrapper)
-                zipOut.putNextEntry(ZipEntry(BackupFormatVersion.FILE_CHECKSUMS))
-                zipOut.write(checksumsJson.toByteArray(Charsets.UTF_8))
-                zipOut.closeEntry()
+                is BackupEncryption.Unavailable -> {
+                    return BackupResult.Failure(
+                        BackupError.EXPORT_FAILED,
+                        "备份加密密钥不可用，已中止导出（不会退化成明文备份）",
+                    )
+                }
             }
             BackupResult.Success(Unit)
         } catch (t: Throwable) {
@@ -127,6 +110,91 @@ class BackupExporter @Inject constructor(
                 error = BackupError.EXPORT_FAILED,
                 message = t.message ?: "export failed: ${t::class.java.simpleName}",
             )
+        }
+    }
+
+    /** 先把明文 ZIP 写进内存（加密需要整包 ZIP 才能包容器） */
+    private fun writeZipToBytes(payload: BackupPayload, encrypted: Boolean, algorithm: String?): ByteArray {
+        val buffer = java.io.ByteArrayOutputStream()
+        writeZip(payload, buffer, encrypted, algorithm)
+        return buffer.toByteArray()
+    }
+
+    /**
+     * 写出明文 ZIP（`manifest.json` + `checksums.json` + `data` 目录下的各表 JSON）。
+     *
+     * ZIP 内部结构**一个字都没动** —— 加密是在 ZIP 外面再包一层容器，
+     * 所以明文老备份与解密后的备份走的是同一条读写路径。
+     */
+    private fun writeZip(
+        payload: BackupPayload,
+        outputStream: OutputStream,
+        encrypted: Boolean,
+        algorithm: String?,
+    ) {
+        ZipOutputStream(outputStream).use { zipOut ->
+            val checksums = mutableMapOf<String, String>()
+
+            // Phase 3：账户表最先写（记账 4 表的 accountId 指向它）
+            writeUserProfiles(zipOut, payload.userProfiles, checksums)
+            writeSemesters(zipOut, payload.semesters, checksums)
+            writeCourses(zipOut, payload.courses, checksums)
+            // Phase 28 P2：课时表 —— courseId → courses.id，必须在 courses 之后写
+            writeCourseSessions(zipOut, payload.courseSessions, checksums)
+            // Phase 30：成绩记录表 —— courseId → courses.id，同样必须在 courses 之后写
+            writeCourseRecords(zipOut, payload.courseRecords, checksums)
+            // Phase 30 P6：课时例外表 —— courseId → courses.id，同样必须在 courses 之后写
+            writeCourseSessionExceptions(zipOut, payload.courseSessionExceptions, checksums)
+            writeTags(zipOut, payload.tags, checksums)
+            // Phase 16：清单表 —— tasks.listId 指向它，必须先写
+            writeTaskLists(zipOut, payload.taskLists, checksums)
+            writeTasks(zipOut, payload.tasks, checksums)
+            writeTaskTagCrossRefs(zipOut, payload.taskTagCrossRefs, checksums)
+            writeEvents(zipOut, payload.events, checksums)
+            // Phase 16：日历事件分类 —— events.categoryId 指向它
+            writeEventCategories(zipOut, payload.eventCategories, checksums)
+            writeCategories(zipOut, payload.categories, checksums)
+            // Phase 30 记账改造：分类预算表 —— categories 的子表，必须在 categories 之后写
+            writeCategoryBudgets(zipOut, payload.categoryBudgets, checksums)
+            // Phase 30 记账改造：固定支出表 —— categories 的子表，同样在 categories 之后写
+            writeRecurringExpenses(zipOut, payload.recurringExpenses, checksums)
+            writeMonthlyBudgets(zipOut, payload.monthlyBudgets, checksums)
+            writeDailyPools(zipOut, payload.dailyPools, checksums)
+            writeTransactions(zipOut, payload.transactions, checksums)
+            writeHolidays(zipOut, payload.holidays, checksums)
+            // Phase 16：「我」档案 —— 叶子表
+            writeStudentProfile(zipOut, payload.studentProfile, checksums)
+            // Phase 23：习惯本体 —— habit_checkins 的父表，必须先写
+            writeHabits(zipOut, payload.habits, checksums)
+            // Phase 23：习惯打卡记录 —— 叶子表，最后写
+            writeHabitCheckIns(zipOut, payload.habitCheckIns, checksums)
+            // 批次 C：零钱池 —— 叶子表，排最后
+            writeCoinPools(zipOut, payload.coinPools, checksums)
+            // 批次 D：零钱池日切结算流水 —— 叶子表，排最后
+            writeCoinPoolSettlements(zipOut, payload.coinPoolSettlements, checksums)
+
+            val manifest = BackupManifest(
+                application = BackupFormatVersion.APPLICATION,
+                formatVersion = BackupFormatVersion.FORMAT_VERSION,
+                dbVersion = BackupFormatVersion.DB_VERSION,
+                createdAt = System.currentTimeMillis(),
+                tables = BackupManifest.DEFAULT_TABLES,
+                // Phase 30 P7.1：写清楚这份备份有没有加密、用什么算法。
+                // ⚠️ 这两个字段**不能**用来做明文/密文分流（解密前读不到 manifest），
+                //    分流只认文件头魔数。它们只用于「解密之后告诉用户这份备份怎么加密的」。
+                encrypted = encrypted,
+                encryption = algorithm,
+            )
+            val manifestJson = json.encodeToString(BackupManifest.serializer(), manifest)
+            zipOut.putNextEntry(ZipEntry(BackupFormatVersion.FILE_MANIFEST))
+            zipOut.write(manifestJson.toByteArray(Charsets.UTF_8))
+            zipOut.closeEntry()
+
+            val checksumsWrapper = BackupChecksums(checksums)
+            val checksumsJson = json.encodeToString(BackupChecksums.serializer(), checksumsWrapper)
+            zipOut.putNextEntry(ZipEntry(BackupFormatVersion.FILE_CHECKSUMS))
+            zipOut.write(checksumsJson.toByteArray(Charsets.UTF_8))
+            zipOut.closeEntry()
         }
     }
 
@@ -315,5 +383,13 @@ class BackupExporter @Inject constructor(
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString(separator = "") { "%02x".format(it) }
+    }
+
+    companion object {
+        /** manifest 里记的加密算法描述：口令模式 */
+        const val ALGORITHM_PASSPHRASE: String = "AES-256-GCM/PBKDF2-HmacSHA256"
+
+        /** manifest 里记的加密算法描述：免口令模式（Keystore 设备密钥） */
+        const val ALGORITHM_DEVICE_KEY: String = "AES-256-GCM/KeystoreKey"
     }
 }

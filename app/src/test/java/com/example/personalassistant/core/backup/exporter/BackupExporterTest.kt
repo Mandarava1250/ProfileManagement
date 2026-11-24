@@ -1,5 +1,6 @@
 package com.example.personalassistant.core.backup.exporter
 
+import com.example.personalassistant.core.backup.crypto.BackupEncryption
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupManifest
 import com.example.personalassistant.core.backup.model.BackupPayload
@@ -33,7 +34,7 @@ class BackupExporterTest {
     fun `export 空 payload 输出有效 ZIP 结构`() {
         val exporter = BackupExporter(json())
         val outputStream = ByteArrayOutputStream()
-        val result = exporter.export(BackupPayload(), outputStream)
+        val result = exporter.export(BackupPayload(), outputStream, BackupEncryption.Plaintext)
         assertTrue("导出应该成功：$result", result is BackupResult.Success)
 
         val zipBytes = outputStream.toByteArray()
@@ -60,7 +61,7 @@ class BackupExporterTest {
     fun `export 24 张表 JSON 都写入`() {
         val exporter = BackupExporter(json())
         val outputStream = ByteArrayOutputStream()
-        val result = exporter.export(BackupPayload(), outputStream)
+        val result = exporter.export(BackupPayload(), outputStream, BackupEncryption.Plaintext)
         assertTrue(result is BackupResult.Success)
 
         val entries = mutableMapOf<String, ByteArray>()
@@ -130,6 +131,7 @@ class BackupExporterTest {
         val result = exporter.export(
             BackupPayload(courseSessions = listOf(session)),
             outputStream,
+            BackupEncryption.Plaintext,
         )
         assertTrue(result is BackupResult.Success)
 
@@ -177,6 +179,7 @@ class BackupExporterTest {
         val result = exporter.export(
             BackupPayload(courseRecords = listOf(record)),
             outputStream,
+            BackupEncryption.Plaintext,
         )
         assertTrue(result is BackupResult.Success)
 
@@ -230,6 +233,7 @@ class BackupExporterTest {
         val result = exporter.export(
             BackupPayload(recurringExpenses = listOf(expense)),
             outputStream,
+            BackupEncryption.Plaintext,
         )
         assertTrue(result is BackupResult.Success)
 
@@ -271,7 +275,7 @@ class BackupExporterTest {
             }
         }
 
-        val result = exporter.export(BackupPayload(), failingStream)
+        val result = exporter.export(BackupPayload(), failingStream, BackupEncryption.Plaintext)
         when (result) {
             is BackupResult.Failure -> assertEquals(BackupError.EXPORT_FAILED, result.error)
             else -> error("应该失败")

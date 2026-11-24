@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.settings.backup
 
 import android.net.Uri
+import com.example.personalassistant.core.backup.crypto.BackupContainerReader
+import com.example.personalassistant.core.backup.crypto.BackupKeySource
 import com.example.personalassistant.core.backup.diff.BackupDiffCalculator
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
@@ -85,6 +87,10 @@ class BackupPreviewViewModelTest {
         diffCalculator = diffCalculator,
         importer = importer,
         json = json,
+        // Phase 30 P7.1：解密入口。这里喂一个「什么密钥都没有」的假实现 ——
+        // 本测试喂的是明文流（fakeStreamProvider 返回空字节），
+        // 容器识别后原样透传，根本走不到取密钥那一步。
+        containerReader = BackupContainerReader(FakeBackupKeySource()),
     )
 
     /** 一个始终返回空流的 lambda —— fakeStreamProvider 用 `_` 忽略参数，
@@ -544,3 +550,14 @@ private fun placeholderUri(): Uri = nullAs()
 
 @Suppress("UNCHECKED_CAST")
 private fun <T> nullAs(): T = null as T
+
+/**
+ * Phase 30 P7.1：假的密钥来源 —— 永远拿不到口令 / 设备密钥。
+ *
+ * 本测试喂的是明文流，容器识别后原样透传，用不到密钥；
+ * 万一走到解密分支，也应该明确失败（而不是意外成功）。
+ */
+private class FakeBackupKeySource : BackupKeySource {
+    override suspend fun currentPassphrase(): CharArray? = null
+    override suspend fun deviceKey(): javax.crypto.SecretKey? = null
+}
