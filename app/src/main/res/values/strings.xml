@@ -157,6 +157,20 @@
     <!-- 空学期：没有课可分享 -->
     <string name="share_timetable_empty">这个学期还没有课程</string>
 
+    <!-- Phase 30 P8：分享方式选择框（分享给其他应用 / 复制到剪贴板） -->
+    <string name="share_dialog_title_timetable">分享课表</string>
+    <string name="share_dialog_title_ledger">分享账本</string>
+    <string name="share_dialog_desc_timetable">把课表发给别人，或者复制到剪贴板。</string>
+    <string name="share_dialog_desc_ledger">把账本发给别人，或者复制到剪贴板。</string>
+    <string name="share_to_apps">分享给其他应用</string>
+    <string name="share_to_apps_desc">打开系统分享面板，自己选发给谁</string>
+    <string name="copy_to_clipboard">复制到剪贴板</string>
+    <string name="copy_to_clipboard_desc">内容直接进剪贴板，自己去别处粘贴</string>
+
+    <!-- Phase 30 P8：导出 CSV（SAF 存到用户指定的位置） -->
+    <string name="export_csv_done">已导出 %1$d 行到 %2$s</string>
+    <string name="export_csv_failed">导出失败：%1$s</string>
+
     <!-- Phase 30：成绩记录页（course_records） -->
     <string name="course_record_title">成绩记录</string>
     <string name="course_record_entry">成绩记录</string>
@@ -301,4 +315,24 @@
     <!-- Phase 15：清单空态（筛选后为空） -->
     <string name="empty_checklist_filtered_title">没有符合条件的清单项</string>
     <string name="empty_checklist_filtered_desc">换个筛选条件试试</string>
+
+    <!-- Phase 30 P7.1：备份加密 -->
+    <string name="backup_encryption_title">备份加密</string>
+    <string name="backup_encryption_desc_off">未开启 —— 备份以 .zip 明文保存</string>
+    <string name="backup_encryption_desc_passphrase">已开启 —— 口令模式（AES-256-GCM），换设备后用口令恢复</string>
+    <string name="backup_encryption_desc_passphrase_missing">已开启 —— 口令模式，但还没设置口令，备份会被中止</string>
+    <string name="backup_encryption_desc_device_key">已开启 —— 免口令（本机密钥），换设备后打不开这份备份</string>
+    <string name="backup_encryption_set_passphrase">设置口令</string>
+    <string name="backup_encryption_dialog_title">开启备份加密</string>
+    <string name="backup_encryption_mode_passphrase">用口令加密（推荐）</string>
+    <string name="backup_encryption_mode_passphrase_desc">口令经 PBKDF2 派生密钥。换设备也能用同一个口令恢复。</string>
+    <string name="backup_encryption_mode_device_key">免口令（仅本机密钥）</string>
+    <string name="backup_encryption_mode_device_key_desc">密钥存在本机系统密钥库里，不用记口令；但换设备后打不开这份备份。</string>
+    <string name="backup_encryption_passphrase_label">备份口令</string>
+    <string name="backup_encryption_passphrase_confirm_label">确认口令</string>
+    <string name="backup_encryption_mismatch">两次输入的口令不一致</string>
+    <string name="backup_encryption_confirm">开启</string>
+    <string name="backup_encryption_cancel">取消</string>
+    <string name="backup_encryption_need_passphrase">这个备份需要口令</string>
+    <string name="backup_encryption_wrong_passphrase">口令不对，无法解密这个备份</string>
 </resources>

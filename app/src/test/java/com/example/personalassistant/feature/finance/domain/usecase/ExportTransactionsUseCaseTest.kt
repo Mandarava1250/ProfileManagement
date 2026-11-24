@@ -106,4 +106,17 @@ class ExportTransactionsUseCaseTest {
         assertEquals(listOf("date", "type", "amount", "categoryId", "categoryName", "note", "source"),
             firstLine.split(","))
     }
+
+    @Test
+    fun `csv string carries no bom`() = runTest {
+        // Phase 30 P8：CSV **字符串**（导入端解析的、也是复制到剪贴板的那份）
+        // 绝对不能带 BOM —— BOM 只在写**文件**那一步加（见 CsvFileWriter）。
+        // 粘到聊天框 / 记事本里，一个看不见的 BOM 就是一段莫名其妙的乱码。
+        val catId = seedCategory("午餐")
+        addTransaction(TransactionType.EXPENSE, 25.0, catId, "午饭", 1000L)
+
+        val csv = useCase()
+        assertTrue("CSV string must not start with BOM: ${csv.take(3)}", !csv.startsWith("\uFEFF"))
+        assertTrue("CSV string must not contain BOM at all: $csv", !csv.contains("\uFEFF"))
+    }
 }

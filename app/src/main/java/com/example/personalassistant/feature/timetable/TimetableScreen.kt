@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
+import com.example.personalassistant.core.share.ShareChoiceDialog
 import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.EmptyState
@@ -68,6 +70,7 @@ import com.example.personalassistant.feature.timetable.presentation.components.T
 import com.example.personalassistant.feature.timetable.presentation.components.TimetableTimelineView
 import com.example.personalassistant.feature.timetable.presentation.components.WeekHeaderRow
 import com.example.personalassistant.navigation.Screen
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -103,7 +106,13 @@ fun TimetableScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // Phase 30 P8：分享课表 —— 文本由 VM 产出，这里只负责递到系统分享面板
     val shareText by viewModel.shareText.collectAsStateWithLifecycle()
+    // Phase 30 P8：复制课表到剪贴板
+    val clipboardText by viewModel.clipboardText.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Phase 30 P8：「分享课表」的选择框（分享给其他应用 / 复制到剪贴板）
+    var showShareDialog by remember { mutableStateOf(false) }
 
     // 学期创建对话框状态。无学期时"点 +"会进这里；有学期时 SemesterSelector 菜单底部也能触发新学期。
     var showCreateSemester by remember { mutableStateOf(false) }
@@ -141,6 +150,25 @@ fun TimetableScreen(
             )
         }
         viewModel.clearShareText()
+    }
+
+    // Phase 30 P8：收到要复制的课表文本 → 复制到剪贴板 + Snackbar 提示
+    //
+    // 顺序很重要：**先清信号，再弹 Snackbar**。
+    // Snackbar 的 showSnackbar 是挂起函数，如果它挂在 clipboardText 这个 key 上，
+    // 复制完一清信号就会把协程取消掉，Snackbar 根本来不及显示。
+    // 放到 scope.launch 里就跟 key 解绑了。
+    LaunchedEffect(clipboardText) {
+        val text = clipboardText ?: return@LaunchedEffect
+        ShareLauncher.copyToClipboard(
+            context = context,
+            label = context.getString(R.string.share_clip_label_timetable),
+            text = text,
+        )
+        viewModel.clearClipboardText()
+        scope.launch {
+            snackbarHostState.showSnackbar(context.getString(R.string.share_copied))
+        }
     }
 
     // 副标题：学期 · 第 N 周 · 本周 N 节
@@ -224,7 +252,10 @@ fun TimetableScreen(
                             )
                         }
                         // Phase 30 P8：分享课表（整学期的课表文本）
-                        IconButton(onClick = { viewModel.shareTimetable() }) {
+                        // 点开对话框选「分享给其他应用」还是「复制到剪贴板」——
+                        // 这版 Material3 的 IconButton 没有 onLongClick 重载，
+                        // 用 combinedClickable 硬凑会让触控区 / 涟漪跟旁边几颗不一致。
+                        IconButton(onClick = { showShareDialog = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = stringResource(R.string.share_timetable),
@@ -399,6 +430,28 @@ fun TimetableScreen(
                 showGenerateEventDialog = false
                 viewModel.generateCalendarEvents(overwrite = true)
             },
+        )
+    }
+
+    // Phase 30 P8：「分享课表」的方式选择框（分享 / 复制）。
+    // 同样跟 SemesterCreateDialog 平级 —— 自己开窗口。
+    if (showShareDialog) {
+        ShareChoiceDialog(
+            title = stringResource(R.string.share_dialog_title_timetable),
+            description = stringResource(R.string.share_dialog_desc_timetable),
+            shareLabel = stringResource(R.string.share_to_apps),
+            shareDescription = stringResource(R.string.share_to_apps_desc),
+            copyLabel = stringResource(R.string.copy_to_clipboard),
+            copyDescription = stringResource(R.string.copy_to_clipboard_desc),
+            onShare = {
+                showShareDialog = false
+                viewModel.shareTimetable()
+            },
+            onCopy = {
+                showShareDialog = false
+                viewModel.copyTimetableToClipboard()
+            },
+            onDismiss = { showShareDialog = false },
         )
     }
 }

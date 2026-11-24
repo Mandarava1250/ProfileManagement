@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.finance
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +54,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
+import com.example.personalassistant.core.share.CsvExportPayload
+import com.example.personalassistant.core.share.ShareChoiceDialog
 import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.SectionLabel
@@ -162,7 +166,52 @@ fun FinanceScreen(
     val scope = rememberCoroutineScope()
     // Phase 30 P8：分享账本 —— 文件由 VM 产出，这里只负责递到系统分享面板
     val shareFile by viewModel.shareFile.collectAsStateWithLifecycle()
+    // Phase 30 P8：复制账本 CSV 到剪贴板
+    val clipboardCsv by viewModel.clipboardCsv.collectAsStateWithLifecycle()
+    // Phase 30 P8：待导出的 CSV 文件（VM 已经写好，等用户选保存位置）
+    val csvExport by viewModel.csvExport.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    // Phase 30 P8：「分享账本」的方式选择框（分享给其他应用 / 复制到剪贴板）
+    var showShareDialog by remember { mutableStateOf(false) }
+
+    // Phase 30 P8：导出 —— SAF 让用户自己选保存位置。
+    // pendingCsvExport 存着「VM 写好的那个临时文件」，等 SAF 回调时用。
+    var pendingCsvExport by remember { mutableStateOf<CsvExportPayload?>(null) }
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ShareLauncher.MIME_CSV),
+    ) { uri ->
+        val payload = pendingCsvExport
+        pendingCsvExport = null
+        if (uri == null || payload == null) {
+            // 用户取消了 —— 不是错误，不打扰
+            return@rememberLauncherForActivityResult
+        }
+        // 把临时文件的字节**原样**搬进用户选的位置。
+        // ⚠️ BOM 已经在那个文件里了（CsvFileWriter 加的）—— 这里只搬字节，
+        //    不做任何二次加工，也就不存在第二套 BOM 逻辑。
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.file.readBytes())
+            } ?: error("打不开目标文件")
+        }.onSuccess {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    context.getString(
+                        R.string.export_csv_done,
+                        payload.rowCount,
+                        payload.suggestedName,
+                    )
+                )
+            }
+        }.onFailure {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.export_csv_failed, it.message ?: "未知错误")
+                )
+            }
+        }
+    }
 
     // 7b：feedback → Snackbar
     LaunchedEffect(feedback) {
@@ -192,6 +241,34 @@ fun FinanceScreen(
             )
         }
         viewModel.clearShareFile()
+    }
+
+    // Phase 30 P8：收到要复制的账本 CSV → 复制到剪贴板 + Snackbar 提示
+    //
+    // ⚠️ 复制的是**不带 BOM** 的 CSV 字符串（BOM 是给文件用的，
+    //    粘到聊天框里会变成一个看不见的乱码字符）。
+    //
+    // 顺序：先清信号，再弹 Snackbar —— Snackbar 的 showSnackbar 是挂起函数，
+    // 挂在 clipboardCsv 这个 key 上会被清信号时的取消打断。
+    LaunchedEffect(clipboardCsv) {
+        val csv = clipboardCsv ?: return@LaunchedEffect
+        ShareLauncher.copyToClipboard(
+            context = context,
+            label = context.getString(R.string.share_clip_label_ledger),
+            text = csv,
+        )
+        viewModel.clearClipboardCsv()
+        scope.launch {
+            snackbarHostState.showSnackbar(context.getString(R.string.share_copied))
+        }
+    }
+
+    // Phase 30 P8：VM 把 CSV 写好了 → 弹 SAF 让用户自己选保存位置
+    LaunchedEffect(csvExport) {
+        val payload = csvExport ?: return@LaunchedEffect
+        pendingCsvExport = payload
+        exportCsvLauncher.launch(payload.suggestedName)
+        viewModel.clearCsvExport()
     }
 
     // Phase 9b B2：切账户失败走独立提示通道（消费后清空，避免重建时重放）
@@ -321,13 +398,13 @@ fun FinanceScreen(
                                         viewModel.exportTransactions()
                                     },
                                 )
-                                // Phase 30 P8：分享账本 —— 真的产出一个 CSV 文件递出去
-                                // （「导出 CSV」是既有行为，只弹一行统计；两条路各自独立）
+                                // Phase 30 P8：分享账本 —— 弹选择框（分享给其他应用 / 复制到剪贴板）
+                                // （「导出 CSV」是既有行为，存到用户指定的位置；两条路各自独立）
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.share_ledger)) },
                                     onClick = {
                                         showMoreMenu = false
-                                        viewModel.shareTransactions()
+                                        showShareDialog = true
                                     },
                                 )
                                 DropdownMenuItem(
@@ -431,6 +508,28 @@ fun FinanceScreen(
                 viewModel.importTransactions(csvText)
                 showImportDialog = false
             },
+        )
+    }
+
+    // Phase 30 P8：「分享账本」的方式选择框（分享 / 复制）。
+    // 跟导入对话框平级 —— 自己开窗口，不塞进 Scaffold 的内容区。
+    if (showShareDialog) {
+        ShareChoiceDialog(
+            title = stringResource(R.string.share_dialog_title_ledger),
+            description = stringResource(R.string.share_dialog_desc_ledger),
+            shareLabel = stringResource(R.string.share_to_apps),
+            shareDescription = stringResource(R.string.share_to_apps_desc),
+            copyLabel = stringResource(R.string.copy_to_clipboard),
+            copyDescription = stringResource(R.string.copy_to_clipboard_desc),
+            onShare = {
+                showShareDialog = false
+                viewModel.shareTransactions()
+            },
+            onCopy = {
+                showShareDialog = false
+                viewModel.copyTransactionsToClipboard()
+            },
+            onDismiss = { showShareDialog = false },
         )
     }
 }

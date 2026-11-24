@@ -84,4 +84,39 @@ class CsvFileWriterTest {
         assertTrue("Chinese should survive: $text", text.contains("午餐"))
         assertTrue("Chinese should survive: $text", text.contains("午饭"))
     }
+
+    @Test
+    fun `stripping the bom gives back the exact csv bytes`() {
+        // 这条是「SAF 导出」那条链路的保证：
+        // 导出时 UI 只是把临时文件的字节**原样**搬进用户选的位置，
+        // 所以「临时文件去掉 BOM」必须**逐字节**等于原始 CSV 字符串 ——
+        // 否则 BOM 就不是唯一的差异，导出文件的内容会跟字符串对不上。
+        val dir = tempFolder.newFolder("share")
+        val file = writeCsvFile(dir, csv, "账本", "2026-11-24")
+
+        val bytes = file.readBytes()
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        assertEquals("BOM prefix mismatch", bom.toList(), bytes.take(3).toList())
+        assertEquals(
+            "Bytes after BOM must equal the original CSV exactly",
+            csv.toByteArray(Charsets.UTF_8).toList(),
+            bytes.drop(3).toList(),
+        )
+    }
+
+    @Test
+    fun `exported file bytes are identical to the shared file bytes`() {
+        // 「分享账本」和「导出 CSV」两条路用的是**同一个** CsvFileWriter，
+        // 所以同一份 CSV 写出来的字节必须一模一样 ——
+        // 分享出去的 file 和导出的 file 内容不能有差别。
+        val dir = tempFolder.newFolder("share")
+        val shareFile = writeCsvFile(dir, csv, "账本", "2026-11-24")
+        val exportFile = writeCsvFile(dir, csv, "账本", "2026-11-24")
+
+        assertEquals(
+            "Share file and export file must be byte-identical",
+            shareFile.readBytes().toList(),
+            exportFile.readBytes().toList(),
+        )
+    }
 }

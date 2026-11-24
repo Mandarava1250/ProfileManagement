@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.finance.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.share.CsvExportPayload
 import com.example.personalassistant.core.share.CsvFileWriter
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
@@ -346,25 +347,48 @@ class FinanceViewModel @Inject constructor(
     }
 
     /**
-     * 7b：导出全部流水为 CSV。
-     * - 返回 CSV 字符串
-     * - 设置 feedback Snackbar（"已导出 N 行，N 字节"）
+     * 7b：导出全部流水为 CSV 文件（SAF 让用户自己选保存位置）
      *
-     * 实际写入文件交给 UI 层（FinanceScreen）处理（7c 接 ActivityResult Contracts）。
+     * ## 为什么要改成真的落盘
+     *
+     * 改造前这个函数算完 CSV 就**丢掉**了，只弹一句「已导出 N 行（N 字节）」——
+     * 用户手里什么都没有，那个「导出」是个假动作。
+     *
+     * 现在：VM 负责**把 CSV 写成文件**（[CsvFileWriter]），UI 负责
+     * **弹 SAF 让用户选位置**、把文件字节搬过去。
+     *
+     * ## 为什么给 UI 的是「文件」而不是「CSV 字符串」
+     *
+     * 因为 BOM 只能在写文件那一步加（见 [CsvFileWriter]）。
+     * 给字符串会让 UI 自己拼 BOM —— 于是全项目出现**两套加 BOM 的地方**，
+     * 迟早有一处漏掉，而漏掉的症状是「Excel 打开中文乱码」，不报错，很难查。
+     *
+     * @see com.example.personalassistant.core.share.CsvExportPayload
      */
+    private val _csvExport = MutableStateFlow<CsvExportPayload?>(null)
+    val csvExport: StateFlow<CsvExportPayload?> = _csvExport.asStateFlow()
+
     fun exportTransactions() {
         viewModelScope.launch {
             runCatching {
                 val csv = exportTransactionsUseCase()
                 val rowCount = csv.lines().size - 1 // minus header
-                csv
-            }.onSuccess { csv ->
-                val rowCount = csv.lines().size - 1
-                _feedback.value = "已导出 $rowCount 行（${csv.length} 字节）"
+                val file = csvFileWriter.write(csv, LEDGER_FILE_BASE_NAME)
+                CsvExportPayload(file = file, rowCount = rowCount)
+            }.onSuccess { payload ->
+                // ⚠️ 这里只发「文件准备好了」，**不**发反馈 ——
+                // 「已导出 N 行到 xxx」要等用户真的在 SAF 里选好位置、
+                // 文件真的写进去之后才知道，那时由 UI 侧报。
+                _csvExport.value = payload
             }.onFailure {
                 _feedback.value = "导出失败：${it.message ?: "未知错误"}"
             }
         }
+    }
+
+    /** 导出文件已被 UI 消费（清空信号，避免重建时重弹 SAF） */
+    fun clearCsvExport() {
+        _csvExport.value = null
     }
 
     /**
@@ -430,6 +454,38 @@ class FinanceViewModel @Inject constructor(
     /** 分享文件已被 UI 消费（清空信号，避免重建时重放） */
     fun clearShareFile() {
         _shareFile.value = null
+    }
+
+    /**
+     * 待复制到剪贴板的账本 CSV（一次性信号）
+     *
+     * ⚠️ 复制的是**不带 BOM 的 CSV 字符串**（[ExportTransactionsUseCase] 的原始产出）。
+     * BOM 是给「文件」用的（让 Excel 认出 UTF-8），粘到记事本 / 聊天框里
+     * 只会变成一个看不见的乱码字符 —— 剪贴板这层**不能**有 BOM。
+     */
+    private val _clipboardCsv = MutableStateFlow<String?>(null)
+    val clipboardCsv: StateFlow<String?> = _clipboardCsv.asStateFlow()
+
+    /**
+     * 把当前账户的全部流水复制到剪贴板（CSV 文本）
+     *
+     * 跟 [shareTransactions] 的区别：
+     * - 分享 → 产出**文件**（带 BOM），给别的 App 打开
+     * - 复制 → 产出**纯文本**（无 BOM），直接粘贴
+     */
+    fun copyTransactionsToClipboard() {
+        viewModelScope.launch {
+            runCatching { exportTransactionsUseCase() }
+                .onSuccess { csv -> _clipboardCsv.value = csv }
+                .onFailure {
+                    _feedback.value = "复制失败：${it.message ?: "未知错误"}"
+                }
+        }
+    }
+
+    /** 剪贴板内容已被 UI 消费（清空信号，避免重建时重放） */
+    fun clearClipboardCsv() {
+        _clipboardCsv.value = null
     }
 
     /**

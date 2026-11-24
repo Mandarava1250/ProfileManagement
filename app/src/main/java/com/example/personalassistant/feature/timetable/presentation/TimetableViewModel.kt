@@ -341,6 +341,40 @@ class TimetableViewModel @Inject constructor(
     }
 
     /**
+     * 待复制到剪贴板的课表文本（一次性信号）
+     *
+     * 与 [_shareText] 分开成两条流，而不是「一条流 + 一个动作枚举」：
+     * 两条流各自只有一个消费者，UI 侧就是两个各自独立、互不干扰的
+     * `LaunchedEffect`，不用判断「这次该分享还是该复制」。
+     */
+    private val _clipboardText = MutableStateFlow<String?>(null)
+    val clipboardText: StateFlow<String?> = _clipboardText.asStateFlow()
+
+    /**
+     * 把当前学期的课表复制到剪贴板
+     *
+     * ⚠️ 复制的是**纯文本**，不是文件 —— 课表本身就是给人看的文本，
+     * 粘进聊天框 / 备忘录直接能看，不需要先存成文件再打开。
+     */
+    fun copyTimetableToClipboard() {
+        viewModelScope.launch {
+            val semesterName = uiState.value.currentSemester?.name
+            if (semesterName == null) {
+                _errorMessage.value = "没有当前学期，无法复制课表"
+                return@launch
+            }
+            runCatching { exportTimetableTextUseCase(semesterName) }
+                .onSuccess { text -> _clipboardText.value = text }
+                .onFailure { _errorMessage.value = it.message ?: "生成课表文本失败" }
+        }
+    }
+
+    /** 剪贴板文本已被 UI 消费（清空信号，避免重建时重放） */
+    fun clearClipboardText() {
+        _clipboardText.value = null
+    }
+
+    /**
      * UI 层发起分享失败时回传错误（走 Snackbar 那条通道）
      *
      * @param message 失败原因
