@@ -256,7 +256,9 @@ class RecurringExpenseScheduleTest {
         accountId = 1L,
         categoryId = 1L,
         name = "房租",
-        amount = 2000.0,
+        // Phase 31 3.3：领域模型的金额是**分**（Long）—— 2000 元 = 200000 分。
+        // 这条用例只测到期日，金额取多少不影响结论。
+        amount = 200000L,
         dayOfMonth = dayOfMonth,
         enabled = true,
         lastGeneratedYearMonth = lastGeneratedYearMonth,

@@ -50,7 +50,7 @@ interface FinanceRepository {
      */
     suspend fun addTransaction(
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
@@ -83,7 +83,7 @@ interface FinanceRepository {
      */
     suspend fun transfer(
         toAccountId: Long,
-        amount: Double,
+        amount: Long,
         note: String?,
         date: Long,
         allowNegativeBalance: Boolean = false,
@@ -137,7 +137,7 @@ interface FinanceRepository {
     suspend fun updateTransaction(
         id: Long,
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
@@ -275,10 +275,10 @@ interface FinanceRepository {
      */
     suspend fun setMonthlyBudget(
         yearMonth: String,
-        totalAmount: Double,
+        totalAmount: Long,
         isAutoRefresh: Boolean,
         carryOverEnabled: Boolean,
-        warningThreshold: Double?,
+        warningThreshold: Long?,
     ): Long
 
     // ===== 分类预算（Phase 30 记账改造）=====
@@ -301,7 +301,7 @@ interface FinanceRepository {
      * 区间是**记账账期**（受「月截止日」设置影响），与 [MonthlyBudget.yearMonth] 同口径 ——
      * 否则预算额度和花的钱会对不上账期。
      */
-    fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Double>>
+    fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Long>>
 
     /**
      * 设置某个分类在某月的预算额度（**覆盖**语义）
@@ -314,7 +314,7 @@ interface FinanceRepository {
     suspend fun setCategoryBudget(
         categoryId: Long,
         yearMonth: String,
-        amount: Double,
+        amount: Long,
     ): Long
 
     /**

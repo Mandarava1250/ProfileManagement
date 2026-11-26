@@ -31,6 +31,12 @@ class CreateSemesterUseCase @Inject constructor(
         // 已存在同名学期 → 复用 + 更新（保留 id 让 FK 链不断）
         val existing = repository.getSemesterByName(trimmed)
         val toSave = if (existing != null) {
+            // Phase 31：`existing` 现在**带 id**（领域模型补了 id 字段），
+            // `copy` 才真的保得住 id → 落库走 UPDATE，不删行 →
+            // `courses.semester`（外键 ON DELETE SET NULL）不会被置空。
+            //
+            // 修复前：这个 `copy` 保不住任何 id（模型无此字段）→ 落库时 id=0 →
+            // REPLACE 撞 name 唯一索引 → 先删旧行 → 该学期所有课程从课表消失。
             existing.copy(
                 startDate = startDate,
                 endDate = endDate,

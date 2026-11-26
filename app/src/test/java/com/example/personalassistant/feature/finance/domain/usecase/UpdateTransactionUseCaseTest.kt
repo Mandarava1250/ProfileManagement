@@ -31,7 +31,9 @@ class UpdateTransactionUseCaseTest {
         useCase = UpdateTransactionUseCase(repo)
     }
 
-    private suspend fun seedExpense(amount: Double = 10.0, note: String? = "种子"): Long {
+    // Phase 31 3.3：UseCase 入参是**分**（Long），所以这里的种子金额也写分。
+    // 10.0 元 = 1000 分。
+    private suspend fun seedExpense(amount: Long = 1000L, note: String? = "种子"): Long {
         return AddTransactionUseCase(repo).invoke(
             type = TransactionType.EXPENSE,
             amount = amount,
@@ -43,31 +45,31 @@ class UpdateTransactionUseCaseTest {
 
     @Test
     fun `valid input updates amount and category`() = runTest {
-        val id = seedExpense(amount = 10.0, note = "午饭")
+        val id = seedExpense(amount = 1000L, note = "午饭")
 
         useCase(
             id = id,
             type = TransactionType.EXPENSE,
-            amount = 25.0,
+            amount = 2500L,
             categoryId = 2L,
             note = "午饭（大杯）",
             date = 1000L,
         )
 
         val tx = repo.observeAllTransactions().first().single { it.id == id }
-        assertEquals(25.0, tx.amount, 0.0)
+        assertEquals(2500L, tx.amount)
         assertEquals(2L, tx.categoryId)
         assertEquals("午饭（大杯）", tx.note)
     }
 
     @Test
     fun `type change from expense to income`() = runTest {
-        val id = seedExpense(amount = 10.0)
+        val id = seedExpense(amount = 1000L)
 
         useCase(
             id = id,
             type = TransactionType.INCOME,
-            amount = 100.0,
+            amount = 10000L,
             categoryId = 2L,
             note = null,
             date = 2000L,
@@ -75,21 +77,21 @@ class UpdateTransactionUseCaseTest {
 
         val tx = repo.observeAllTransactions().first().single { it.id == id }
         assertEquals(TransactionType.INCOME, tx.type)
-        assertEquals(100.0, tx.amount, 0.0)
+        assertEquals(10000L, tx.amount)
         assertEquals(2000L, tx.date)
         // 注：Fake 不验证 pool 一致性（交由 DAO 单测覆盖事务）
     }
 
     @Test
     fun `nonexistent id is silent no-op`() = runTest {
-        val id = seedExpense(amount = 10.0)
+        val id = seedExpense(amount = 1000L)
         val sizeBefore = repo.observeAllTransactions().first().size
 
         // 不抛异常
         useCase(
             id = 9999L, // 不存在
             type = TransactionType.EXPENSE,
-            amount = 50.0,
+            amount = 5000L,
             categoryId = 1L,
             note = "n/a",
             date = 1000L,
@@ -97,13 +99,13 @@ class UpdateTransactionUseCaseTest {
 
         val list = repo.observeAllTransactions().first()
         assertEquals(sizeBefore, list.size)
-        assertEquals(10.0, list.single { it.id == id }.amount, 0.0)
+        assertEquals(1000L, list.single { it.id == id }.amount)
     }
 
     @Test
     fun `zero amount is rejected`() = runTest {
         try {
-            useCase(1L, TransactionType.EXPENSE, 0.0, 1L, null, 1000L)
+            useCase(1L, TransactionType.EXPENSE, 0L, 1L, null, 1000L)
             fail("Expected IllegalArgumentException for amount = 0")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!.contains("金额"))
@@ -112,9 +114,9 @@ class UpdateTransactionUseCaseTest {
 
     @Test
     fun `blank note is normalized to null`() = runTest {
-        val id = seedExpense(amount = 10.0, note = "原备注")
+        val id = seedExpense(amount = 1000L, note = "原备注")
 
-        useCase(id, TransactionType.EXPENSE, 10.0, 1L, "   ", 1000L)
+        useCase(id, TransactionType.EXPENSE, 1000L, 1L, "   ", 1000L)
 
         val tx = repo.observeAllTransactions().first().single { it.id == id }
         assertEquals(null, tx.note)

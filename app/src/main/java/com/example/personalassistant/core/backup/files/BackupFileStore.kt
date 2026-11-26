@@ -36,6 +36,23 @@ object BackupFileStore {
     }
 
     /**
+     * 这个绝对 `file://` URI 指向的文件**有多大**（字节）。
+     *
+     * 为什么要单独一个方法：导出侧要在**读之前**知道文件多大。
+     * 先 `readBytes()` 再判断大小是没用的 —— 一个 500 MB 的附件已经进内存了，
+     * OOM 早就发生了（`File.length()` 只是 stat，不占内存）。
+     *
+     * @return 文件字节数；不是 `file://` / 不是普通文件 / 读不到时返回 null
+     */
+    fun sizeOf(uriString: String): Long? {
+        val path = BackupFilePaths.localPathOf(uriString) ?: return null
+        return runCatching {
+            val file = File(path)
+            if (file.isFile) file.length() else null
+        }.getOrNull()
+    }
+
+    /**
      * 把字节写进 [dir] 下的 [fileName]。
      *
      * @return 是否真的写成功

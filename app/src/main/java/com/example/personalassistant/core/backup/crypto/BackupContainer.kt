@@ -181,6 +181,11 @@ object BackupContainer {
      * 口令模式的便捷封装：随机盐 + 随机 nonce + PBKDF2 派生。
      *
      * ⚠️ 每次调用都用**全新**的盐与 nonce —— 复用会毁掉 GCM 的安全性。
+     *
+     * ⚠️ 本方法**不擦**传入的 `passphrase` ——
+     * 它是调用方的缓冲区，调用方可能还要复用（比如测试里连续包两次容器）。
+     * 擦除口令是**导出流程**的责任，见
+     * [com.example.personalassistant.core.backup.exporter.BackupExporter]。
      */
     fun wrapWithPassphrase(plain: ByteArray, passphrase: CharArray): ByteArray {
         val salt = BackupCrypto.randomSalt()

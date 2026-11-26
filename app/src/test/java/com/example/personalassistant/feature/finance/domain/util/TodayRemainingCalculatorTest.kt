@@ -15,6 +15,12 @@ import java.time.ZoneId
  * 覆盖：
  * - FIXED / AUTO 两种口径的公式
  * - 边界：未设预算（null）/ 已超支（负数）/ 剩余 1 天 / 剩余天数含今天
+ *
+ * ## 单位：整数「分」（Phase 31 3.3）
+ *
+ * 金额 Long 化之后，本计算器的入参与返回值**都是分**，所以这里的字面量全是分：
+ * `300000L` = 3000 元、`100000L` = 1000 元。
+ * 用 `3000.0`（元）写断言是错的 —— 那测的是另一套单位。
  */
 class TodayRemainingCalculatorTest {
 
@@ -26,18 +32,18 @@ class TodayRemainingCalculatorTest {
     fun `FIXED returns month remaining`() {
         val result = TodayRemainingCalculator.compute(
             mode = TodayRemainingMode.FIXED,
-            monthBudgetTotal = 3000.0,
-            monthExpense = 1000.0,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
             remainingDays = 10,
         )
-        assertEquals(2000.0, result!!, 0.001)
+        assertEquals(200000L, result!!)
     }
 
     @Test
     fun `FIXED ignores remainingDays`() {
-        val a = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 3000.0, 1000.0, 10)
-        val b = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 3000.0, 1000.0, 1)
-        assertEquals(a!!, b!!, 0.001)
+        val a = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 300000L, 100000L, 10)
+        val b = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 300000L, 100000L, 1)
+        assertEquals(a!!, b!!)
     }
 
     // ==================== AUTO ====================
@@ -46,18 +52,18 @@ class TodayRemainingCalculatorTest {
     fun `AUTO divides by remaining days`() {
         val result = TodayRemainingCalculator.compute(
             mode = TodayRemainingMode.AUTO,
-            monthBudgetTotal = 3000.0,
-            monthExpense = 1000.0,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
             remainingDays = 10,
         )
-        assertEquals(200.0, result!!, 0.001)
+        assertEquals(20000L, result!!)
     }
 
     @Test
     fun `AUTO with one remaining day equals FIXED`() {
-        val auto = TodayRemainingCalculator.compute(TodayRemainingMode.AUTO, 3000.0, 1000.0, 1)
-        val fixed = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 3000.0, 1000.0, 1)
-        assertEquals(fixed!!, auto!!, 0.001)
+        val auto = TodayRemainingCalculator.compute(TodayRemainingMode.AUTO, 300000L, 100000L, 1)
+        val fixed = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 300000L, 100000L, 1)
+        assertEquals(fixed!!, auto!!)
     }
 
     @Test
@@ -65,22 +71,39 @@ class TodayRemainingCalculatorTest {
         // 剩余天数最少 1 天：不能出现除以 0
         val result = TodayRemainingCalculator.compute(
             mode = TodayRemainingMode.AUTO,
-            monthBudgetTotal = 3000.0,
-            monthExpense = 1000.0,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
             remainingDays = 0,
         )
-        assertEquals(2000.0, result!!, 0.001)
+        assertEquals(200000L, result!!)
     }
 
     @Test
     fun `AUTO with negative remaining days is treated as one day`() {
         val result = TodayRemainingCalculator.compute(
             mode = TodayRemainingMode.AUTO,
-            monthBudgetTotal = 3000.0,
-            monthExpense = 1000.0,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
             remainingDays = -5,
         )
-        assertEquals(2000.0, result!!, 0.001)
+        assertEquals(200000L, result!!)
+    }
+
+    /**
+     * AUTO 摊销是**整数除法**：余数直接截断到分。
+     *
+     * 2000 元 ÷ 15 天 = 133.3333… 元 → 13333 分（不是 13334 分）。
+     * 宁可少给 1 分，也不要把用户「今天还能花多少」报高。
+     */
+    @Test
+    fun `AUTO truncates the remainder to cents`() {
+        val result = TodayRemainingCalculator.compute(
+            mode = TodayRemainingMode.AUTO,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
+            remainingDays = 15,
+        )
+        assertEquals(13333L, result!!)
     }
 
     // ==================== 边界 ====================
@@ -88,34 +111,34 @@ class TodayRemainingCalculatorTest {
     @Test
     fun `null budget returns null in FIXED`() {
         assertNull(
-            TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, null, 1000.0, 10)
+            TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, null, 100000L, 10)
         )
     }
 
     @Test
     fun `null budget returns null in AUTO`() {
         assertNull(
-            TodayRemainingCalculator.compute(TodayRemainingMode.AUTO, null, 1000.0, 10)
+            TodayRemainingCalculator.compute(TodayRemainingMode.AUTO, null, 100000L, 10)
         )
     }
 
     @Test
     fun `null expense is treated as zero`() {
-        val result = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 3000.0, null, 10)
-        assertEquals(3000.0, result!!, 0.001)
+        val result = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 300000L, null, 10)
+        assertEquals(300000L, result!!)
     }
 
     @Test
     fun `FIXED overspend returns negative`() {
-        val result = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 3000.0, 5000.0, 10)
-        assertEquals(-2000.0, result!!, 0.001)
+        val result = TodayRemainingCalculator.compute(TodayRemainingMode.FIXED, 300000L, 500000L, 10)
+        assertEquals(-200000L, result!!)
     }
 
     @Test
     fun `AUTO overspend returns negative`() {
         // 超支时**不钳到 0** —— 用户要看出「超了多少」
-        val result = TodayRemainingCalculator.compute(TodayRemainingMode.AUTO, 3000.0, 5000.0, 10)
-        assertEquals(-200.0, result!!, 0.001)
+        val result = TodayRemainingCalculator.compute(TodayRemainingMode.AUTO, 300000L, 500000L, 10)
+        assertEquals(-20000L, result!!)
     }
 
     // ==================== 剩余天数含今天（账期口径）===================
@@ -181,44 +204,44 @@ class TodayRemainingCalculatorTest {
         // 2026-08-31：截止日 = 1 时，8 月账期只剩今天 → 1 天
         val result = TodayRemainingCalculator.compute(
             mode = TodayRemainingMode.AUTO,
-            monthBudgetTotal = 3000.0,
-            monthExpense = 1000.0,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
             today = LocalDate.of(2026, 8, 31),
             policy = MonthCutoffPolicy(),
             zone = zone,
         )
-        // 2000 / 1 = 2000（不是 / 2 —— 9/1 不属于 8 月账期）
-        assertEquals(2000.0, result!!, 0.001)
+        // 200000 / 1 = 200000（不是 / 2 —— 9/1 不属于 8 月账期）
+        assertEquals(200000L, result!!)
     }
 
     /**
      * AUTO 口径按**账期**天数摊销，不是自然月天数。
      *
-     * 截止日 = 15 时 8/31 的账期还剩 15 天 → 2000 / 15。
-     * 若实现误用自然月天数（只剩 1 天），这里会得到 2000 而不是 133.33。
+     * 截止日 = 15 时 8/31 的账期还剩 15 天 → 200000 / 15。
+     * 若实现误用自然月天数（只剩 1 天），这里会得到 200000 而不是 13333。
      */
     @Test
     fun `AUTO spreads over cycle days not natural month days`() {
         val result = TodayRemainingCalculator.compute(
             mode = TodayRemainingMode.AUTO,
-            monthBudgetTotal = 3000.0,
-            monthExpense = 1000.0,
+            monthBudgetTotal = 300000L,
+            monthExpense = 100000L,
             today = LocalDate.of(2026, 8, 31),
             policy = MonthCutoffPolicy(cutoffDay = 15, effectiveFromYm = "1970-01"),
             zone = zone,
         )
-        assertEquals(2000.0 / 15.0, result!!, 0.0001)
+        assertEquals(13333L, result!!)
     }
 
     // ==================== monthRemaining ====================
 
     @Test
     fun `monthRemaining null budget returns null`() {
-        assertNull(TodayRemainingCalculator.monthRemaining(null, 100.0))
+        assertNull(TodayRemainingCalculator.monthRemaining(null, 10000L))
     }
 
     @Test
     fun `monthRemaining is budget minus expense`() {
-        assertEquals(2000.0, TodayRemainingCalculator.monthRemaining(3000.0, 1000.0)!!, 0.001)
+        assertEquals(200000L, TodayRemainingCalculator.monthRemaining(300000L, 100000L)!!)
     }
 }

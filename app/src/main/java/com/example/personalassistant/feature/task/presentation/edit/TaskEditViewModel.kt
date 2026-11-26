@@ -80,6 +80,27 @@ open class TaskEditViewModel @Inject constructor(
      */
     private var pendingReminderTask: Task? = null
 
+    /**
+     * Phase 31：编辑模式下已加载的**原任务**快照。
+     *
+     * ## 为什么需要它
+     *
+     * 修复前 `save()` 是「重新 `new` 一个 Task」，只填 UI 能编辑的那几个字段：
+     * title / description / priority / dueDate / category / reminderTime /
+     * repeatType / repeatDays / holidayStrategy。
+     *
+     * 而 [Task] 还有这些字段：**全部落到默认值**：
+     * `listId`（踢回收集箱）、`amount`（金额清空 → 一键记账永远报「没有有效金额」）、
+     * `isPinned`（置顶丢失）、`isCompleted` / `completedAt`（完成状态丢失）、
+     * `repeatEndDate`（重复截止日丢失）、`manualOrder`（手动排序丢失）、
+     * `startAt` / `endAt`（日历时段丢失）、`createdAt`（被刷新 → 污染今日完成率统计）。
+     *
+     * 再叠上 `TaskDao.insert` 当时是 `REPLACE`（整行覆盖）→ **这些丢失全部落库**。
+     *
+     * 现在改成「从原任务 `copy` 出新值，只覆盖 UI 真正编辑的字段」。
+     */
+    private var loadedTask: Task? = null
+
     init {
         if (isNew) {
             _uiState.update { it.copy(isLoading = false) }
@@ -92,6 +113,8 @@ open class TaskEditViewModel @Inject constructor(
                     }
                     return@launch
                 }
+                // Phase 31：记住原任务，save() 时从它 copy（保住 UI 不编辑的字段）
+                loadedTask = result.task
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -242,20 +265,45 @@ open class TaskEditViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val (repeatType, customDays) = RepeatRule.toRepeatType(state.repeatRule)
-                val task = Task(
-                    id = if (isNew) 0L else taskId,
-                    title = state.title.trim(),
-                    description = state.description.takeIf { it.isNotBlank() },
-                    priority = state.priority,
-                    dueDate = state.dueDate,
-                    category = state.category,
-                    reminderTime = state.reminderTime,
-                    repeatType = repeatType,
-                    // Phase 4b：把 CustomWeekdays 序列化为 "MON,..." 字符串，让自定义星期真持久化
-                    repeatDays = RepeatRule.formatDaysString(customDays),
-                    // Phase 8 Sub-step 8：节假日处理策略落库
-                    holidayStrategy = state.holidayStrategy,
-                )
+                // Phase 31：**从原任务 copy**，只覆盖 UI 真正编辑的字段。
+                //
+                // 修复前这里是「重新 new 一个 Task」，其余字段（listId / amount / isPinned /
+                // isCompleted / completedAt / repeatEndDate / manualOrder / startAt / endAt /
+                // createdAt）全部落默认值 → 配合 REPLACE 整行覆盖 → 任务被踢回收集箱、
+                // 金额清空、置顶与完成状态丢失、日历时段丢失、创建时间被刷新。
+                //
+                // 新建模式（loadedTask == null）才走「从零构造」。
+                val base = loadedTask
+                val task = if (base != null) {
+                    base.copy(
+                        title = state.title.trim(),
+                        description = state.description.takeIf { it.isNotBlank() },
+                        priority = state.priority,
+                        dueDate = state.dueDate,
+                        category = state.category,
+                        reminderTime = state.reminderTime,
+                        repeatType = repeatType,
+                        // Phase 4b：把 CustomWeekdays 序列化为 "MON,..." 字符串，让自定义星期真持久化
+                        repeatDays = RepeatRule.formatDaysString(customDays),
+                        // Phase 8 Sub-step 8：节假日处理策略落库
+                        holidayStrategy = state.holidayStrategy,
+                        // updatedAt 刷新（内容确实变了）；createdAt **保持原值**
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                } else {
+                    Task(
+                        id = 0L,
+                        title = state.title.trim(),
+                        description = state.description.takeIf { it.isNotBlank() },
+                        priority = state.priority,
+                        dueDate = state.dueDate,
+                        category = state.category,
+                        reminderTime = state.reminderTime,
+                        repeatType = repeatType,
+                        repeatDays = RepeatRule.formatDaysString(customDays),
+                        holidayStrategy = state.holidayStrategy,
+                    )
+                }
                 val newRowId = upsertTask(task, state.subTasks)
                 val savedTask = task.copy(id = newRowId)
                 // Phase 5b：按 reminder + 权限分三路调度

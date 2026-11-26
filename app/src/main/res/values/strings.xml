@@ -335,4 +335,30 @@
     <string name="backup_encryption_cancel">取消</string>
     <string name="backup_encryption_need_passphrase">这个备份需要口令</string>
     <string name="backup_encryption_wrong_passphrase">口令不对，无法解密这个备份</string>
+    <!-- Phase 31 3.2：日历事件的重复规则（EditEventSheet） -->
+    <string name="calendar_repeat_title">重复</string>
+    <string name="calendar_repeat_none">不重复</string>
+    <string name="calendar_repeat_daily">每天</string>
+    <string name="calendar_repeat_weekly">每周</string>
+    <string name="calendar_repeat_monthly">每月</string>
+    <string name="calendar_repeat_yearly">每年</string>
+    <string name="calendar_repeat_interval">间隔</string>
+    <string name="calendar_repeat_unit_day">天</string>
+    <string name="calendar_repeat_unit_week">周</string>
+    <string name="calendar_repeat_unit_month">月</string>
+    <string name="calendar_repeat_unit_year">年</string>
+    <string name="calendar_repeat_weekdays">重复的星期</string>
+    <string name="calendar_repeat_weekday_1">周一</string>
+    <string name="calendar_repeat_weekday_2">周二</string>
+    <string name="calendar_repeat_weekday_3">周三</string>
+    <string name="calendar_repeat_weekday_4">周四</string>
+    <string name="calendar_repeat_weekday_5">周五</string>
+    <string name="calendar_repeat_weekday_6">周六</string>
+    <string name="calendar_repeat_weekday_7">周日</string>
+    <string name="calendar_repeat_end">结束</string>
+    <string name="calendar_repeat_end_never">永不</string>
+    <string name="calendar_repeat_end_on">指定日期</string>
+    <string name="calendar_repeat_end_count">重复次数</string>
+    <string name="calendar_repeat_until_hint">截止日期（yyyy-MM-dd）</string>
+    <string name="calendar_repeat_count_hint">重复次数</string>
 </resources>

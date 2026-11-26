@@ -50,7 +50,7 @@ interface HabitDao {
      * - :keyword 需由调用方包好 `%...%`（与 searchTasks / searchEvents 同款约定）
      * - 含归档的习惯：归档只是「不进今日列表」，习惯本身还在，全局搜索要能搜到
      */
-    @Query("SELECT * FROM habits WHERE name LIKE :keyword ORDER BY sortOrder ASC, createdAt ASC")
+    @Query("SELECT * FROM habits WHERE name LIKE :keyword ESCAPE '\\' ORDER BY sortOrder ASC, createdAt ASC")
     fun searchHabits(keyword: String): Flow<List<HabitEntity>>
 
     /** 当前最大 sortOrder（null = 一个都没有） */

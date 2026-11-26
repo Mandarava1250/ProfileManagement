@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryDao
 import com.example.personalassistant.feature.calendar.data.mapper.toDomain
 import com.example.personalassistant.feature.calendar.data.mapper.toEntity
@@ -49,5 +50,5 @@ class EventCategoryRepositoryImpl @Inject constructor(
         dao.findByName(name)?.toDomain()
 
     override fun searchEventCategories(keyword: String): Flow<List<EventCategory>> =
-        dao.searchEventCategories(keyword).map { list -> list.map { it.toDomain() } }
+        dao.searchEventCategories(LikeEscape.contains(keyword)).map { list -> list.map { it.toDomain() } }
 }

@@ -24,7 +24,7 @@ class TransferUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(
         toAccountId: Long,
-        amount: Double,
+        amount: Long,
         note: String?,
         date: Long,
         allowNegativeBalance: Boolean = false,

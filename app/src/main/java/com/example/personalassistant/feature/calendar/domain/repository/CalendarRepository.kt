@@ -60,6 +60,14 @@ interface CalendarRepository {
      */
     suspend fun getEventById(id: Long): Event?
 
+    /**
+     * Phase 31：所有**设了提醒**且**带时刻**的事件（重建事件提醒闹钟用）。
+     *
+     * 与 [com.example.personalassistant.feature.task.domain.repository.TaskRepository.getTasksWithReminders]
+     * 同一形状 —— 「有哪些要提醒的」，具体时刻由调用方算。
+     */
+    suspend fun getEventsWithReminders(): List<Event>
+
     // ===== 增删改 =====
 
     /**

@@ -50,8 +50,8 @@ data class DayGroup(
 ) {
     val totalExpense: Double = transactions
         .filter { it.amount > 0 && it.type == com.example.personalassistant.feature.finance.domain.model.TransactionType.EXPENSE }
-        .sumOf { it.amount }
+        .sumOf { it.amount } / 100.0
     val totalIncome: Double = transactions
         .filter { it.type == com.example.personalassistant.feature.finance.domain.model.TransactionType.INCOME }
-        .sumOf { it.amount }
+        .sumOf { it.amount } / 100.0
 }

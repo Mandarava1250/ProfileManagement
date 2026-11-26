@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.profile.data
 
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,11 +54,24 @@ class FakeAccountRepository(
      * Phase 5：期初余额与头像同属账户列写入，这里真改内存，
      * 让「设完期初再读余额」这类链路能在 JVM 测试里跑通。
      * 记录前缀不同（setInitial），不会混进 [avatarWrites]。
+     *
+     * ## 单位：入参是「元」，实体存的是「分」（Phase 31 3.3）
+     *
+     * [com.example.personalassistant.feature.profile.data.AccountRepository.setInitialBalance]
+     * 的入参**刻意保持「元」** —— 调用链是「期初余额对话框（用户输入的元）→
+     * SettingsViewModel → 本仓库」，而 [UserProfileEntity.initialBalance] 与
+     * `user_profiles.initialBalance` 列都已经是**整数分**（余额是派生值，
+     * 要跟流水金额（分）加减，用浮点会随累加漂移）。
+     *
+     * 换算放在**这一层**做，与
+     * [com.example.personalassistant.feature.profile.data.AccountRepositoryImpl.setInitialBalance]
+     * 的做法完全一致（那边是 `dao.updateInitialBalance(id, yuanToCents(balance))`）。
+     * 少这一步，100 元会被写成 100 分 —— 余额凭空差 100 倍。
      */
     override suspend fun setInitialBalance(accountId: Long, balance: Double) {
         orderLog.add("setInitial($accountId -> $balance)")
         items.value = items.value.map {
-            if (it.id == accountId) it.copy(initialBalance = balance) else it
+            if (it.id == accountId) it.copy(initialBalance = yuanToCents(balance)) else it
         }
     }
 

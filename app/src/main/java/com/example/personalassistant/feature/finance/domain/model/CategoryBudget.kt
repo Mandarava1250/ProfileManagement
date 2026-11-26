@@ -17,5 +17,5 @@ data class CategoryBudget(
     /** 格式 "yyyy-MM"（记账账期月） */
     val yearMonth: String,
     /** 该分类该月的预算额度 */
-    val amount: Double,
+    val amount: Long,
 )

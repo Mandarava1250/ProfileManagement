@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -30,6 +31,16 @@ interface CourseRecordDao {
     /** 批量插入成绩记录（REPLACE，与 [insert] 一致） */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(records: List<CourseRecordEntity>)
+
+    /**
+     * Phase 31：按主键**更新**一条成绩（不删行）。
+     *
+     * `insertAll` 是 REPLACE 语义 = 「删旧行 + 插新行」，
+     * 会触发 `course_records.courseId → courses.id` 的 CASCADE，
+     * 把这门课下的其它数据一起带走。UPDATE 不删行 → 安全。
+     */
+    @Update
+    suspend fun update(record: CourseRecordEntity)
 
     // ===== 删除 =====
 

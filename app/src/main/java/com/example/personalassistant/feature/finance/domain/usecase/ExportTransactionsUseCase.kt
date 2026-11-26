@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.share.CsvEscape
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.Transaction
@@ -28,6 +29,17 @@ import javax.inject.Inject
  *   要发给别人的**文件**才需要 BOM —— 见
  *   [com.example.personalassistant.core.share.CsvFileWriter]。
  *
+ * ## Phase 31 3.3：CSV 的 amount 列仍然是**元**
+ *
+ * 领域层内部的金额已经全是整数「分」，但 **CSV 保持元**：
+ *
+ * - CSV 是**要发给别人**的文件（也可能被 Excel / 别的记账软件打开），
+ *   格式不能因为内部改成整数分就悄悄变了 —— 别人拿到「2500」会以为是 2500 元。
+ * - 还要能被**旧 CSV 导入**：老版本导出的文件里 amount 就是元。
+ *
+ * 所以这条边界上做一次单位转换：领域层「分」→ CSV「元」（[centsToYuan]）。
+ * 导入侧对称地用 [com.example.personalassistant.core.money.yuanToCents] 转回去。
+ *
  * Phase 30 P8：转义规则抽到 [CsvEscape]（`core/share`），
  * 「导出」与「分享」两条路共用同一份，不会各自漂移。
  */
@@ -54,7 +66,8 @@ class ExportTransactionsUseCase @Inject constructor(
                 listOf(
                     isoDate,
                     tx.type.storageValue.toString(),
-                    tx.amount.toString(),
+                    // Phase 31 3.3：CSV 的 amount 列是**元** —— 领域层是分，这里转回去
+                    centsToYuan(tx.amount).toString(),
                     tx.categoryId.toString(),
                     catName,
                     tx.note ?: "",

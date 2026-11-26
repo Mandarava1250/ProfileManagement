@@ -14,12 +14,36 @@ import java.time.LocalDate
  * @param startTime 当天分钟数（0-1439）—— 改期后可能跟 [session.startTime] 不同
  * @param endTime 当天分钟数（0-1439）
  * @param movedIn 这个课时是**从别的日期挪过来的**（而不是这一天本来就有）
+ * @param sourceDate 改期课次的**原定日期**（Phase 31 2.5）；不是改期来的 → null
+ * @param sourceExceptionId 改期课次来自**哪一条例外记录**（Phase 31 3.1）；不是改期来的 → null
+ *
+ * ## 为什么要有 sourceDate
+ *
+ * 改期挪来的课在目标日期上是「多出来的一节」，
+ * 想知道它「本来是哪一天」只能回头查例外记录 ——
+ * 而目标日期上可能有**多条**改期记录（两天分别挪到同一天），
+ * 靠「目标日期」反查是查不准的。
+ *
+ * 所以解析的时候就把原定日期**带在结果里**（每条改期记录各带各的），
+ * 下游（生成日历事件的幂等键）直接取，不用再猜。
+ *
+ * ## 为什么要有 sourceExceptionId
+ *
+ * 「取消这条例外」需要的是例外的**行 id**，不是日期 ——
+ * 用户在目标日期上看到的是「挪过来的那一节」，要撤销的却是**原定日期**那条记录。
+ * 只带 sourceDate 的话，调用方还得拿 (courseId, sourceDate) 再回去查一遍，
+ * 而 (courseId, date) 唯一索引保证「一门课一天一条」—— 查得到，但那是**第二次**查，
+ * 还得处理「查回来的是不是同一条」的判断。
+ *
+ * 直接把 id 带在结果里，调用方拿到就能用。
  */
 data class ResolvedCourseSession(
     val session: CourseSession,
     val startTime: Int,
     val endTime: Int,
     val movedIn: Boolean = false,
+    val sourceDate: LocalDate? = null,
+    val sourceExceptionId: Long? = null,
 )
 
 /**
@@ -70,28 +94,33 @@ object CourseSessionExceptionApplier {
         if (mine.isEmpty()) return regularSessions(course, date)
 
         // ===== 这门课「挪到」了这一天 =====
-        val movedIn = mine.firstOrNull { ex ->
-            ex.type == CourseSessionExceptionType.MOVED &&
-                ex.movedToDate != null &&
-                SemesterDateResolver.toLocalDate(ex.movedToDate) == date
-        }
-        val movedInSessions = if (movedIn != null) {
-            val source = sourceSessions(course, SemesterDateResolver.toLocalDate(movedIn.date))
-            val anchor = source.firstOrNull()
-            if (anchor == null) {
-                emptyList()
-            } else {
-                listOf(
-                    ResolvedCourseSession(
-                        session = anchor,
-                        startTime = movedIn.movedStartTime ?: anchor.startTime,
-                        endTime = movedIn.movedEndTime ?: anchor.endTime,
-                        movedIn = true,
-                    ),
-                )
-            }
-        } else {
-            emptyList()
+        //
+        // ⚠️ Phase 31 2.5：**全量处理**，不是只认第一条。
+        //
+        // 数据库的唯一索引是 `(courseId, date)` —— 约束的是「一门课一天一条例外」，
+        // **没有**约束「一个目标日期只能被挪来一节课」。
+        // 于是完全可能有两天的课分别挪到同一天（周三那节和周四那节都挪到周五），
+        // 改之前只认 `firstOrNull` → 第二节被**整节丢掉**，
+        // 课表上凭空少一节课、日历上那天也少一节。
+        //
+        // 现在按 `filter` 全量处理：每条改期记录各产出一节，各带各的原定日期。
+        val movedInSessions: List<ResolvedCourseSession> = mine.mapNotNull { ex ->
+            if (ex.type != CourseSessionExceptionType.MOVED) return@mapNotNull null
+            val target = ex.movedToDate ?: return@mapNotNull null
+            if (SemesterDateResolver.toLocalDate(target) != date) return@mapNotNull null
+            val sourceDate = SemesterDateResolver.toLocalDate(ex.date)
+            // 锚 = 原日期那天**最早**的那个课时（sortOrder 要稳定，闹钟标识靠它）
+            val anchor = sourceSessions(course, sourceDate).firstOrNull() ?: return@mapNotNull null
+            ResolvedCourseSession(
+                session = anchor,
+                startTime = ex.movedStartTime ?: anchor.startTime,
+                endTime = ex.movedEndTime ?: anchor.endTime,
+                movedIn = true,
+                sourceDate = sourceDate,
+                // 把「这条挪来的课来自哪条例外记录」带出去 ——
+                // 「取消这条例外」要的就是这个 id（Phase 31 3.1）。
+                sourceExceptionId = ex.id,
+            )
         }
 
         // ===== 这门课在这一天被停课 / 被挪走 → 那天不上 =====

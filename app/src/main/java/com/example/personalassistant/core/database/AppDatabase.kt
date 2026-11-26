@@ -9,6 +9,8 @@ import com.example.personalassistant.feature.calendar.data.local.EventCategoryDa
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.calendar.data.local.EventExDateDao
+import com.example.personalassistant.feature.calendar.data.local.EventExDateEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetDao
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
@@ -58,7 +60,7 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 26
+const val APP_DATABASE_VERSION = 28
 
 /**
  * App 主数据库
@@ -88,6 +90,7 @@ const val APP_DATABASE_VERSION = 26
  * 22. category_budgets - 分类预算（Phase 30 记账改造：某分类某月的额度；复合外键 → categories，删分类连带删）
  * 23. recurring_expenses - 固定支出（Phase 30 记账改造：每月自动发生的支出；复合外键 → categories）
  * 24. course_session_exceptions - 课时例外（Phase 30 P6：某门课某天的停课 / 改期；courseId 外键 → courses，(courseId, date) 唯一）
+ * 25. event_exdates          - 重复事件排除日（Phase 31 3.2：某个重复事件在哪些天不发生；eventId 外键 → events，CASCADE，(eventId, exDate) 唯一）
  *
  * ⚠️ schema 变更必须按以下流程：
  *   1. 修改对应 Entity
@@ -112,6 +115,8 @@ const val APP_DATABASE_VERSION = 26
         // 日历（Phase 8 Sub-step 9 加 event_categories）
         EventEntity::class,
         EventCategoryEntity::class,
+        // 日历 · 重复事件排除日（Phase 31 3.2：EXDATE）
+        EventExDateEntity::class,
         // 记账
         TransactionEntity::class,
         CategoryEntity::class,
@@ -183,6 +188,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun taskTagDao(): TaskTagDao
     abstract fun eventDao(): EventDao
     abstract fun eventCategoryDao(): EventCategoryDao
+    // Phase 31 3.2：重复事件排除日（EXDATE）
+    abstract fun eventExDateDao(): EventExDateDao
     abstract fun financeDao(): FinanceDao
     // Phase 30 P5：分类预算拆成独立 DAO（合并分类的跨表事务由 Repository 用 withTransaction 编排）
     abstract fun categoryBudgetDao(): CategoryBudgetDao
@@ -228,6 +235,8 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_23_24,
                 MIGRATION_24_25,
                 MIGRATION_25_26,
+                MIGRATION_26_27,
+                MIGRATION_27_28,
             )
     }
 }

@@ -116,8 +116,9 @@ class BudgetViewModelTest {
 
         val current = repo.observeCurrentMonthBudget().first()
         assertNotNull(current)
-        assertEquals(3000.0, current!!.totalAmount, 0.001)
-        assertEquals(150.0, current.warningThreshold, 0.001)
+        // Phase 31 3.3：输入框写的是**元**，落库是**分** —— 3000 元 = 300000 分
+        assertEquals(300000L, current!!.totalAmount)
+        assertEquals(15000L, current.warningThreshold)
         assertTrue(doneCalled)
     }
 
@@ -135,18 +136,20 @@ class BudgetViewModelTest {
 
         val current = repo.observeCurrentMonthBudget().first()
         assertNotNull(current)
-        // null 经 Impl 转 0.0 落库，与旧版本行为对齐
-        assertEquals(0.0, current!!.warningThreshold, 0.001)
+        // null 经 Impl 转 0 落库，与旧版本行为对齐
+        assertEquals(0L, current!!.warningThreshold)
     }
 
     @Test
     fun `loadFromPersisted restores state including threshold`() = runTest(testDispatcher) {
         val persisted = MonthlyBudget(
             yearMonth = "2099-12",
-            totalAmount = 8000.0,
+            // Phase 31 3.3：领域模型存**分** —— 8000 元 = 800000 分。
+            // 回填输入框时 ViewModel 会 centsToYuan 转回元，所以断言仍是 "8000"。
+            totalAmount = 800000L,
             isAutoRefresh = false,
             carryOverEnabled = false,
-            warningThreshold = 500.0,
+            warningThreshold = 50000L,
         )
         vm.loadFromPersisted(persisted)
         advanceUntilIdle()

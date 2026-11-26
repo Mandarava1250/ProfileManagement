@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.profile.data
 
 import com.example.personalassistant.core.di.IoDispatcher
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
 import com.example.personalassistant.feature.finance.data.seed.DefaultCategories
 import com.example.personalassistant.feature.profile.data.local.AccountIds
@@ -142,12 +143,27 @@ class AccountRepositoryImpl @Inject constructor(
 
     /**
      * 只写 initialBalance 一列（单条 UPDATE），不拼整个实体回去。
-     * 参数守卫：NaN / Infinity 写进 REAL 列会变成无法比较的脏数据（余额与转账校验全部靠它），
-     * 所以在入口就拒掉；isFinite() 一次排除两者。
+     *
+     * ## 单位：这一层是「元」，库那一列是「分」（Phase 31 3.3）
+     *
+     * [UserProfileEntity.initialBalance] 与 `user_profiles.initialBalance` 列
+     * 都已经是**整数分** —— 余额是派生值，它要跟流水金额（分）加减，
+     * 用浮点会随累加漂移。
+     *
+     * 但**本方法的入参仍是「元」**：调用链是
+     * 「期初余额对话框（用户输入的元）→ SettingsViewModel → 本仓库」，
+     * 而 [AccountRepository] 接口与 `feature/settings/` 都还在元那一侧。
+     * 改接口签名会波及禁区里的文件，所以**元 → 分的转换收口在这里**：
+     * 整个 App 只有这一个入口把用户的元写进分列。
+     *
+     * 参数守卫：NaN / Infinity 不是金额，写进库里会变成无法比较的脏数据
+     * （余额与转账校验全部靠它），所以在入口就拒掉；
+     * isFinite() 一次排除两者。[yuanToCents] 内部也会拒，
+     * 但自己先拒能给出中文提示，而不是抛一个裸的 NumberFormatException。
      */
     override suspend fun setInitialBalance(accountId: Long, balance: Double): Unit =
         withContext(dispatcher) {
             require(balance.isFinite()) { "期初余额必须是有限数字，实际为 $balance" }
-            userProfileDao.updateInitialBalance(accountId, balance)
+            userProfileDao.updateInitialBalance(accountId, yuanToCents(balance))
         }
 }

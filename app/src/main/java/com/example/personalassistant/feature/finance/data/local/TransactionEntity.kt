@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.feature.profile.data.local.AccountIds
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -78,8 +79,30 @@ data class TransactionEntity(
     @ColumnInfo(name = "accountId", defaultValue = "1")
     val accountId: Long = AccountIds.DEFAULT_ACCOUNT_ID,
 
+    /**
+     * 金额（**单位：分**）—— Phase 31 3.3。
+     *
+     * ## 为什么从 `Double`（元）改成 `Long`（分）
+     *
+     * 浮点累加会漂移：10 笔 1.01 元用 `Double` 加起来是 `10.100000000000001`，
+     * 用户对账时看到的就是「差了 0.01」。改成整数分后，`101 + 101 + …` 精确等于 `1010`。
+     *
+     * ## ⚠️ Room 列名**保持** `amount` 不变
+     *
+     * 迁移（`Migration_27_28`）只改列的**类型**（`REAL` → `INTEGER`），
+     * 不改列名 —— 改列名会让 SQLite 走「建新表 + 搬数据」，代价与风险都大得多。
+     *
+     * ## ⚠️ 备份 JSON 的键**改成** `amountCents`
+     *
+     * 备份里这份 JSON 走的是 kotlinx.serialization，用的是 **Kotlin 属性名**而不是列名。
+     * 老备份（formatVersion ≤ 7）里这个键是 `amount`（单位：元，浮点），
+     * 与新格式的「分」语义完全不同，同一个键无法区分「12.34 元」与「12.34 分」。
+     * 所以键改名 + 加 `@Serializable` 默认值 0 → 老备份解出 0（金额缺失），
+     * 而不是把「元」错当成「分」读成 12 分。
+     */
     @ColumnInfo(name = "amount")
-    val amount: Double,
+    @SerialName("amountCents")
+    val amount: Long = 0L,
 
     /** 0=支出, 1=收入, 2=转出, 3=转入 */
     @ColumnInfo(name = "type")

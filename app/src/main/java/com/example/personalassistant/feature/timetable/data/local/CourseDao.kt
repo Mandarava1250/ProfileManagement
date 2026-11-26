@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -16,9 +17,28 @@ interface CourseDao {
 
     // ===== 课程 CRUD =====
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    /**
+     * Phase 31：**REPLACE → `@Upsert`**
+     *
+     * 以前是 `@Insert(onConflict = REPLACE)`。SQLite 的 REPLACE 语义是
+     * 「先 DELETE 冲突行、再 INSERT 新行」—— 删掉的是 `courses` 里的**父行**，
+     * 而 `course_records.courseId` 的外键是 `ON DELETE CASCADE` →
+     * **这门课的全部成绩记录被级联物理删除**，用户毫无提示，且绩点不落库
+     * （实时换算），删掉即不可恢复。
+     *
+     * `@Upsert` 走「UPDATE-then-INSERT」：命中主键就 UPDATE，不删行，
+     * **不触发 FK 级联**。id = 0 视为新行，走 INSERT。
+     */
+    @Upsert
     suspend fun insert(course: CourseEntity): Long
 
+    /**
+     * 批量插入（REPLACE）。
+     *
+     * ⚠️ 刻意**保留 REPLACE**：备份导入路径依赖「先 `clearAll()` 再全量插」的语义，
+     * 那里要的就是「有冲突就以备份为准整行覆盖」。常规编辑路径**不要**用本方法，
+     * 用单条的 [insert]。
+     */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(courses: List<CourseEntity>)
 
@@ -222,10 +242,10 @@ interface CourseDao {
     @Query(
         """
         SELECT * FROM courses
-        WHERE name LIKE :keyword
-           OR teacher LIKE :keyword
-           OR location LIKE :keyword
-           OR note LIKE :keyword
+        WHERE name LIKE :keyword ESCAPE '\'
+           OR teacher LIKE :keyword ESCAPE '\'
+           OR location LIKE :keyword ESCAPE '\'
+           OR note LIKE :keyword ESCAPE '\'
         ORDER BY dayOfWeek ASC, startTime ASC
         """
     )
@@ -268,11 +288,29 @@ interface CourseDao {
 @Dao
 interface SemesterDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    /**
+     * Phase 31：**REPLACE → `@Upsert`**
+     *
+     * 以前是 `@Insert(onConflict = REPLACE)`。REPLACE 撞上 `name` 唯一索引时
+     * 会「先 DELETE 旧行、再 INSERT」→ `courses.semester`（外键 `ON DELETE SET NULL`）
+     * 被置空 → **该学期所有课程从课表上消失**。
+     *
+     * `@Upsert` 按**主键**走 UPDATE-then-INSERT，不删行 → 课程引用安然无恙。
+     *
+     * ⚠️ 注意：`@Upsert` 认的是主键 id，不是 `name` 唯一索引。
+     * 所以调用方必须**先把 name 对应的现有行查出来、带上它的 id**，
+     * 否则 id=0 会被当成新行走 INSERT → 撞 `name` 唯一索引。
+     * 这条约束由 [com.example.personalassistant.feature.timetable.domain.usecase.CreateSemesterUseCase]
+     * 与 [com.example.personalassistant.feature.timetable.domain.usecase.UpdateSemesterUseCase]
+     * 负责（它们都会先 `getSemesterByName` 拿到已有行）。
+     */
+    @Upsert
     suspend fun insert(semester: SemesterEntity): Long
 
     /**
      * 批量插入学期（REPLACE，与 [insert] 一致）。
+     *
+     * ⚠️ 刻意**保留 REPLACE**：备份导入路径依赖「先 `clearAll()` 再全量插」的语义。
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(semesters: List<SemesterEntity>): List<Long>

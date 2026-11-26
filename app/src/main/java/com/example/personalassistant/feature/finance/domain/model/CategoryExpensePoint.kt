@@ -16,5 +16,5 @@ data class CategoryExpensePoint(
     val categoryId: Long,
     /** 流水日期（毫秒） */
     val date: Long,
-    val amount: Double,
+    val amount: Long,
 )

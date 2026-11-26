@@ -13,8 +13,8 @@ package com.example.personalassistant.feature.finance.domain.model
 data class MonthlyReport(
     val yearMonth: String,
     val budget: MonthlyBudget?,
-    val totalExpense: Double,
-    val totalIncome: Double,
+    val totalExpense: Long,
+    val totalIncome: Long,
     val expenseByCategory: List<CategoryExpenseSum>,
     val monthExpenseTrend: List<DayExpenseSum>,
     // Phase 30 P5：同比 / 环比对比（null = 对比数据还没算出来，不显示这一块）
@@ -23,14 +23,14 @@ data class MonthlyReport(
     val categoryTrends: List<CategoryTrend> = emptyList(),
 ) {
     /** 当月结余 = 收入 - 支出 */
-    val balance: Double get() = totalIncome - totalExpense
+    val balance: Long get() = totalIncome - totalExpense
 
     /** 已用预算比例（0..1+）；预算为 null 或 0 时返回 0 */
     val usedRatio: Double
         get() {
             val total = budget?.totalAmount ?: return 0.0
-            if (total <= 0.0) return 0.0
-            return totalExpense / total
+            if (total <= 0L) return 0.0
+            return totalExpense.toDouble() / total.toDouble()
         }
 }
 
@@ -54,28 +54,28 @@ data class MonthlyReport(
  */
 data class ExpenseComparison(
     /** 当前账期支出 */
-    val currentExpense: Double,
+    val currentExpense: Long,
     /** 上一个账期标签（如 "2026-10"）与其支出 */
     val previousLabel: String,
-    val previousExpense: Double,
+    val previousExpense: Long,
     /** 去年同一账期标签（如 "2025-11"）与其支出 */
     val yearOverYearLabel: String,
-    val yearOverYearExpense: Double,
+    val yearOverYearExpense: Long,
 ) {
     /** 环比变化率（正 = 花多了）；基数为 0 时 null */
     val previousChangeRate: Double?
-        get() = if (previousExpense <= 0.0) {
+        get() = if (previousExpense <= 0L) {
             null
         } else {
-            (currentExpense - previousExpense) / previousExpense
+            (currentExpense - previousExpense).toDouble() / previousExpense.toDouble()
         }
 
     /** 同比变化率（正 = 花多了）；基数为 0 时 null */
     val yearOverYearChangeRate: Double?
-        get() = if (yearOverYearExpense <= 0.0) {
+        get() = if (yearOverYearExpense <= 0L) {
             null
         } else {
-            (currentExpense - yearOverYearExpense) / yearOverYearExpense
+            (currentExpense - yearOverYearExpense).toDouble() / yearOverYearExpense.toDouble()
         }
 }
 
@@ -89,7 +89,7 @@ data class CategoryTrend(
     /** 期间标签（如 ["2026-08", "2026-09", "2026-10"]），从旧到新 */
     val periodLabels: List<String>,
     /** 各期间的支出金额，与 [periodLabels] 一一对应 */
-    val amounts: List<Double>,
+    val amounts: List<Long>,
 )
 
 /**
@@ -107,12 +107,12 @@ data class MonthlyReportInsight(
 /** 分类支出汇总 */
 data class CategoryExpenseSum(
     val categoryId: Long,
-    val total: Double,
+    val total: Long,
 )
 
 /** 按日支出汇总 */
 data class DayExpenseSum(
     /** 当天 EpochDay（LocalDate.toEpochDay()） */
     val dayBucket: Long,
-    val total: Double,
+    val total: Long,
 )

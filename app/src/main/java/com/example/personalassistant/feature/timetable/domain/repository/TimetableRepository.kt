@@ -78,15 +78,30 @@ interface TimetableRepository {
      *   （未归学期的课，撞了任何学期的课都要报 —— 这是既有 [findConflicts] 的口径，不能丢）
      * @param session 要检测的课时
      * @param excludeCourseId 要排除的课程 id（通常是被编辑的课程自己）
+     * @param sessionWeeks 我方这一节的**周次规则**（已含「课时自己的 weeks 优先、否则回落课程级」的解析）。
+     *   null / 空串 = 全学期。用来判定「周次有没有公共部分」——
+     *   「1-8 周」和「9-16 周」一次都不会同时上 → 不算冲突。
+     * @param weekNumber **收窄到哪一周**；null = 「任意一周撞上都算」（= 规则级相交）。
+     *
+     *   ⚠️ 保存课程时一般传 null —— 一门课整个学期生效，
+     *   按单周收窄会漏掉别的周次的冲突（漏报比误报危险得多）。
+     *   只有确实只关心单周的调用方才传具体周号。
      *
      * ⚠️ 排除整门课意味着「同一门课的两个课时互相重叠」**查不出来** ——
      * 那类冲突要在 [com.example.personalassistant.feature.timetable.domain.usecase.UpsertCourseUseCase]
      * 里单独检查。
+     *
+     * ## 判定口径在哪
+     *
+     * 统一走 [com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher] ——
+     * Repository 与 UseCase 共用同一份判定，不会出现「这边说撞、那边说没撞」。
      */
     suspend fun findSessionConflicts(
         semester: String?,
         session: CourseSession,
         excludeCourseId: Long,
+        sessionWeeks: String? = null,
+        weekNumber: Int? = null,
     ): List<Course>
 
     /** 删除课程 */

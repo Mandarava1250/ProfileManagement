@@ -33,5 +33,10 @@ fun semesterTotalWeeks(semester: Semester): Int =
  *
  * @param totalWeeks 学期总周数；0（没有学期 / 学期信息缺失）时钳到 0
  */
-fun clampWeekNumber(week: Int, totalWeeks: Int): Int =
-    week.coerceIn(0, totalWeeks.coerceAtLeast(0))
+fun clampWeekNumber(week: Int, totalWeeks: Int): Int {
+    // 没有学期信息时仍然返回 0（调用方据此判断「学期缺失」）
+    if (totalWeeks <= 0) return 0
+    // 下界保持 0 —— 「第 0 周」是刻意支持的语义（学期开始之前的那一周），
+    // SemesterWeeksTest 对「负周号被钳到零」有明确断言。
+    return week.coerceIn(0, totalWeeks)
+}

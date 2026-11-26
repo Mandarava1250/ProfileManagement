@@ -12,14 +12,23 @@ import com.example.personalassistant.core.backup.files.BackupFilePaths
 import com.example.personalassistant.core.backup.files.BackupFileRestorer
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
+import com.example.personalassistant.core.backup.model.BackupPreview
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.core.backup.model.ImportStrategy
+import com.example.personalassistant.core.backup.model.TableDiff
 import com.example.personalassistant.core.backup.validator.BackupValidator
 import com.example.personalassistant.core.database.AppDatabase
+import com.example.personalassistant.core.holiday.model.HolidayEntity
+import com.example.personalassistant.core.holiday.model.HolidayType
 import com.example.personalassistant.feature.finance.data.local.CategoryEntity
 import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
+import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskEntity
+import com.example.personalassistant.feature.task.data.local.TaskListEntity
+import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import kotlinx.coroutines.flow.Flow
@@ -129,7 +138,8 @@ class BackupImporterTest {
                 TransactionEntity(
                     id = 1L,
                     accountId = 1L,
-                    amount = 25.0,
+                    // Phase 31 3.3：Entity 金额存**分** —— 25.0 元 = 2500 分
+                    amount = 2500L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -160,9 +170,10 @@ class BackupImporterTest {
         // ====== 3) 关键字段落库正确（避免「塞进去是塞了但值串了」）======
         val savedAcc = db.userProfileDao().getAll().first()
         assertEquals("默认账户", savedAcc.name)
-        assertEquals(0.0, savedAcc.initialBalance, 0.0001)
+        // Phase 31 3.3：金额是整数**分** —— Long 没有 delta 重载，直接比
+        assertEquals(0L, savedAcc.initialBalance)
         val savedTxn = db.financeDao().getAllTransactions().first()
-        assertEquals(25.0, savedTxn.amount, 0.0001)
+        assertEquals(2500L, savedTxn.amount)
         assertEquals(0, savedTxn.type)
     }
 
@@ -177,7 +188,8 @@ class BackupImporterTest {
                 TransactionEntity(
                     id = 1L,
                     accountId = 1L,
-                    amount = 10.0,
+                    // Phase 31 3.3：Entity 金额存**分** —— 10.0 元 = 1000 分
+                    amount = 1000L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -232,7 +244,8 @@ class BackupImporterTest {
                 TransactionEntity(
                     id = 1L,
                     accountId = 1L,
-                    amount = 5.0,
+                    // Phase 31 3.3：Entity 金额存**分** —— 5.0 元 = 500 分
+                    amount = 500L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -413,7 +426,8 @@ class BackupImporterTest {
                     accountId = 1L,
                     categoryId = 1L,
                     name = "房租",
-                    amount = 2000.0,
+                    // Phase 31 3.3：Entity 金额存**分** —— 2000.0 元 = 200000 分
+                    amount = 200000L,
                     dayOfMonth = 1,
                     enabled = true,
                     lastGeneratedYearMonth = "2026-10",
@@ -433,7 +447,7 @@ class BackupImporterTest {
         assertEquals(1L, expenses[0].accountId)
         assertEquals(1L, expenses[0].categoryId)
         assertEquals("房租", expenses[0].name)
-        assertEquals(2000.0, expenses[0].amount, 0.0001)
+        assertEquals(200000L, expenses[0].amount)
         assertEquals(1, expenses[0].dayOfMonth)
         assertEquals(true, expenses[0].enabled)
         // 水位线也要写回来：丢了它 → 恢复后同一个账期月会重复生成一笔
@@ -460,7 +474,8 @@ class BackupImporterTest {
                 accountId = 1L,
                 categoryId = 1L,
                 name = "旧房租",
-                amount = 1500.0,
+                // Phase 31 3.3：Entity 金额存**分** —— 1500.0 元 = 150000 分
+                amount = 150000L,
                 dayOfMonth = 5,
                 enabled = true,
                 createdAt = 1_600_000_000_000L,
@@ -483,7 +498,8 @@ class BackupImporterTest {
                     accountId = 1L,
                     categoryId = 1L,
                     name = "房租",
-                    amount = 2000.0,
+                    // Phase 31 3.3：Entity 金额存**分** —— 2000.0 元 = 200000 分
+                    amount = 200000L,
                     dayOfMonth = 1,
                     enabled = true,
                     createdAt = 1_700_000_000_000L,
@@ -498,8 +514,211 @@ class BackupImporterTest {
         val expenses = db.financeDao().getAllRecurringExpenses()
         assertEquals("旧固定支出应被清掉，只剩备份里的 1 条", 1, expenses.size)
         assertEquals("残留的应是备份里的那条", 7L, expenses[0].id)
-        assertEquals(2000.0, expenses[0].amount, 0.0001)
+        assertEquals(200000L, expenses[0].amount)
         assertTrue("旧固定支出 id=99 不应残留", expenses.none { it.id == 99L })
+    }
+
+    // ====== 6. Phase 31：合并模式（importWithPreview）的写入语义 ======
+    //
+    // Phase 31 把 23 个 merge 函数收敛成 6 个策略，这里是**行为回归**：
+    // 每种策略钉一条，防止重构把语义改歪 —— 尤其是「OVERWRITE 时 toAdd 到底插不插」，
+    // 这种差异用户看不见，但数据会悄悄不对。
+
+    /** 构造一份只含指定表的预览（没列出的表一律不动）。 */
+    private fun previewOf(vararg diffs: TableDiff<*>): BackupPreview = BackupPreview(
+        formatVersion = 1,
+        sourceDbVersion = 1,
+        createdAt = 1L,
+        perTable = diffs.toList(),
+    )
+
+    /** 预置一个账户 + 一条分类（分类的 accountId 指向账户）。 */
+    private suspend fun seedOneCategory() {
+        db.userProfileDao().insert(UserProfileEntity(id = 1L, name = "默认账户"))
+        db.financeDao().insertCategories(
+            listOf(CategoryEntity(id = 1L, accountId = 1L, name = "旧餐饮", type = 0)),
+        )
+    }
+
+    /** PrimaryKey 策略：OVERWRITE = 插 toAdd + 覆盖 toOverwrite。 */
+    @Test
+    fun importWithPreviewOverwriteUpdatesRowsAndInsertsToAdd(): Unit = runBlocking {
+        seedOneCategory()
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "categories",
+                strategy = ImportStrategy.OVERWRITE,
+                toAdd = listOf(CategoryEntity(id = 2L, accountId = 1L, name = "新餐饮", type = 0)),
+                toOverwrite = listOf(CategoryEntity(id = 1L, accountId = 1L, name = "改过的餐饮", type = 0)),
+            ),
+        )
+
+        val r = importer.importWithPreview(BackupPayload(), preview)
+        assertTrue("合并导入应成功，实际=$r", r is BackupResult.Success)
+
+        val cats = db.financeDao().getAllCategories().associateBy { it.id }
+        assertEquals("被覆盖的行应改成备份里的值", "改过的餐饮", cats[1L]?.name)
+        assertEquals("toAdd 也应插进来", "新餐饮", cats[2L]?.name)
+    }
+
+    /** ADD 策略：只插 toAdd，不动已有行。 */
+    @Test
+    fun importWithPreviewAddDoesNotTouchExistingRows(): Unit = runBlocking {
+        seedOneCategory()
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "categories",
+                strategy = ImportStrategy.ADD,
+                toAdd = listOf(CategoryEntity(id = 2L, accountId = 1L, name = "新餐饮", type = 0)),
+                toOverwrite = listOf(CategoryEntity(id = 1L, accountId = 1L, name = "改过的餐饮", type = 0)),
+            ),
+        )
+
+        importer.importWithPreview(BackupPayload(), preview)
+
+        val cats = db.financeDao().getAllCategories().associateBy { it.id }
+        assertEquals("ADD 不该覆盖旧行", "旧餐饮", cats[1L]?.name)
+        assertEquals("ADD 该插 toAdd", "新餐饮", cats[2L]?.name)
+    }
+
+    /** SKIP 策略：这张表一个字都不写。 */
+    @Test
+    fun importWithPreviewSkipLeavesTableUntouched(): Unit = runBlocking {
+        seedOneCategory()
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "categories",
+                strategy = ImportStrategy.SKIP,
+                toAdd = listOf(CategoryEntity(id = 2L, accountId = 1L, name = "新餐饮", type = 0)),
+                toOverwrite = listOf(CategoryEntity(id = 1L, accountId = 1L, name = "改过的餐饮", type = 0)),
+            ),
+        )
+
+        importer.importWithPreview(BackupPayload(), preview)
+
+        val cats = db.financeDao().getAllCategories()
+        assertEquals("SKIP 的表不该有任何写入", 1, cats.size)
+        assertEquals("旧餐饮", cats[0].name)
+    }
+
+    /**
+     * PrimaryKeyOnly 策略：OVERWRITE 时**只**覆盖 toOverwrite，**不**重插 toAdd。
+     *
+     * （`task_lists` 用的就是这个策略 —— 清单表有 CASCADE 外键，绝不能「先删后插」。）
+     */
+    @Test
+    fun importWithPreviewTaskListsOverwriteDoesNotReinsertToAdd(): Unit = runBlocking {
+        db.taskListDao().insert(
+            TaskListEntity(id = 1L, nameNormalized = "inbox", displayName = "收集箱", isSystem = true),
+        )
+        db.taskListDao().insert(
+            TaskListEntity(id = 2L, nameNormalized = "gongzuo", displayName = "工作"),
+        )
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "task_lists",
+                strategy = ImportStrategy.OVERWRITE,
+                toAdd = listOf(TaskListEntity(id = 3L, nameNormalized = "xuexi", displayName = "学习")),
+                toOverwrite = listOf(
+                    TaskListEntity(id = 2L, nameNormalized = "gongzuo", displayName = "改名后的工作"),
+                ),
+            ),
+        )
+
+        importer.importWithPreview(BackupPayload(), preview)
+
+        val lists = db.taskListDao().getAllTaskLists().associateBy { it.id }
+        assertEquals("被覆盖的清单应改名", "改名后的工作", lists[2L]?.displayName)
+        assertTrue("OVERWRITE 不该插 toAdd", lists[3L] == null)
+        assertEquals("没被勾选的清单原样留着", "收集箱", lists[1L]?.displayName)
+    }
+
+    /** RebuildAfterDelete 策略：标签是 IGNORE 语义 → 先按 id 删旧行再插。 */
+    @Test
+    fun importWithPreviewTagsOverwriteRebuildsRows(): Unit = runBlocking {
+        db.tagDao().insert(
+            TagEntity(id = 1L, nameNormalized = "work", displayName = "Work", colorHex = 0L),
+        )
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "tags",
+                strategy = ImportStrategy.OVERWRITE,
+                toAdd = listOf(TagEntity(id = 2L, nameNormalized = "home", displayName = "Home", colorHex = 0L)),
+                toOverwrite = listOf(
+                    TagEntity(id = 1L, nameNormalized = "work", displayName = "改名后的 Work", colorHex = 0L),
+                ),
+            ),
+        )
+
+        importer.importWithPreview(BackupPayload(), preview)
+
+        val tags = db.tagDao().getAllTags().associateBy { it.id }
+        assertEquals("标签应被重建（先删后插）", "改名后的 Work", tags[1L]?.displayName)
+        assertEquals("toAdd 也应插进来", "Home", tags[2L]?.displayName)
+    }
+
+    /** RebuildAfterClear 策略：节假日表只提供 clearAll() → OVERWRITE = 清空 + 重插全部。 */
+    @Test
+    fun importWithPreviewHolidaysOverwriteClearsTable(): Unit = runBlocking {
+        db.holidayDao().insertAll(
+            listOf(
+                HolidayEntity(id = 1L, dateEpochDay = 100L, name = "旧的", type = HolidayType.HOLIDAY, year = 2026),
+                HolidayEntity(id = 2L, dateEpochDay = 101L, name = "更旧的", type = HolidayType.HOLIDAY, year = 2026),
+            ),
+        )
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "holidays",
+                strategy = ImportStrategy.OVERWRITE,
+                toAdd = listOf(
+                    HolidayEntity(id = 3L, dateEpochDay = 102L, name = "新的", type = HolidayType.HOLIDAY, year = 2026),
+                ),
+                toOverwrite = listOf(
+                    HolidayEntity(id = 4L, dateEpochDay = 103L, name = "覆盖的", type = HolidayType.HOLIDAY, year = 2026),
+                ),
+            ),
+        )
+
+        importer.importWithPreview(BackupPayload(), preview)
+
+        val holidays = db.holidayDao().getAll()
+        assertEquals("OVERWRITE 会整表重建，只剩备份里的两行", 2, holidays.size)
+        assertEquals("新的", holidays.first { it.id == 3L }.name)
+        assertEquals("覆盖的", holidays.first { it.id == 4L }.name)
+    }
+
+    /** Link 策略：关联行没有「覆盖」，两批一起 attach。 */
+    @Test
+    fun importWithPreviewCrossRefsAttachesBothBatches(): Unit = runBlocking {
+        db.taskListDao().insert(
+            TaskListEntity(id = 1L, nameNormalized = "inbox", displayName = "收集箱", isSystem = true),
+        )
+        val taskId = db.taskDao().insert(TaskEntity(title = "写周报"))
+        val tagId = db.tagDao().insert(
+            TagEntity(nameNormalized = "work", displayName = "Work", colorHex = 0L),
+        )
+
+        val preview = previewOf(
+            TableDiff(
+                tableName = "task_tag_cross_ref",
+                strategy = ImportStrategy.OVERWRITE,
+                toAdd = listOf(TaskTagCrossRef(taskId = taskId, tagId = tagId)),
+                toOverwrite = emptyList(),
+            ),
+        )
+
+        importer.importWithPreview(BackupPayload(), preview)
+
+        val refs = db.taskTagDao().getAllCrossRefs()
+        assertEquals("关联行应被 attach 上", 1, refs.size)
+        assertEquals(taskId, refs[0].taskId)
+        assertEquals(tagId, refs[0].tagId)
     }
 
     // ====== helpers ======

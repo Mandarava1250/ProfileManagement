@@ -20,17 +20,17 @@ package com.example.personalassistant.feature.finance.domain.model
 data class AccountBudgetSummary(
     val accountId: Long,
     val accountName: String,
-    val budgetAmount: Double?,
-    val expense: Double,
-    val transferIn: Double,
-    val transferOut: Double,
-    val initialBalance: Double,
+    val budgetAmount: Long?,
+    val expense: Long,
+    val transferIn: Long,
+    val transferOut: Long,
+    val initialBalance: Long,
 ) {
     /** 未设预算 */
     val budgetMissing: Boolean get() = budgetAmount == null
 
     /** 当月剩余；未设预算时为 null（不能当 0 用） */
-    val remaining: Double? get() = budgetAmount?.let { it - expense }
+    val remaining: Long? get() = budgetAmount?.let { it - expense }
 
     /** 是否超支（未设预算时恒 false —— 没有预算就谈不上超） */
     val isOverBudget: Boolean get() = budgetAmount != null && expense > budgetAmount
@@ -44,19 +44,19 @@ data class AccountBudgetSummary(
  * 只给总数，用户无法知道这个总数是不是漏算了账户。
  */
 data class BudgetSummaryTotals(
-    val totalBudget: Double,
-    val totalExpense: Double,
-    val totalTransferIn: Double,
-    val totalTransferOut: Double,
+    val totalBudget: Long,
+    val totalExpense: Long,
+    val totalTransferIn: Long,
+    val totalTransferOut: Long,
     val accountCount: Int,
     val accountsMissingBudget: Int,
 ) {
     /** 合计口径下的剩余（只统计**有预算**的账户） */
-    val totalRemaining: Double get() = totalBudget - totalExpense
+    val totalRemaining: Long get() = totalBudget - totalExpense
 
     /** 已用比例；预算全为空时 0 */
     val usedRatio: Double
-        get() = if (totalBudget <= 0.0) 0.0 else totalExpense / totalBudget
+        get() = if (totalBudget <= 0L) 0.0 else totalExpense.toDouble() / totalBudget.toDouble()
 
     /**
      * 当月转账总额（取转入侧）。
@@ -65,7 +65,7 @@ data class BudgetSummaryTotals(
      * 取任一侧都对；若不equal 说明数据被外部破坏（如手工导入了半对转账），
      * UI 用 [transferImbalanced] 提示，而不是偷偷取平均。
      */
-    val totalTransfer: Double get() = totalTransferIn
+    val totalTransfer: Long get() = totalTransferIn
 
     /** 转账两边对不上 = 数据异常信号 */
     val transferImbalanced: Boolean
@@ -73,10 +73,10 @@ data class BudgetSummaryTotals(
 
     companion object {
         /** 浮点比较容差（金额单位元，1 分钱以内视为相等） */
-        const val TRANSFER_BALANCE_TOLERANCE = 0.005
+        const val TRANSFER_BALANCE_TOLERANCE = 0L
 
         fun from(rows: List<AccountBudgetSummary>): BudgetSummaryTotals = BudgetSummaryTotals(
-            totalBudget = rows.sumOf { it.budgetAmount ?: 0.0 },
+            totalBudget = rows.sumOf { it.budgetAmount ?: 0L },
             totalExpense = rows.sumOf { it.expense },
             totalTransferIn = rows.sumOf { it.transferIn },
             totalTransferOut = rows.sumOf { it.transferOut },
@@ -98,12 +98,12 @@ data class BudgetSummaryTotals(
 data class AccountBalance(
     val accountId: Long,
     val accountName: String,
-    val initialBalance: Double,
-    val income: Double,
-    val expense: Double,
-    val transferNet: Double,
+    val initialBalance: Long,
+    val income: Long,
+    val expense: Long,
+    val transferNet: Long,
 ) {
-    val balance: Double get() = initialBalance + income - expense + transferNet
+    val balance: Long get() = initialBalance + income - expense + transferNet
 }
 
 /**
@@ -115,7 +115,7 @@ data class AccountBalance(
 data class TransferAccountOption(
     val accountId: Long,
     val accountName: String,
-    val balance: Double,
+    val balance: Long,
 )
 
 /**
@@ -127,9 +127,9 @@ data class TransferAccountOption(
  */
 data class AccountBalanceSum(
     val accountId: Long,
-    val expense: Double,
-    val income: Double,
-    val transferNet: Double,
+    val expense: Long,
+    val income: Long,
+    val transferNet: Long,
 )
 
 /**
@@ -143,13 +143,13 @@ data class AccountBalanceSum(
  * 不相等就是数据异常（例如 CSV 导入只导进一半），UI 应提示而非静默取平均。
  */
 data class GlobalMonthlySums(
-    val expense: Double,
-    val income: Double,
-    val transferOut: Double,
-    val transferIn: Double,
+    val expense: Long,
+    val income: Long,
+    val transferOut: Long,
+    val transferIn: Long,
 ) {
     /** 结余 = 收入 − 支出（转账不影响结余，它只是钱换了个口袋） */
-    val balance: Double get() = income - expense
+    val balance: Long get() = income - expense
 
     /** 转账两边对不上 */
     val transferImbalanced: Boolean

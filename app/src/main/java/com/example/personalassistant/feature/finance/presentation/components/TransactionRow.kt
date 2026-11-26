@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.ui.components.ColorBar
 import com.example.personalassistant.core.ui.components.ensureBarContrast
 import com.example.personalassistant.core.ui.theme.AppRadii
@@ -148,6 +149,10 @@ fun TransactionRow(
                 // 不写成 `else -> 红`：这两个 when 是 enum when，本来就有穷尽保护
                 // （新增 TRANSFER_* 时编译器就是在这里直接报的错）；
                 // 加了 else 等于把这份保护关掉，下次再加类型就没人提醒了。
+                //
+                // Phase 31 3.3：transaction.amount 是**分**（Long），负号也在分上取 ——
+                // 先取符号再转元（centsToYuan(-1234) = -12.34），不要先转元再取负
+                // （那会让「-0.001 元」这种边界多出一个浮点误差）。
                 val signed = when (transaction.type) {
                     TransactionType.EXPENSE -> -transaction.amount
                     TransactionType.INCOME -> transaction.amount
@@ -161,7 +166,7 @@ fun TransactionRow(
                     TransactionType.TRANSFER_IN -> appColors.transferInk
                 }
                 Text(
-                    text = MoneyFormat.format(signed),
+                    text = MoneyFormat.format(centsToYuan(signed)),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = color,

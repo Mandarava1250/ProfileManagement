@@ -324,7 +324,9 @@ fun SettingsScreen(
                             launchBackupDocument()
                         },
                         onPreviewRestore = { navController.navigate(Screen.BackupPreview.route) },
-                        onQuickRestore = { openBackupLauncher.launch(arrayOf("application/zip")) },
+                        // Phase 31：放行密文备份的 MIME（`.cyrbak` + application/octet-stream）——
+                        // 以前只放行 application/zip → 加密备份在选择器里看不见。
+                        onQuickRestore = { openBackupLauncher.launch(BackupMimeTypes.ACCEPTED) },
                         // ===== Phase 30 P7.1：备份加密 =====
                         onEnablePassphraseEncryption = viewModel::enablePassphraseEncryption,
                         onEnableDeviceKeyEncryption = viewModel::enableDeviceKeyEncryption,

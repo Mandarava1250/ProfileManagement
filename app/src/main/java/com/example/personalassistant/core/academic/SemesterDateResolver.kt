@@ -116,6 +116,10 @@ object SemesterDateResolver {
     fun dateOfWeekday(weekNumber: Int, dayOfWeek: Int, semesterStart: LocalDate): LocalDate {
         val startDayOfWeek = semesterStart.dayOfWeek.value // 1=周一 … 7=周日
         val offsetInWeek = ((dayOfWeek - startDayOfWeek) + 7) % 7
+        // ⚠️ 这里**不能**把 weekNumber 夹到 1。
+        // 「第 0 周」是刻意支持的语义 —— 它代表学期开始**之前**的那一周
+        // （预习周 / 开学前一周），SemesterDateResolverTest 对它有明确断言。
+        // 夹到 1 会把第 0 周挪到第 1 周，那个「之前」就没了。
         return semesterStart.plusDays((weekNumber - 1).toLong() * 7 + offsetInWeek)
     }
 

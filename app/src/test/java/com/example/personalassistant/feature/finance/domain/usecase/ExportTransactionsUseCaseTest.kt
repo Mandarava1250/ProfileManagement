@@ -55,12 +55,15 @@ class ExportTransactionsUseCaseTest {
     @Test
     fun `single transaction produces header plus one row`() = runTest {
         val catId = seedCategory("午餐")
-        addTransaction(TransactionType.EXPENSE, 25.0, catId, "午饭", 1000L)
+        // Phase 31 3.3：UseCase 入参是**分** —— 25.0 元 = 2500 分
+        addTransaction(TransactionType.EXPENSE, 2500L, catId, "午饭", 1000L)
 
         val csv = useCase()
         val lines = csv.split("\n")
         assertEquals(2, lines.size)
         assertEquals("date,type,amount,categoryId,categoryName,note,source", lines[0])
+        // CSV 的 amount 列是**元**（CSV 是要发给别人的文件，格式不能因为内部改成
+        // 整数分就悄悄变了）—— 导出时必须 centsToYuan 转回去。
         assertTrue("Row 1 should contain amount: ${lines[1]}", lines[1].contains("25.0"))
         assertTrue("Row 1 should contain categoryName 午餐: ${lines[1]}", lines[1].contains("午餐"))
     }
@@ -68,9 +71,9 @@ class ExportTransactionsUseCaseTest {
     @Test
     fun `multiple transactions produce correct row count`() = runTest {
         val catId = seedCategory("c1")
-        addTransaction(TransactionType.EXPENSE, 10.0, catId, null, 1000L)
-        addTransaction(TransactionType.EXPENSE, 20.0, catId, null, 2000L)
-        addTransaction(TransactionType.INCOME, 5000.0, catId, null, 3000L)
+        addTransaction(TransactionType.EXPENSE, 1000L, catId, null, 1000L)
+        addTransaction(TransactionType.EXPENSE, 2000L, catId, null, 2000L)
+        addTransaction(TransactionType.INCOME, 500000L, catId, null, 3000L)
 
         val csv = useCase()
         val lines = csv.split("\n")
@@ -80,7 +83,7 @@ class ExportTransactionsUseCaseTest {
     @Test
     fun `note with comma is quoted`() = runTest {
         val catId = seedCategory("c")
-        addTransaction(TransactionType.EXPENSE, 10.0, catId, "foo,bar", 1000L)
+        addTransaction(TransactionType.EXPENSE, 1000L, catId, "foo,bar", 1000L)
 
         val csv = useCase()
         val lines = csv.split("\n")
@@ -91,7 +94,7 @@ class ExportTransactionsUseCaseTest {
     @Test
     fun `note with quote is escaped and quoted`() = runTest {
         val catId = seedCategory("c")
-        addTransaction(TransactionType.EXPENSE, 10.0, catId, "say \"hi\"", 1000L)
+        addTransaction(TransactionType.EXPENSE, 1000L, catId, "say \"hi\"", 1000L)
 
         val csv = useCase()
         val lines = csv.split("\n")
@@ -113,7 +116,7 @@ class ExportTransactionsUseCaseTest {
         // 绝对不能带 BOM —— BOM 只在写**文件**那一步加（见 CsvFileWriter）。
         // 粘到聊天框 / 记事本里，一个看不见的 BOM 就是一段莫名其妙的乱码。
         val catId = seedCategory("午餐")
-        addTransaction(TransactionType.EXPENSE, 25.0, catId, "午饭", 1000L)
+        addTransaction(TransactionType.EXPENSE, 2500L, catId, "午饭", 1000L)
 
         val csv = useCase()
         assertTrue("CSV string must not start with BOM: ${csv.take(3)}", !csv.startsWith("\uFEFF"))

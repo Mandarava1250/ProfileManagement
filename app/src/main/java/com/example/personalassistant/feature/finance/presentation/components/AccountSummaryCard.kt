@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
@@ -70,12 +71,17 @@ fun AccountSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                SummaryStat(label = "预算", value = MoneyFormat.formatPlain(totals.totalBudget))
-                SummaryStat(label = "支出", value = MoneyFormat.formatPlain(totals.totalExpense))
+                // Phase 31 3.3：领域层金额是**分**（Long），展示层要**元**（Double）。
+                // MoneyFormat 只认 Double → 进展示组件前一律先 centsToYuan。
+                SummaryStat(label = "预算", value = MoneyFormat.formatPlain(centsToYuan(totals.totalBudget)))
+                SummaryStat(label = "支出", value = MoneyFormat.formatPlain(centsToYuan(totals.totalExpense)))
                 SummaryStat(
                     label = "剩余",
-                    value = MoneyFormat.formatPlain(totals.totalRemaining),
-                    negative = totals.totalRemaining < 0.0,
+                    value = MoneyFormat.formatPlain(centsToYuan(totals.totalRemaining)),
+                    // ⚠️ 比较的阈值也必须是**分**：拿「分」去比「元」的字面量 0.0
+                    // 虽然结果碰巧一样（0 就是 0），但那是在拿两套单位混着比 ——
+                    // 以后谁把阈值改成 0.01 元，数字就会差 100 倍。
+                    negative = totals.totalRemaining < 0L,
                 )
             }
 
@@ -116,16 +122,17 @@ fun AccountSummaryCard(
             // 转账两边对不上 = 数据异常（半对转账 / 导入只进一半），必须说而不是取平均
             if (totals.transferImbalanced) {
                 Text(
-                    text = "转账数据不平衡：转入 ${MoneyFormat.formatPlain(totals.totalTransferIn)}，" +
-                        "转出 ${MoneyFormat.formatPlain(totals.totalTransferOut)}，请检查流水",
+                    text = "转账数据不平衡：转入 ${MoneyFormat.formatPlain(centsToYuan(totals.totalTransferIn))}，" +
+                        "转出 ${MoneyFormat.formatPlain(centsToYuan(totals.totalTransferOut))}，请检查流水",
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalAppColors.current.expenseInk,
                 )
             }
 
-            if (totals.totalTransfer > 0.0 && !totals.transferImbalanced) {
+            // 阈值同样用**分**（0L），不要写成 0.0 —— 详见上面 SummaryStat 的注释。
+            if (totals.totalTransfer > 0L && !totals.transferImbalanced) {
                 Text(
-                    text = "本月转账 ${MoneyFormat.formatPlain(totals.totalTransfer)}（账户间调拨，不计入支出）",
+                    text = "本月转账 ${MoneyFormat.formatPlain(centsToYuan(totals.totalTransfer))}（账户间调拨，不计入支出）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -151,10 +158,10 @@ private fun AccountBudgetRow(row: AccountBudgetSummary) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             // 转账净额单独一行：它改变余额但不改变支出，混进下一行会误导
-            if (row.transferIn > 0.0 || row.transferOut > 0.0) {
+            if (row.transferIn > 0L || row.transferOut > 0L) {
                 Text(
-                    text = "转入 ${MoneyFormat.formatPlain(row.transferIn)}" +
-                        " / 转出 ${MoneyFormat.formatPlain(row.transferOut)}",
+                    text = "转入 ${MoneyFormat.formatPlain(centsToYuan(row.transferIn))}" +
+                        " / 转出 ${MoneyFormat.formatPlain(centsToYuan(row.transferOut))}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -162,9 +169,13 @@ private fun AccountBudgetRow(row: AccountBudgetSummary) {
         }
         Text(
             text = if (row.budgetMissing) {
-                "未设预算 · 支出 ${MoneyFormat.formatPlain(row.expense)}"
+                "未设预算 · 支出 ${MoneyFormat.formatPlain(centsToYuan(row.expense))}"
             } else {
-                "${MoneyFormat.formatPlain(row.expense)} / ${MoneyFormat.formatPlain(row.budgetAmount ?: 0.0)}"
+                // budgetAmount 是 Long?（分）→ 先转元再交给 MoneyFormat；
+                // null 分支不会走到这里（budgetMissing 已经分开处理），
+                // 但 ?: 0.0 的兜底仍然必须是 Double —— 写成 0L 编译器会拦。
+                "${MoneyFormat.formatPlain(centsToYuan(row.expense))} / " +
+                    MoneyFormat.formatPlain(row.budgetAmount?.let { centsToYuan(it) } ?: 0.0)
             },
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (row.isOverBudget) FontWeight.SemiBold else FontWeight.Normal,

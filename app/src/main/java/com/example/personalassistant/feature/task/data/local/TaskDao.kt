@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -28,7 +29,20 @@ interface TaskDao {
 
     // ===== Task CRUD =====
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    /**
+     * Phase 31：**REPLACE → `@Upsert`**
+     *
+     * 以前是 `@Insert(onConflict = REPLACE)`。REPLACE 语义 = 「先 DELETE 冲突行、再 INSERT」，
+     * 删掉的是**父任务行** → `tasks.parentTaskId` 自引用外键是 `ON DELETE SET NULL`
+     * → **子任务被提升为顶层，脱离任务树**。
+     *
+     * 而且此时 [com.example.personalassistant.feature.task.data.repository.TaskRepositoryImpl.upsertTask]
+     * 里的 `deleteSubTasksByParent(taskId)` 才轮到自己执行 —— 但子任务已经不是它的孩子了，
+     * 删不掉 → **二级子任务永久脱离树**。
+     *
+     * `@Upsert` 走 UPDATE-then-INSERT，不删行 → 子任务的 `parentTaskId` 不被动。
+     */
+    @Upsert
     suspend fun insert(task: TaskEntity): Long
 
     @Update
@@ -110,6 +124,19 @@ interface TaskDao {
      * 用 `EXISTS` 子查询而不是 JOIN：
      * - JOIN 会让一个任务命中多个标签时**重复出现**（还得 DISTINCT 兜）
      * - EXISTS 只回答「有没有」，语义正好
+     *
+     * ## Phase 31：搜索**不再**过滤子任务
+     *
+     * 以前这里带 `t.parentTaskId IS NULL`，子任务搜不到 ——
+     * 用户明明在父任务下写了「买牛奶」，搜「买牛奶」却什么都搜不出来。
+     *
+     * ⚠️ 别把 Phase 16 的 `parentTaskId IS NULL` 抄回来：
+     * 那条约束是给**列表**用的（[observeAll] / [observeActive] —— 子项不该作为顶层项显示），
+     * 跟搜索是两回事。搜索是「用户主动找东西」，**子任务也该搜得到**。
+     *
+     * 上层（[com.example.personalassistant.feature.task.data.repository.TaskRepositoryImpl.searchTasks]
+     * → 全局搜索）也**不过滤**子任务 —— 全局搜索是跨模块的「找东西」入口，
+     * 子任务出现在结果里正是这次改动的目的。点进去按 id 打开详情即可。
      */
     @Query(
         """
@@ -117,24 +144,23 @@ interface TaskDao {
           (SELECT GROUP_CONCAT(tg.displayName, ' / ')
              FROM task_tag_cross_ref ref
              INNER JOIN tags tg ON tg.id = ref.tagId
-             WHERE ref.taskId = t.id AND tg.displayName LIKE :keyword) AS matchedTagNames,
+             WHERE ref.taskId = t.id AND tg.displayName LIKE :keyword ESCAPE '\') AS matchedTagNames,
           (SELECT tl.displayName FROM task_lists tl
-             WHERE tl.id = t.listId AND tl.displayName LIKE :keyword) AS matchedListName
+             WHERE tl.id = t.listId AND tl.displayName LIKE :keyword ESCAPE '\') AS matchedListName
         FROM tasks t
-        WHERE t.parentTaskId IS NULL
-          AND (t.title LIKE :keyword
-            OR t.description LIKE :keyword
-            OR t.category LIKE :keyword
+        WHERE (t.title LIKE :keyword ESCAPE '\'
+            OR t.description LIKE :keyword ESCAPE '\'
+            OR t.category LIKE :keyword ESCAPE '\'
             OR EXISTS (
               SELECT 1 FROM task_tag_cross_ref ref
               INNER JOIN tags tg ON tg.id = ref.tagId
               WHERE ref.taskId = t.id
-                AND tg.displayName LIKE :keyword
+                AND tg.displayName LIKE :keyword ESCAPE '\'
             )
             OR EXISTS (
               SELECT 1 FROM task_lists tl
               WHERE tl.id = t.listId
-                AND tl.displayName LIKE :keyword
+                AND tl.displayName LIKE :keyword ESCAPE '\'
             ))
         ORDER BY t.priority DESC, t.dueDate IS NULL, t.dueDate ASC, t.updatedAt DESC
         """

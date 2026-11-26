@@ -20,9 +20,9 @@ data class CategoryBudgetProgress(
     /** 分类名（找不到时为空串 —— 分类被删后预算行由外键 CASCADE 清掉，正常不会发生） */
     val categoryName: String,
     /** 该分类该月的预算额度 */
-    val budgetAmount: Double,
+    val budgetAmount: Long,
     /** 该分类该月已支出（只算支出） */
-    val spentAmount: Double,
+    val spentAmount: Long,
 ) {
     /**
      * 已用比例（可 > 1 = 超支）
@@ -30,7 +30,7 @@ data class CategoryBudgetProgress(
      * 预算 ≤ 0 时返回 0 —— 与 `BudgetProgress.ratio` 同一套保护，避免除零后显示 NaN%。
      */
     val ratio: Double
-        get() = if (budgetAmount <= 0.0) 0.0 else spentAmount / budgetAmount
+        get() = if (budgetAmount <= 0L) 0.0 else spentAmount.toDouble() / budgetAmount.toDouble()
 
     /** 进度条填充比例（钳制到 0..1，条形本身不会溢出） */
     val clampedRatio: Float get() = ratio.coerceIn(0.0, 1.0).toFloat()
@@ -39,7 +39,7 @@ data class CategoryBudgetProgress(
     val percentText: String get() = "${(ratio * 100).toInt()}%"
 
     /** 剩余预算（超支为负） */
-    val remaining: Double get() = budgetAmount - spentAmount
+    val remaining: Long get() = budgetAmount - spentAmount
 
     /** 是否超支 */
     val isOverBudget: Boolean get() = spentAmount > budgetAmount

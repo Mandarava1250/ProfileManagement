@@ -16,10 +16,10 @@ package com.example.personalassistant.feature.finance.domain.model
 data class DailyPool(
     val id: Long = 0L,
     val date: Long,
-    val dailyBudget: Double,
-    val remainingAmount: Double,
-    val totalSpentToday: Double = 0.0,
-    val totalIncomeToday: Double = 0.0,
-    val carryOver: Double = 0.0,
+    val dailyBudget: Long,
+    val remainingAmount: Long,
+    val totalSpentToday: Long = 0L,
+    val totalIncomeToday: Long = 0L,
+    val carryOver: Long = 0L,
     val lastUpdated: Long = 0L,
 )

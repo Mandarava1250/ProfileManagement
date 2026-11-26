@@ -68,6 +68,8 @@ fun Course.sessionsOn(dayOfWeek: Int): List<CourseSession> =
  * @param weekNumber 第几周；null = 不按周次过滤（这一周的所有课时都算）
  * @param date 这一天的具体日期；null = 不应用例外（改造前的行为）
  * @param exceptions 课时例外（不区分课程 —— 内部按 courseId 过滤）
+ * @param semesterStartDate 学期开始日；**只有改期跨周时才用得上** ——
+ *   用来把改期课次的「原定日期」换算成「原定的那一周」（改期课次按**原周**判定）。
  * @return 这一天没有课 → null
  */
 fun Course.projectToDay(
@@ -75,10 +77,11 @@ fun Course.projectToDay(
     weekNumber: Int? = null,
     date: LocalDate? = null,
     exceptions: List<CourseSessionException> = emptyList(),
+    semesterStartDate: LocalDate? = null,
 ): Course? {
     // ===== Phase 30 P6.3：按「这一天实际上要上哪些课」投影 =====
     if (date != null && exceptions.isNotEmpty()) {
-        val resolved = CourseDaySessions.resolve(this, date, weekNumber, exceptions)
+        val resolved = CourseDaySessions.resolve(this, date, weekNumber, exceptions, semesterStartDate)
         if (resolved.isEmpty()) return null
         // 挪来的课，它的 [CourseSession.dayOfWeek] 是**原日期**的 ——
         // 这里统一改成这一天的星期几，否则 UI 按星期几取课时就取不到它。

@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.finance.data.repository
 
 import androidx.room.withTransaction
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.finance.data.local.CoinPoolSettlementPlan
@@ -129,7 +131,7 @@ class FinanceRepositoryImpl @Inject constructor(
 
     override suspend fun addTransaction(
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
@@ -181,7 +183,7 @@ class FinanceRepositoryImpl @Inject constructor(
     override suspend fun updateTransaction(
         id: Long,
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
@@ -220,14 +222,14 @@ class FinanceRepositoryImpl @Inject constructor(
      */
     override suspend fun transfer(
         toAccountId: Long,
-        amount: Double,
+        amount: Long,
         note: String?,
         date: Long,
         allowNegativeBalance: Boolean,
     ): Long = withContext(dispatcher) {
         val fromAccountId = awaitAccountId()
 
-        if (amount <= 0.0) {
+        if (amount <= 0L) {
             throw TransferNotAllowedException(
                 TransferNotAllowedException.Reason.INVALID_AMOUNT,
                 "转账金额必须大于 0",
@@ -256,7 +258,7 @@ class FinanceRepositoryImpl @Inject constructor(
             if (balance < amount) {
                 throw TransferNotAllowedException(
                     TransferNotAllowedException.Reason.INSUFFICIENT_BALANCE,
-                    "余额不足：当前 %.2f，需转 %.2f".format(balance, amount),
+                    "余额不足：当前 %.2f，需转 %.2f".format(centsToYuan(balance), centsToYuan(amount)),
                 )
             }
         }
@@ -342,7 +344,7 @@ class FinanceRepositoryImpl @Inject constructor(
 
     override fun searchTransactions(keyword: String): Flow<List<Transaction>> =
         accountIdFlow.flatMapLatest { accountId ->
-            financeDao.searchTransactions(accountId, keyword)
+            financeDao.searchTransactions(accountId, LikeEscape.contains(keyword))
         }.map { list -> list.map { it.toDomain() } }
 
     // ===================== 分类 =====================
@@ -368,13 +370,13 @@ class FinanceRepositoryImpl @Inject constructor(
 
     override fun searchCategories(keyword: String): Flow<List<Category>> =
         accountIdFlow.flatMapLatest { accountId ->
-            financeDao.searchCategories(accountId, keyword)
+            financeDao.searchCategories(accountId, LikeEscape.contains(keyword))
         }.map { list -> list.map { it.toDomain() } }
 
     // 指定账户的版本：不走 accountIdFlow —— 调用方已经点名了账户，
     // 再套一层「跟随当前账户」会把语义搅乱（指定 A 账却搜出 B 账的分类）。
     override fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>> =
-        financeDao.searchCategories(accountId, keyword)
+        financeDao.searchCategories(accountId, LikeEscape.contains(keyword))
             .map { list -> list.map { it.toDomain() } }
 
     override suspend fun upsertCategory(category: Category): Long = withContext(dispatcher) {
@@ -536,15 +538,41 @@ class FinanceRepositoryImpl @Inject constructor(
             // ===== 2. 流水改指向（此时目标行已存在，外键不会断）=====
             financeDao.repointTransactionsToCategory(accountId, source.id, target.id)
 
+            // ===== 2.5 固定支出改指向（Phase 31）=====
+            //
+            // `recurring_expenses.categoryId` 的外键是 `ON DELETE RESTRICT` →
+            // 源分类上还挂着固定支出时，下面第 4 步的 `deleteCategory(source)` 会撞外键
+            // → 整个 withTransaction 回滚 → 用户只看到「合并失败：<SQLite 错误码>」。
+            //
+            // 修复前这个合并事务只处理三张表（category_budgets / transactions / categories），
+            // **recurring_expenses 完全没被处理** —— 属于「功能写到一半」。
+            // 对照：普通删除分类的路径有 [FinanceDao.countRecurringExpensesByCategory] 守卫，
+            // 说明守卫是设计意图，只是合并路径漏了。
+            //
+            // 语义：固定支出跟着分类走 —— 用户的动机是「这两个分类其实是同一类」，
+            // 固定支出属于哪一类，就该挂到合并后的目标分类上。
+            val repointed = financeDao.repointRecurringExpensesToCategory(
+                accountId = accountId,
+                sourceId = source.id,
+                targetId = target.id,
+            )
+            if (repointed > 0) {
+                android.util.Log.i(
+                    "FinanceRepository",
+                    "合并分类：$repointed 条固定支出已改指目标分类",
+                )
+            }
+
             // ===== 3. 可选：把目标改名成源的名字 =====
             if (renameTargetToSource && target.name != source.name) {
                 financeDao.updateCategory(target.copy(name = source.name))
             }
 
             // ===== 4. 删源分类 =====
-            // 此时已没有任何行指向 source：流水改完了，预算也搬走了。
+            // 此时已没有任何行指向 source：流水改完了，预算也搬走了，固定支出也改指了。
             // `transactions` 的 RESTRICT 外键在这里不会拦（没有引用了），
-            // `category_budgets` 的 CASCADE 也不会带走任何东西（源预算行已处理完）。
+            // `category_budgets` 的 CASCADE 也不会带走任何东西（源预算行已处理完），
+            // `recurring_expenses` 的 RESTRICT 同理（已改指目标）。
             financeDao.deleteCategory(source)
         }
     }
@@ -633,10 +661,10 @@ class FinanceRepositoryImpl @Inject constructor(
 
     override suspend fun setMonthlyBudget(
         yearMonth: String,
-        totalAmount: Double,
+        totalAmount: Long,
         isAutoRefresh: Boolean,
         carryOverEnabled: Boolean,
-        warningThreshold: Double?,
+        warningThreshold: Long?,
     ): Long = withContext(dispatcher) {
         val accountId = awaitAccountId()
         val now = System.currentTimeMillis()
@@ -649,7 +677,7 @@ class FinanceRepositoryImpl @Inject constructor(
             isAutoRefresh = isAutoRefresh,
             carryOverEnabled = carryOverEnabled,
             // null = 未设置，落 0.0；语义与"关闭警告"等价
-            warningThreshold = warningThreshold ?: 0.0,
+            warningThreshold = warningThreshold ?: 0L,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
         )
@@ -680,13 +708,23 @@ class FinanceRepositoryImpl @Inject constructor(
      * 口径由 SQL 保证：`FinanceDao.getExpenseByCategory` 写死了 `type = 0`，
      * 所以收入（type=1）与转账（type=2/3）天然不进来。
      */
-    override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Double>> =
+    override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Long>> =
         cutoffPolicyFlow.flatMapLatest { policy ->
             val (monthStart, monthEndExclusive) = BillingCycle.rangeOf(yearMonth, policy)
             accountIdFlow.flatMapLatest { accountId ->
                 financeDao.getExpenseByCategory(accountId, monthStart, monthEndExclusive)
             }
-        }.map { list -> list.associate { it.categoryId to it.total } }
+        }.map { list ->
+            // ===== Phase 31 3.3：Map<Long, Long>（分）=====
+            // [CategorySum.total] 现在也是 `Long`（投影类与 `transactions.amount`
+            // 的整数分列一一对应），所以这里**直接用** —— 不再需要任何换算或舍入。
+            //
+            // ⚠️ 这里**不能**写 `yuanToCents(it.total)`：那会把 1234 分变成 123400 分（×100）。
+            // 以前之所以要 `roundToLong()`，是因为投影类还是 `Double`，
+            // 而 SQLite 的整数求和经 `getDouble()` 读回来在大额时可能有 1ulp 误差 ——
+            // 现在类型本身就是整数，误差的来源整个消失了。
+            list.associate { it.categoryId to it.total }
+        }
 
     /**
      * 设置分类预算（**覆盖**语义）
@@ -702,7 +740,7 @@ class FinanceRepositoryImpl @Inject constructor(
     override suspend fun setCategoryBudget(
         categoryId: Long,
         yearMonth: String,
-        amount: Double,
+        amount: Long,
     ): Long = withContext(dispatcher) {
         val accountId = awaitAccountId()
         val existing = categoryBudgetDao.getCategoryBudget(accountId, yearMonth, categoryId)
@@ -785,7 +823,7 @@ class FinanceRepositoryImpl @Inject constructor(
                     accountId = accountId,
                     monthStart = monthStart,
                     monthEnd = monthEndExclusive,
-                ) ?: 0.0
+                ) ?: 0L
             }
             val yesterday = async {
                 if (!budget.carryOverEnabled) {
@@ -803,12 +841,14 @@ class FinanceRepositoryImpl @Inject constructor(
 
         // 3. dailyBudget = (totalAmount - 已支出) / 账期剩余天数（含今日，最少 1 天）
         val remainingDays = BillingCycle.remainingDays(todayDate, policy, zone)
-        val remainingAmount = (budget.totalAmount - monthExpense).coerceAtLeast(0.0)
+        val remainingAmount = (budget.totalAmount - monthExpense).coerceAtLeast(0L)
+        // 日额度是「月剩余 ÷ 剩余天数」—— 分除必然除不尽，这里**向下取整到分**。
+        // 整数分下取整保证「分出去的额度 ≤ 月剩余」，不会凭空多发钱。
         val dailyBudget = remainingAmount / remainingDays
 
         // 4. carryOver：取昨日 pool.remainingAmount（>=0 才结转）
         //    （yesterdayPool 在 carryOverEnabled=false 时为 null → 0.0，与原来一致）
-        val carryOver = yesterdayPool?.remainingAmount?.coerceAtLeast(0.0) ?: 0.0
+        val carryOver = yesterdayPool?.remainingAmount?.coerceAtLeast(0L) ?: 0L
 
         // 5. 写入（批次 C 修根因）：不存在 → 新建；存在 → **更新**（不丢弃重算结果）
         if (todayPool == null) {
@@ -819,8 +859,8 @@ class FinanceRepositoryImpl @Inject constructor(
                     date = todayPoolDate,
                     dailyBudget = dailyBudget,
                     remainingAmount = dailyBudget + carryOver,
-                    totalSpentToday = 0.0,
-                    totalIncomeToday = 0.0,
+                    totalSpentToday = 0L,
+                    totalIncomeToday = 0L,
                     carryOver = carryOver,
                     lastUpdated = System.currentTimeMillis(),
                 )
@@ -852,9 +892,14 @@ class FinanceRepositoryImpl @Inject constructor(
      * 单独抽出来是因为 [transfer] 的余额校验和 UI 显示必须用**同一个公式**，
      * 否则会出现「界面显示够用，点确认却说余额不足」这种对不上账的提示。
      */
-    private suspend fun currentBalance(accountId: Long): Double {
-        val initial = accountRepository.findAccount(accountId)?.initialBalance ?: 0.0
-        val flowNet = financeDao.getBalanceFlowNet(accountId) ?: 0.0
+    private suspend fun currentBalance(accountId: Long): Long {
+        // ===== Phase 31 3.3：期初余额**已经是分**（Long）=====
+        // [com.example.personalassistant.feature.profile.data.local.UserProfileEntity.initialBalance]
+        // 是整数分列，所以这里**不需要**再 `yuanToCents(...)`。
+        // 以前那层转换会把 3000 分变成 300000 分 —— 余额凭空 ×100，
+        // 表现为「明明够用却说余额不足」。
+        val initial = accountRepository.findAccount(accountId)?.initialBalance ?: 0L
+        val flowNet = financeDao.getBalanceFlowNet(accountId) ?: 0L
         return initial + flowNet
     }
 
@@ -977,8 +1022,11 @@ class FinanceRepositoryImpl @Inject constructor(
             val noop = CoinPoolSettlement(
                 settledDate = settledDate.atStartOfDay(zone).toInstant().toEpochMilli(),
                 settledDays = 0,
-                settledAmount = 0.0,
-                balance = pool?.balance ?: 0.0,
+                // ===== Phase 31 3.3：结算额与余额都是**分**（Long）=====
+                // [CoinPoolEntity.balance] 已是整数分列；这里用 `0L` 而不是 `0.0`，
+                // 否则 elvis 的两支类型不一致（Long? / Double）→ 推断成 Any，编译不过。
+                settledAmount = 0L,
+                balance = pool?.balance ?: 0L,
             )
 
             // 2. 算补算起点

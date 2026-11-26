@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import android.util.Log
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
@@ -91,7 +92,9 @@ import com.example.personalassistant.feature.timetable.presentation.ticktick.Tic
  * **通知 deeplink 处理（plan 8final §2.1 v2）**：
  * - [pendingNavRoute] 由 [com.example.personalassistant.MainActivity] 写入
  * - `LaunchedEffect(pendingNavRoute)` 监听值变化 → 校验 → `navController.navigate`
- * - **route 白名单**：仅允许已注册的 `Screen.route` 前缀，防止恶意 Intent 跳到未注册路径
+ * - **route 白名单**：见 [DeepLinkRoutes.isKnownRoute] —— 只接受已注册的 [Screen] 路由，
+ *   带 id 的路由还会校验 id 必须是 > 0 的整数，防止恶意/损坏 Intent 跳到非法路径
+ * - 无论校验通过与否，`pendingNavRoute` 都会被消费掉，避免同一个非法 route 反复重试
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,19 +117,29 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     val pendingRoute = pendingNavRoute?.value
     LaunchedEffect(pendingRoute) {
         val route = pendingRoute ?: return@LaunchedEffect
-        if (!isKnownDeepLinkRoute(route)) {
-            return@LaunchedEffect
-        }
-        navController.navigate(route) {
-            // 保留 BottomBar 起始栈（让用户能 navigate 回去），不 saveState 避免与 BottomBar 状态冲突
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = false
-                inclusive = false
+        try {
+            if (!DeepLinkRoutes.isKnownRoute(route)) {
+                Log.w(TAG, "拒绝未知的通知深链路由：$route")
+                return@LaunchedEffect
             }
-            launchSingleTop = true
+            runCatching {
+                navController.navigate(route) {
+                    // 保留 BottomBar 起始栈（让用户能 navigate 回去），不 saveState 避免与 BottomBar 状态冲突
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = false
+                        inclusive = false
+                    }
+                    launchSingleTop = true
+                }
+            }.onFailure { error ->
+                // 路由形态合法但目标页不存在 / 参数解析失败时不能把 App 带崩
+                Log.e(TAG, "通知深链跳转失败：$route", error)
+            }
+        } finally {
+            // 无论校验通过与否、跳转成功与否，都要把 pendingNavRoute 消费掉 ——
+            // 否则这个值会一直留着，每次重组都重新尝试一次（非法 route 会被反复拒绝）。
+            pendingNavRoute?.value = null
         }
-        // 消费后清空，防止 recomposition 重复触发
-        pendingNavRoute?.value = null
     }
 
     Scaffold(
@@ -398,32 +411,6 @@ internal fun isBottomBarRoute(route: String?): Boolean =
     route != null && route in BOTTOM_BAR_ROUTES
 
 /**
- * 通知 deeplink 路由白名单（plan 8final §2.1 v2 要求）
- *
- * **只**接受已注册到 NavHost 的 route 前缀。新增 Screen 时必须同步更新此处。
- *
- * **避免 hack**：用硬编码前缀字面量，不用 `removeSuffix("{xxx}")` —— 后者一旦
- * 模板占位符改名会误判。
- */
-private fun isKnownDeepLinkRoute(route: String): Boolean {
-    return route == Screen.Timetable.route ||
-        route == Screen.Tasks.route ||
-        route == Screen.Finance.route ||
-        route == Screen.CalendarDay.route ||
-        route == Screen.CalendarWeek.route ||
-        route == Screen.CalendarMonth.route ||
-        route == Screen.Me.route ||
-        route == Screen.Settings.route ||
-        route == Screen.GlobalSearch.route ||
-        route == Screen.BackupPreview.route ||
-        route.startsWith("timetable/edit/") ||
-        route.startsWith("tasks/edit/") ||
-        route.startsWith("tasks/detail/") ||
-        route.startsWith("calendar/edit/") ||
-        route == Screen.EditGpaRule.route
-}
-
-/**
  * 底部导航栏：4 个功能 Tab + 「更多」
  *
  * Phase 14：文字标签**常显**（alwaysShowLabel = true）。
@@ -592,3 +579,6 @@ private fun MoreMenuItem(
 
 /** 局部类型别名，避免引入 androidx.navigation.NavHostController 顶层 import */
 private typealias NavHostController = androidx.navigation.NavHostController
+
+/** 日志 tag（通知深链相关） */
+private const val TAG = "AppNavHost"

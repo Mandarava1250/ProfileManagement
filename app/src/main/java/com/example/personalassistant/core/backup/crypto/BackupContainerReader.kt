@@ -1,7 +1,9 @@
 package com.example.personalassistant.core.backup.crypto
 
 import com.example.personalassistant.core.backup.model.BackupError
+import com.example.personalassistant.core.backup.model.BackupLimits
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.core.backup.model.BackupTooLargeException
 import java.io.InputStream
 import javax.crypto.SecretKey
 import javax.inject.Inject
@@ -37,8 +39,17 @@ class BackupContainerReader @Inject constructor(
      * @param input 备份文件流（明文 ZIP 或加密容器都行）
      */
     suspend fun readPlainZip(input: InputStream): BackupResult<ByteArray> {
+        // Phase 2.8：限量读。
+        // 以前是 `input.readBytes()` —— 整份文件无上限地进内存。
+        // 一个几百 MB 的文件就能把手机撑到 OOM，用户看到的现象是「App 被杀掉」，
+        // 跟「这个备份有问题」八竿子打不着。
         val bytes = try {
-            input.readBytes()
+            BackupLimits.readAtMost(input, BackupLimits.MAX_FILE_BYTES)
+        } catch (e: BackupTooLargeException) {
+            return BackupResult.Failure(
+                BackupError.BACKUP_TOO_LARGE,
+                "备份文件过大（上限 ${BackupLimits.describeBytes(BackupLimits.MAX_FILE_BYTES)}），无法导入",
+            )
         } catch (t: Throwable) {
             return BackupResult.Failure(
                 BackupError.IO_ERROR,

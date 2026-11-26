@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.task.data.local.TaskDao
 import com.example.personalassistant.feature.task.data.local.TaskListDao
@@ -149,7 +150,7 @@ class TaskListRepositoryImpl @Inject constructor(
     // ===== 全局搜索 =====
 
     override fun searchTaskLists(keyword: String): Flow<List<TaskList>> =
-        taskListDao.searchTaskLists(keyword)
+        taskListDao.searchTaskLists(LikeEscape.contains(keyword))
             .map { list -> list.map { it.toDomain() } }
             .flowOn(dispatcher)
 }

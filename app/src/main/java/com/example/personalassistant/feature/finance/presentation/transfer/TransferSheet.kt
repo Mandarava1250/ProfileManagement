@@ -1,5 +1,9 @@
 package com.example.personalassistant.feature.finance.presentation.transfer
 
+import com.example.personalassistant.core.money.centsToYuan
+
+
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -155,7 +159,7 @@ fun TransferSheetContent(
                         Text(text = account.accountName)
                     }
                     Text(
-                        text = MoneyFormat.formatPlain(account.balance),
+                        text = MoneyFormat.formatPlain(centsToYuan(account.balance)),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 10.dp),
                     )

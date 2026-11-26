@@ -73,9 +73,31 @@ class RecordExpenseFromTaskUseCaseTest {
 
         val tx = repo.observeAllTransactions().first().single()
         assertEquals(TransactionType.EXPENSE, tx.type)
-        assertEquals(9.9, tx.amount, 0.0001)
+        // Phase 31 3.3：流水金额的单位是**分** —— 9.9 元 = 990 分。
+        //
+        // ⚠️ 这里必须写成 990L 而不是 9.9：
+        // 写成 9.9 会让人以为「流水存的是元」，而领域层已经是分 ——
+        // 那样这条断言反而在给错误的口径背书。
+        assertEquals("9.9 元应落成 990 分", 990L, tx.amount)
         assertEquals(3L, tx.categoryId)
         assertEquals("买牛奶", tx.note)
+    }
+
+    @Test
+    fun `金额不足一分时抛错 而不是记一笔 0 元流水`() = runTest {
+        val repo = FakeFinanceRepository()
+        val useCase = RecordExpenseFromTaskUseCase(repo)
+
+        // 0.004 元 —— 四舍五入到分就是 0 分
+        val error = runCatching {
+            useCase(task(amount = 0.004), categoryId = 3L)
+        }.exceptionOrNull()
+
+        assertNotNull("不足一分的金额应该抛错", error)
+        assertTrue(
+            "不该写进流水表",
+            repo.observeAllTransactions().first().isEmpty(),
+        )
     }
 
     @Test

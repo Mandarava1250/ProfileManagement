@@ -11,10 +11,10 @@ package com.example.personalassistant.feature.finance.domain.model
 data class MonthlyBudget(
     val id: Long = 0L,
     val yearMonth: String,
-    val totalAmount: Double,
+    val totalAmount: Long,
     val isAutoRefresh: Boolean = true,
     val carryOverEnabled: Boolean = true,
-    val warningThreshold: Double = 0.0,
+    val warningThreshold: Long = 0L,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )

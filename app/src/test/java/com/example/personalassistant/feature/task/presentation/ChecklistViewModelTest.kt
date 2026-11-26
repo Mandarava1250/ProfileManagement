@@ -42,6 +42,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -86,6 +87,29 @@ class ChecklistViewModelTest {
         private val tagsState = MutableStateFlow<Map<Long, List<Tag>>>(emptyMap())
         private var nextId = 1L
 
+        /**
+         * Phase 31：模拟「数据库写失败」。
+         *
+         * 非 null = 写操作抛这个异常。之前 ViewModel 用裸 `runCatching` 把异常**完全吞掉**，
+         * 用户点了「添加」以为加上了，其实根本没写进去 —— 这个开关让那条路径可测。
+         */
+        var writeError: Throwable? = null
+
+        /**
+         * Phase 31：只有这些 id 的写会失败（空 = 所有写都失败）。
+         *
+         * 用来验证「批量操作里一项失败**不阻断**其余」。
+         */
+        var failingIds: Set<Long> = emptySet()
+
+        /** 命中失败条件就抛异常。 */
+        private fun maybeFail(id: Long? = null) {
+            val error = writeError ?: return
+            if (failingIds.isEmpty() || (id != null && id in failingIds)) {
+                throw error
+            }
+        }
+
         /** 当前存着的全部清单项（含嵌套子项）。 */
         val items: List<Task> get() = itemsState.value
 
@@ -119,6 +143,7 @@ class ChecklistViewModelTest {
             listId: Long,
             reminderTime: Long?,
         ): Long {
+            maybeFail()
             val id = nextId++
             itemsState.value = itemsState.value + Task(
                 id = id,
@@ -146,10 +171,12 @@ class ChecklistViewModelTest {
         }
 
         override suspend fun updateItem(item: Task) {
+            maybeFail(item.id)
             itemsState.value = itemsState.value.map { if (it.id == item.id) item else it }
         }
 
         override suspend fun deleteItem(item: Task) {
+            maybeFail(item.id)
             itemsState.value = itemsState.value.filterNot { it.id == item.id }
         }
 
@@ -761,5 +788,111 @@ class ChecklistViewModelTest {
         vm.moveItemToList(1L, listId = 42L)
 
         assertEquals(42L, repo.items.single().listId)
+    }
+
+    // ===== Phase 31：写操作失败不再被吞掉 =====
+
+    @Test
+    fun addItemFailureIsReportedInsteadOfSwallowed() = runTest {
+        val repo = FakeChecklistRepository()
+        repo.writeError = IllegalStateException("database is locked")
+        val vm = makeVm(repo)
+
+        vm.addItem("买牛奶")
+
+        val error = vm.error.value
+        assertNotNull("写失败了必须报出来，不能被 runCatching 吞掉", error)
+        assertEquals("添加清单项失败：database is locked", error?.message)
+        assertTrue("写失败时不该有清单项落库", repo.items.isEmpty())
+    }
+
+    @Test
+    fun deleteItemFailureIsReportedInsteadOfSwallowed() = runTest {
+        val repo = FakeChecklistRepository()
+        repo.setItems(listOf(Task(id = 1L, title = "买牛奶")))
+        repo.writeError = IllegalStateException("disk is full")
+        val vm = makeVm(repo)
+        vm.uiState.first { !it.isLoading }
+
+        vm.deleteItem(repo.items.single())
+
+        assertEquals("删除清单项失败：disk is full", vm.error.value?.message)
+        assertTrue("写失败时不该真删掉", repo.items.size == 1)
+    }
+
+    @Test
+    fun clearErrorRemovesTheMessage() = runTest {
+        val repo = FakeChecklistRepository()
+        repo.writeError = IllegalStateException("disk is full")
+        val vm = makeVm(repo)
+
+        vm.addItem("买牛奶")
+        assertNotNull(vm.error.value)
+
+        vm.clearError()
+
+        assertNull(vm.error.value)
+    }
+
+    @Test
+    fun batchOperationFailureDoesNotBlockOtherItems() = runTest {
+        val repo = FakeChecklistRepository()
+        repo.setItems(
+            listOf(
+                Task(id = 1L, parentTaskId = null, title = "A", manualOrder = 0L),
+                Task(id = 2L, parentTaskId = null, title = "B", manualOrder = 1L),
+            ),
+        )
+        // 只有 id=1 的写会失败 —— 批量操作必须「一项失败不阻断其余」
+        repo.writeError = IllegalStateException("database is locked")
+        repo.failingIds = setOf(1L)
+        val vm = makeVm(repo)
+        vm.uiState.first { !it.isLoading }
+
+        vm.toggleSelection(1L)
+        vm.toggleSelection(2L)
+        vm.batchSetPriority(TaskPriority.URGENT)
+
+        assertEquals(
+            "失败的那项不该被改",
+            TaskPriority.MEDIUM,
+            repo.items.first { it.id == 1L }.priority,
+        )
+        assertEquals(
+            "失败不阻断其余：另一项照常改",
+            TaskPriority.URGENT,
+            repo.items.first { it.id == 2L }.priority,
+        )
+        assertNotNull("批量操作里失败的那项也要报出来", vm.error.value)
+        assertEquals("批量修改优先级失败：database is locked", vm.error.value?.message)
+    }
+
+    @Test
+    fun errorMessageMirrorsTheErrorText() = runTest {
+        val repo = FakeChecklistRepository()
+        repo.writeError = IllegalStateException("disk is full")
+        val vm = makeVm(repo)
+
+        vm.addItem("买牛奶")
+
+        assertEquals("添加清单项失败：disk is full", vm.errorMessage.first { it != null })
+    }
+
+    @Test
+    fun twoIdenticalFailuresEachProduceTheirOwnError() = runTest {
+        val repo = FakeChecklistRepository()
+        repo.writeError = IllegalStateException("disk is full")
+        val vm = makeVm(repo)
+
+        vm.addItem("买牛奶")
+        val first = vm.error.value
+        vm.addItem("买鸡蛋")
+        val second = vm.error.value
+
+        // StateFlow 只在值**变化**时才发射 —— 带自增 id 才能保证第二次也弹得出来
+        assertNotNull(first)
+        assertNotNull(second)
+        assertTrue("两次失败的 id 必须不同，否则 UI 会把第二次当重复吞掉", first!!.id != second!!.id)
+        assertEquals("添加清单项失败：disk is full", second?.message)
     }
 }

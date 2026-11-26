@@ -61,7 +61,7 @@ interface TaskListDao {
     @Query(
         """
         SELECT * FROM task_lists
-        WHERE displayName LIKE :keyword OR nameNormalized LIKE :keyword
+        WHERE displayName LIKE :keyword ESCAPE '\' OR nameNormalized LIKE :keyword ESCAPE '\'
         ORDER BY sortOrder ASC, createdAt ASC
         """
     )

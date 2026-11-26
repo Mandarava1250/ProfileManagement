@@ -89,7 +89,10 @@ class ChecklistRepositoryImplTest {
         assertEquals("生活", stored.category)
         assertEquals(1_700_000_000_000L, stored.dueDate)
         assertEquals(TaskPriority.HIGH.dbValue, stored.priority)
-        assertEquals(9.9, stored.amount!!, 0.0001)
+        // ⚠️ 口径分层：领域 [Task.amount] 仍是**元**（Double?），但 Entity 列已经
+        // Long 化存**分** —— 读出来的是 9.9 元 = 990 分。
+        // 入参仍写元（addItem 的契约是元），断言读 Entity 必须写分。
+        assertEquals(990L, stored.amount!!)
         assertNull("顶层清单项不该有 parentTaskId", stored.parentTaskId)
     }
 
@@ -124,7 +127,8 @@ class ChecklistRepositoryImplTest {
         assertEquals("工作", stored.category)
         assertEquals(42L, stored.dueDate)
         assertEquals(TaskPriority.URGENT.dbValue, stored.priority)
-        assertEquals(3.5, stored.amount!!, 0.0001)
+        // 读 Entity 是分：3.5 元 = 350 分
+        assertEquals(350L, stored.amount!!)
     }
 
     @Test
@@ -137,7 +141,8 @@ class ChecklistRepositoryImplTest {
                 category = "学习",
                 dueDate = 7L,
                 priority = TaskPriority.LOW.dbValue,
-                amount = 1.25,
+                // Entity 列存**分** —— 1.25 元 = 125 分
+                amount = 125L,
             ),
         )
 
@@ -145,6 +150,7 @@ class ChecklistRepositoryImplTest {
         assertEquals("学习", item.category)
         assertEquals(7L, item.dueDate)
         assertEquals(TaskPriority.LOW, item.priority)
+        // 读回领域模型又是**元**（映射器 centsToYuan 转回来了）
         assertEquals(1.25, item.amount!!, 0.0001)
     }
 

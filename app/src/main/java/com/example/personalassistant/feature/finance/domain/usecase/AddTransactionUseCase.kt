@@ -18,13 +18,13 @@ class AddTransactionUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
         attachmentUri: String? = null,
     ): Long {
-        require(amount > 0.0) { "金额必须大于 0" }
+        require(amount > 0L) { "金额必须大于 0" }
         require(categoryId > 0L) { "分类 id 非法" }
         return repository.addTransaction(
             type = type,

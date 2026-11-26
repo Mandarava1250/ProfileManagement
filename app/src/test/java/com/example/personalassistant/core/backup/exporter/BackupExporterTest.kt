@@ -5,6 +5,7 @@ import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupManifest
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.core.backup.validator.BackupValidator
 import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionEntity
@@ -222,7 +223,8 @@ class BackupExporterTest {
             accountId = 1L,
             categoryId = 3L,
             name = "房租",
-            amount = 2000.0,
+            // Phase 31 3.3：Entity 金额存**分** —— 2000.0 元 = 200000 分
+            amount = 200000L,
             dayOfMonth = 1,
             enabled = true,
             lastGeneratedYearMonth = "2026-10",
@@ -258,11 +260,41 @@ class BackupExporterTest {
         // 关键字段逐个钉住（避免「塞进去了但值串了」）
         assertEquals(3L, decoded[0].categoryId)
         assertEquals("房租", decoded[0].name)
-        assertEquals(2000.0, decoded[0].amount, 0.0001)
+        assertEquals(200000L, decoded[0].amount)
         assertEquals(1, decoded[0].dayOfMonth)
         assertEquals(true, decoded[0].enabled)
         // 水位线必须一起备份：丢了它 → 恢复后同一个账期月会重复生成
         assertEquals("2026-10", decoded[0].lastGeneratedYearMonth)
+    }
+
+    /**
+     * Phase 31：导出 → 校验 的**端到端**一致性。
+     *
+     * ## 为什么必须有这个测试
+     *
+     * 导出端写的表名（`writeBytes(zipOut, "user_profiles", ...)` 里的**字面量**）
+     * 与 `manifest.tables`（`BackupTableCodecs.TABLE_CODECS` 映射出来的 `TABLE_NAMES`）
+     * 来自**两处独立来源**。
+     *
+     * 上面那个测试只比对了**数量** —— 「数量对、名字错」它抓不到。
+     * 而 Phase 31 给 validator 加了**双向校验**（manifest.tables ↔ checksums 必须一致），
+     * 两边一旦漂移，**每一份真备份**都会被拒 ——
+     * 用户看到的是「导出成功但恢复不了」，且没有任何线索指向原因。
+     *
+     * 这个测试直接把真导出的字节喂给 validator —— 漂移就红。
+     */
+    @Test
+    fun `导出的备份能通过 validator 的双向校验`() {
+        val exporter = BackupExporter(json())
+        val outputStream = ByteArrayOutputStream()
+        val result = exporter.export(BackupPayload(), outputStream, BackupEncryption.Plaintext)
+        assertTrue("导出应该成功：$result", result is BackupResult.Success)
+
+        val validator = BackupValidator(json())
+        val validated = validator.validateAndExtract(
+            ZipInputStream(ByteArrayInputStream(outputStream.toByteArray())),
+        )
+        assertTrue("真备份必须能通过校验，实际=$validated", validated is BackupResult.Success)
     }
 
     @Test

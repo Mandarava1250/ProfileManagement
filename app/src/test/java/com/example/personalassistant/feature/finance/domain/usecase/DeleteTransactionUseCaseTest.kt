@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -30,7 +31,8 @@ class DeleteTransactionUseCaseTest {
     fun `deleting existing transaction removes it from flow`() = runTest {
         val id = repo.addTransaction(
             type = com.example.personalassistant.feature.finance.domain.model.TransactionType.EXPENSE,
-            amount = 10.0,
+            // 仓库层的金额单位是**分**（Phase 31 3.3）—— 这里写清楚「10 元」
+            amount = yuanToCents(10.0),
             categoryId = 1L,
             note = null,
             date = 1000L,
@@ -46,7 +48,8 @@ class DeleteTransactionUseCaseTest {
     fun `deleting non-existent id is a silent no-op`() = runTest {
         repo.addTransaction(
             type = com.example.personalassistant.feature.finance.domain.model.TransactionType.EXPENSE,
-            amount = 10.0,
+            // 仓库层的金额单位是**分**（Phase 31 3.3）—— 这里写清楚「10 元」
+            amount = yuanToCents(10.0),
             categoryId = 1L,
             note = null,
             date = 1000L,
@@ -60,14 +63,16 @@ class DeleteTransactionUseCaseTest {
     fun `deleting one transaction does not affect others`() = runTest {
         val id1 = repo.addTransaction(
             type = com.example.personalassistant.feature.finance.domain.model.TransactionType.EXPENSE,
-            amount = 10.0,
+            // 仓库层的金额单位是**分**（Phase 31 3.3）—— 这里写清楚「10 元」
+            amount = yuanToCents(10.0),
             categoryId = 1L,
             note = "a",
             date = 1000L,
         )
         val id2 = repo.addTransaction(
             type = com.example.personalassistant.feature.finance.domain.model.TransactionType.EXPENSE,
-            amount = 20.0,
+            // 仓库层的金额单位是**分**（Phase 31 3.3）—— 这里写清楚「20 元」
+            amount = yuanToCents(20.0),
             categoryId = 1L,
             note = "b",
             date = 2000L,

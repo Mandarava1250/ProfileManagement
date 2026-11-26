@@ -193,7 +193,7 @@ class CourseReminderScheduler @Inject constructor(
         if (triggerAt.isBefore(LocalDateTime.now())) return
 
         val triggerMillis = triggerAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val pi = buildPendingIntent(
+        val pi = requirePendingIntent(
             courseId = course.id,
             slot = slotOf(session),
             targetDate = targetDate,
@@ -210,6 +210,17 @@ class CourseReminderScheduler @Inject constructor(
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
                 } else {
                     alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
+                    // ⚠️ 降级成**非精确**闹钟：闹钟照样会响，但系统不保证准点
+                    // （Doze 下可能推迟几十分钟甚至几小时）。
+                    //
+                    // 以前 course 这条路径**静默降级**，日志里一点痕迹都没有；
+                    // task / event 两个 scheduler 都有这一行。现在三个口径对齐 ——
+                    // 排查「提醒迟到」时，日志能直接看出是不是权限问题。
+                    Log.w(
+                        TAG,
+                        "fallback to inexact alarm (canScheduleExactAlarms=false) " +
+                            "for course=${course.id} date=$targetDate",
+                    )
                 }
             } else {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
@@ -237,6 +248,16 @@ class CourseReminderScheduler @Inject constructor(
         for (course in courses) {
             for (targetDate in dates) {
                 for (slot in 0 until SESSION_SLOTS) {
+                    // Phase 31：**判空**。
+                    //
+                    // `buildPendingIntent` 用 `FLAG_NO_CREATE` —— 没有已存在的 PendingIntent 时
+                    // `PendingIntent.getBroadcast` 返回 **null**（SDK 签名是 @Nullable）。
+                    // 以前这里把它当非空用 → Kotlin 平台类型检查抛 NPE。
+                    //
+                    // 而 `cancelAll` 是在 `rescheduleAll` **排闹钟之前**调用的，
+                    // 且遍历 32 个槽位 × 全部课程 × 全部日期 —— 绝大多数槽位根本没排过闹钟，
+                    // **必然命中 null** → NPE → 课程提醒一条都排不上。
+                    // 在 BootReceiver 里这个 NPE 还会连坐掉零钱池与节假日提醒的调度。
                     val pi = buildPendingIntent(
                         courseId = course.id,
                         slot = slot,
@@ -247,7 +268,9 @@ class CourseReminderScheduler @Inject constructor(
                         reminderMinutes = 0,
                         mutable = false,
                     )
-                    alarmManager.cancel(pi)
+                    if (pi != null) {
+                        alarmManager.cancel(pi)
+                    }
                 }
             }
         }
@@ -262,6 +285,17 @@ class CourseReminderScheduler @Inject constructor(
     private fun slotOf(session: CourseSession): Int =
         session.sortOrder.coerceIn(0, SESSION_SLOTS - 1)
 
+    /**
+     * Phase 31：构造 PendingIntent，**可能返回 null**。
+     *
+     * `FLAG_NO_CREATE` 的语义是「只取已存在的，不存在就返回 null」——
+     * 这正是取消逻辑需要的（凭空创建一个 PendingIntent 再取消是浪费）。
+     * 但 SDK 对 `getBroadcast` 的签名是 `@Nullable`，以前这里声明成非空
+     * → Kotlin 对平台类型插入空检查 → **抛 NPE**。
+     *
+     * @param mutable true = `FLAG_UPDATE_CURRENT`（排闹钟用，必定非空）；
+     *                 false = `FLAG_NO_CREATE`（取消用，可能为 null）
+     */
     private fun buildPendingIntent(
         courseId: Long,
         slot: Int,
@@ -271,7 +305,7 @@ class CourseReminderScheduler @Inject constructor(
         location: String,
         reminderMinutes: Int,
         mutable: Boolean = true,
-    ): PendingIntent {
+    ): PendingIntent? {
         val intent = Intent(context, CourseReminderReceiver::class.java).apply {
             action = ACTION_COURSE_REMINDER
             putExtra(EXTRA_COURSE_ID, courseId)
@@ -297,6 +331,33 @@ class CourseReminderScheduler @Inject constructor(
             flags,
         )
     }
+
+    /**
+     * Phase 31：排闹钟用的 PendingIntent（`FLAG_UPDATE_CURRENT`，必定非空）。
+     *
+     * 与 [buildPendingIntent] 分开，是因为两条路径对 null 的处理要求相反：
+     * 排闹钟必须拿到实例，取消则允许「本来就没有」。
+     */
+    private fun requirePendingIntent(
+        courseId: Long,
+        slot: Int,
+        targetDate: LocalDate,
+        courseName: String,
+        teacher: String,
+        location: String,
+        reminderMinutes: Int,
+    ): PendingIntent = checkNotNull(
+        buildPendingIntent(
+            courseId = courseId,
+            slot = slot,
+            targetDate = targetDate,
+            courseName = courseName,
+            teacher = teacher,
+            location = location,
+            reminderMinutes = reminderMinutes,
+            mutable = true,
+        ),
+    ) { "FLAG_UPDATE_CURRENT 的 PendingIntent 不可能为 null（课程 $courseId 槽位 $slot）" }
 
     companion object {
         private const val TAG = "CourseReminder"

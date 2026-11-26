@@ -11,7 +11,20 @@ import java.util.Locale
  */
 object MoneyFormat {
 
-    private val format: NumberFormat = NumberFormat.getNumberInstance(Locale.CHINA).apply {
+    /**
+     * 每次新建一个 [NumberFormat]，**不共享实例**。
+     *
+     * [NumberFormat] 内部有可变的解析状态（`DecimalFormat` 的分组分隔符、
+     * 负号前缀、上一轮的分组位置缓存），**不是线程安全的**。
+     * 而 [format] 会被多个 Composable 在不同线程上并发调用 —— 共用一个实例时，
+     * 一个线程正在写分隔符，另一个线程正在读，就会偶发串格式
+     * （"1,234.56" 变成 "1,234.567" 或丢掉千分位）。
+     *
+     * 复现概率低（要两个线程恰好同时进 `format`），但一旦出现就是
+     * 「金额显示错了」——用户会当成真账目，所以宁可多花一次
+     * `getNumberInstance` 的开销。
+     */
+    private fun newFormat(): NumberFormat = NumberFormat.getNumberInstance(Locale.CHINA).apply {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
     }
@@ -23,11 +36,11 @@ object MoneyFormat {
      * - 0 → "¥0.00"
      */
     fun format(amount: Double): String {
-        return "¥" + format.format(amount)
+        return "¥" + newFormat().format(amount)
     }
 
     /** 仅数字，不带符号（用于编辑框） */
-    fun formatPlain(amount: Double): String = format.format(amount)
+    fun formatPlain(amount: Double): String = newFormat().format(amount)
 
     /**
      * 格式化百分比（0..1 → "12%"）

@@ -32,10 +32,11 @@ class SearchTransactionsUseCaseTest {
     }
 
     private suspend fun seed() {
-        addTransaction(TransactionType.EXPENSE, 25.0, 1L, "咖啡", 1000L)
-        addTransaction(TransactionType.EXPENSE, 80.0, 2L, "午餐", 2000L)
-        addTransaction(TransactionType.EXPENSE, 200.0, 3L, "咖啡豆", 3000L)
-        addTransaction(TransactionType.INCOME, 5000.0, 4L, "工资", 4000L)
+        // Phase 31 3.3：UseCase 入参是**分**（Long）
+        addTransaction(TransactionType.EXPENSE, 2500L, 1L, "咖啡", 1000L)
+        addTransaction(TransactionType.EXPENSE, 8000L, 2L, "午餐", 2000L)
+        addTransaction(TransactionType.EXPENSE, 20000L, 3L, "咖啡豆", 3000L)
+        addTransaction(TransactionType.INCOME, 500000L, 4L, "工资", 4000L)
     }
 
     @Test
@@ -83,7 +84,10 @@ class SearchTransactionsUseCaseTest {
         // 初次查 "abc" → 0
         assertEquals(0, useCase("abc").first().size)
         // 新增一笔 note 含 "abc"
-        addTransaction(TransactionType.EXPENSE, 10.0, 1L, "abc-测试", 1000L)
+        // Phase 31 3.3：UseCase 入参是**分**（Long）—— 10.00 元 = 1000 分。
+        // 这里的 10.0 换不换、换成什么，都必须落在「分」上：
+        // 传 10L 会被当成「0.1 元」，跟上面 seed() 的口径就乱了。
+        addTransaction(TransactionType.EXPENSE, 1000L, 1L, "abc-测试", 1000L)
         // 再查 → 1
         assertEquals(1, useCase("abc").first().size)
     }

@@ -463,7 +463,11 @@ class CourseEditViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val color = CoursePalette[state.colorIndex.coerceIn(0, CoursePalette.lastIndex)].value.toInt()
-                upsertCourseUseCase(state.toCourse(color), force = force)
+                // Phase 31 2.5：编辑页**没有周次上下文**（不知道用户在看第几周），
+                // 所以 weekNumber 传 null —— 冲突判定退到「周次规则有交集」这一层。
+                // 好处是：不会漏报（宁可多报一次，用户确认一下就行）；
+                // 冲突明细里会带上「撞在哪些周」，用户看得到该避开哪几周。
+                upsertCourseUseCase(state.toCourse(color), force = force, weekNumber = null)
                 // 课程变了 → 提醒闹钟跟着重排（失败不能影响保存结果）
                 // Phase 28 P9：按**这门课所属的学期**排，不是「当前学期」
                 runCatching { reminderRescheduler.rescheduleAll(state.semester.ifBlank { null }) }
@@ -653,6 +657,18 @@ class CourseEditViewModel @Inject constructor(
         if (conflict.internalOverlaps.isNotEmpty()) {
             append("，本课程内部有 ${conflict.internalOverlaps.size} 处课时重叠")
         }
+        // Phase 31 2.5：告诉用户**撞在哪些周** —— 只说「时间冲突」的话，
+        // 用户不知道该改时间还是该改周次。
+        //
+        // ⚠️ 只列**有限**的公共周次：「全学期」是默认情况，没有信息量。
+        val weeks = conflict.sessionDetails
+            .mapNotNull { it.conflictingWeeks }
+            .filter { it.isConflicting && !it.wholeSemester }
+            .distinct()
+        if (weeks.isNotEmpty()) {
+            append("，冲突周次：")
+            append(weeks.joinToString("、") { it.describe() })
+        }
     }
 
     /**
@@ -663,6 +679,13 @@ class CourseEditViewModel @Inject constructor(
     private fun CourseConflict.toTimeConflict(): CourseTimeConflict = CourseTimeConflict(
         conflictingCourseNames = conflicts.map { it.name }.distinct(),
         internalOverlapCount = internalOverlaps.size,
+        // Phase 31 2.5：把「撞在哪些周」也带进弹窗 ——
+        // 只在**有限**的公共周次时才有值（「全学期」是默认情况，没有信息量）。
+        conflictingWeeks = sessionDetails
+            .mapNotNull { it.conflictingWeeks }
+            .filter { it.isConflicting && !it.wholeSemester }
+            .map { it.describe() }
+            .distinct(),
     )
 
     /**
@@ -678,7 +701,21 @@ class CourseEditViewModel @Inject constructor(
         val messages = mutableMapOf<String, MutableList<String>>()
         conflict.sessionDetails.forEach { detail ->
             messages.getOrPut(sessionKey(detail.session)) { mutableListOf() }
-                .add("与《${detail.conflictingCourse.name}》时间冲突")
+                .add(
+                    buildString {
+                        append("与《${detail.conflictingCourse.name}》时间冲突")
+                        // Phase 31 2.5：把「撞在哪些周」写在这一行上 ——
+                        // 用户看到「第 1-8 周」才知道自己该避开哪几周，
+                        // 而不是以为每周都撞。
+                        //
+                        // ⚠️ 只在**有限**的公共周次时才加：
+                        // 「全学期」是默认情况（两门课都没设周次），
+                        // 加上去只会把每一条提示都撑长，没有信息量。
+                        detail.conflictingWeeks
+                            ?.takeIf { it.isConflicting && !it.wholeSemester }
+                            ?.let { append("（${it.describe()}）") }
+                    },
+                )
         }
         conflict.internalOverlaps.forEach { overlap ->
             messages.getOrPut(sessionKey(overlap.first)) { mutableListOf() }

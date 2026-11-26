@@ -134,8 +134,21 @@ object BackupFormatVersion {
      * 所以升到 6 之后 **formatVersion ≤ 6 的老备份依然能读**。
      *
      * ⚠️ 什么时候才需要升 v7：删字段 / 改字段语义 / 改表集合的**既有**表结构时。
+     *
+     * Phase 31 3.2：**升到 7**。理由是 `events.rrule` 字符串**多了 EXDATE 段**
+     * （重复事件的排除日期）。
+     *
+     * - 老备份（formatVersion ≤ 6）里 `rrule` 没有 EXDATE 段 →
+     *   解析出来 [com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule.exDates]
+     *   就是**空集**，行为与改造前完全一致 —— 这就是「旧备份可解」。
+     * - 新备份里 `rrule` 带 EXDATE → 排除日期跟着事件一起走，
+     *   恢复后不用改表结构（`event_exdates` 表是本地权威存储，
+     *   备份里靠 rrule 字符串携带，导入端解析后回填）。
+     *
+     * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
+     * 所以升到 7 之后 **formatVersion ≤ 7 的老备份依然能读**。
      */
-    const val FORMAT_VERSION: Int = 6
+    const val FORMAT_VERSION: Int = 8
 
     /**
      * App 数据库 schema version（备份时的 schema 版本）

@@ -43,7 +43,20 @@ fun SemesterCreateDialog(
     var startText by remember { mutableStateOf(DateUtils.formatDate(DateUtils.weekStartMillis())) }
     var endText by remember {
         // 默认 endDate = 本周一 + 18 周（半个学年）
-        val millis = DateUtils.weekStartMillis() + 18L * 7L * 24L * 60L * 60L * 1000L
+        //
+        // 用 [java.time.LocalDate.plusWeeks] 而不是「加 18×7×24h 毫秒」——
+        // 固定 24h 的加法在有夏令时的时区会差一天：跨过 DST 切换点后，
+        // 「本周一 + 126×3600×1000 毫秒」落到的那个日子不等于 18 周后的同一天，
+        // 而学期总周数是按**日历日**算的（SemesterDateResolver.totalWeeks），
+        // 两边对不上会让默认学期长度变成 18 周零几天。
+        val zone = java.time.ZoneId.systemDefault()
+        val millis = java.time.Instant.ofEpochMilli(DateUtils.weekStartMillis())
+            .atZone(zone)
+            .toLocalDate()
+            .plusWeeks(18)
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
         mutableStateOf(DateUtils.formatDate(millis))
     }
     var formError by remember { mutableStateOf<String?>(null) }

@@ -172,12 +172,17 @@ class CourseRecordViewModel @Inject constructor(
         val scoreError = when {
             editor.scoreText.isBlank() -> R.string.course_record_error_score_empty
             score == null -> R.string.course_record_error_score_not_number
-            score < 0.0 || score > 100.0 -> R.string.course_record_error_score_range
+            // ⚠️ `score in 0.0..100.0` 这类范围判定**挡不住 NaN** ——
+            // NaN 的任何比较都是 false，于是「不是数字」和「超出范围」两条都判不出来，
+            // NaN 会一路落库。而 `isFinite()` 能同时挡掉 NaN 与 Infinity。
+            !score.isFinite() || score < 0.0 || score > 100.0 -> R.string.course_record_error_score_range
             else -> null
         }
         val creditError = when {
             editor.creditText.isBlank() -> R.string.course_record_error_credit_empty
-            credit == null || credit < 0.0 -> R.string.course_record_error_credit_invalid
+            // 同上：credit 只判 `== null || < 0.0` 时，NaN 和 Infinity 都能溜过去
+            credit == null || !credit.isFinite() || credit < 0.0 ->
+                R.string.course_record_error_credit_invalid
             else -> null
         }
         if (scoreError != null || creditError != null) {

@@ -21,15 +21,15 @@ data class TodayRemainingResult(
     val mode: TodayRemainingMode = TodayRemainingMode.DEFAULT,
 
     /** 今日剩余金额；null = 未设预算（UI 显示「未设置预算」） */
-    val amount: Double? = null,
+    val amount: Long? = null,
 
     /** 本月剩余额度（不分摊）；null = 未设预算 */
-    val monthRemaining: Double? = null,
+    val monthRemaining: Long? = null,
 
     /** 账期剩余天数（含今天，最少 1） */
     val remainingDays: Int = 0,
 ) {
     /** 是否超支（金额为负） */
     val isOverBudget: Boolean
-        get() = amount != null && amount < 0.0
+        get() = amount != null && amount < 0L
 }

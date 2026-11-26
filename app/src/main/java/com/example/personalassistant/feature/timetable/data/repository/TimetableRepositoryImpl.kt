@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.timetable.data.repository
 
 import androidx.room.withTransaction
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
@@ -15,6 +16,7 @@ import com.example.personalassistant.feature.timetable.domain.model.CourseSessio
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
+import com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -140,7 +142,11 @@ class TimetableRepositoryImpl @Inject constructor(
                 startTime = first?.startTime ?: course.startTime,
                 endTime = first?.endTime ?: course.endTime,
             )
-            val courseId = courseDao.insert(entity)
+            // Phase 31：`@Upsert` 的返回值在「走 UPDATE 分支」时不保证是真实 rowId
+            // （Room 生成代码可能返回 -1）。这里**不依赖**它的返回值：
+            // 已有课程（id > 0）的 rowId 就是它自己的 id；只有新插入才用返回值。
+            val insertedId = courseDao.insert(entity)
+            val courseId = if (entity.id > 0L) entity.id else insertedId
 
             courseSessionDao.deleteByCourseId(courseId)
             if (sessions.isNotEmpty()) {
@@ -165,12 +171,22 @@ class TimetableRepositoryImpl @Inject constructor(
      * 冲突检测会**静默失效**（这正是既有 `findConflicts` 用「取一次 Flow 首值 + 内存过滤」
      * 而不是 SQL 的原因，见上方同类实现）。
      *
-     * 候选课程没有课时记录时 → 用主时段镜像兜底出一个单课时再比。
+     * ## Phase 31 2.5：两处口径修正
+     *
+     * 1. **兜底要在比较之前生效** —— 候选课程没有课时记录时用主时段镜像兜底出一个课时再比。
+     *    改之前比的是 `theirSessions`（原始行），老课程那里是**空列表**，
+     *    `any {}` 对空集合恒为 false → **老课程永远检测不到冲突**。
+     *    现在比的是 [Course.effectiveSessions]（已含兜底）。
+     * 2. **周次也要相交** —— 判定统一交给
+     *    [com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher]，
+     *    它同时管「时间重叠」「周次相交」「具体周次收窄」三件事。
      */
     override suspend fun findSessionConflicts(
         semester: String?,
         session: CourseSession,
         excludeCourseId: Long,
+        sessionWeeks: String?,
+        weekNumber: Int?,
     ): List<Course> = withContext(ioDispatcher) {
         val candidates = if (semester == null) {
             courseDao.getAllCourses()
@@ -180,9 +196,16 @@ class TimetableRepositoryImpl @Inject constructor(
 
         val sessionsByCourse = courseSessionDao.getAll().groupBy { it.courseId }
         candidates.mapNotNull { entity ->
-            val theirSessions = sessionsByCourse[entity.id].orEmpty()
-            val hit = theirSessions.any { it.toDomain().overlaps(session) }
-            if (hit) entity.toDomainWithSessions(theirSessions) else null
+            // ⚠️ 兜底在这里生效：toDomainWithSessions 会把「没有课时记录」的老数据
+            // 用主时段镜像补出一个课时 —— 不补的话老课程永远撞不上任何人。
+            val theirCourse = entity.toDomainWithSessions(sessionsByCourse[entity.id].orEmpty())
+            val match = SessionConflictMatcher.findMatch(
+                session = session,
+                sessionWeeks = sessionWeeks,
+                theirCourse = theirCourse,
+                weekNumber = weekNumber,
+            )
+            if (match != null) theirCourse else null
         }
     }
 
@@ -207,8 +230,35 @@ class TimetableRepositoryImpl @Inject constructor(
         semesterDao.getByName(name)?.toDomain()
     }
 
+    /**
+     * Phase 31：学期落库 —— 「有 id 走 UPDATE，无 id 走 INSERT」
+     *
+     * 以前这里只有一句 `semesterDao.insert(semester.toEntity())`（REPLACE）。
+     * 因为领域模型当时**没有 id 字段**，`toEntity()` 产出的 id 恒为 0 →
+     * REPLACE 撞 `name` 唯一索引 → 先删旧行 → `courses.semester` 被 SET NULL →
+     * 该学期所有课程从课表上消失。
+     *
+     * 现在领域模型带 id 了（[Semester.id]），这条路径分两种：
+     * - `id > 0` → 已有行 → `@Upsert` 走 UPDATE，**不删行**，课程引用安然无恙
+     * - `id == 0` → 新学期 → INSERT
+     *
+     * ⚠️ 但「重命名」有个陷阱：新名字对应的行 id 与旧行 id 不同，
+     * 而 `semesters.name` 上有唯一索引 —— 直接 UPDATE name 会撞唯一约束。
+     * 所以重命名必须**先 UPDATE 旧行**（保住 id），让 `courses.semester` 的
+     * `onUpdate = CASCADE` 自动跟着改，而不是插一条新行。
+     */
     override suspend fun upsertSemester(semester: Semester): Unit = withContext(ioDispatcher) {
-        semesterDao.insert(semester.toEntity())
+        val entity = semester.toEntity()
+        if (entity.id > 0L) {
+            // 已有行：走 UPDATE（@Upsert 命中主键）。name 若与别的行冲突，
+            // SQLite 会抛 SQLiteConstraintException —— 这正是我们要的行为
+            // （明确报错，而不是静默覆盖别人的行）。
+            semesterDao.insert(entity)
+        } else {
+            // 新学期：库里若已有同名行，先取它的 id 复用（避免撞唯一索引）
+            val existing = semesterDao.getByName(entity.name)
+            semesterDao.insert(entity.copy(id = existing?.id ?: 0L))
+        }
     }
 
     override suspend fun renameSemesterReferences(oldName: String, newName: String): Unit = withContext(ioDispatcher) {
@@ -226,7 +276,7 @@ class TimetableRepositoryImpl @Inject constructor(
     // ===== Phase 8 Sub-step 3 全局搜索 =====
 
     override fun searchCourses(keyword: String): Flow<List<Course>> =
-        courseDao.searchCourses(keyword).map { list -> list.map { it.toDomain() } }
+        courseDao.searchCourses(LikeEscape.contains(keyword)).map { list -> list.map { it.toDomain() } }
 
     // ===== Phase 30 P6：课时例外（调课 / 请假） =====
 

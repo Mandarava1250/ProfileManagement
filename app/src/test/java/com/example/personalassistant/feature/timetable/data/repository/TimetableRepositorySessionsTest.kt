@@ -29,6 +29,7 @@ class TimetableRepositorySessionsTest {
         startTime: Int = 480,
         endTime: Int = 540,
         semester: String? = "2024-2025-1",
+        weeks: String? = null,
         sessions: List<CourseSession> = emptyList(),
     ) = Course(
         id = id,
@@ -38,6 +39,7 @@ class TimetableRepositorySessionsTest {
         endTime = endTime,
         color = 0xFFE57373.toInt(),
         semester = semester,
+        weeks = weeks,
         sessions = sessions,
     )
 
@@ -316,5 +318,65 @@ class TimetableRepositorySessionsTest {
         assertEquals(1, hits.size)
         // 返回的课程也带上了兜底出的单课时
         assertFalse(hits[0].sessions.isEmpty())
+    }
+
+    // ===== Phase 31 2.5：周次相交 =====
+
+    /**
+     * 两门课一周只上**不同的几周** → 不算冲突
+     *
+     * 「1-8 周」和「9-16 周」一次都没同时上过 —— 判成冲突是**误报**，
+     * 用户会被拦住不让保存一门根本不会撞的课。
+     */
+    @Test
+    fun `findSessionConflicts 周次完全不相交 → 不算冲突`() = runBlocking {
+        val repo = FakeTimetableRepository()
+        repo.seedCourse(
+            course(id = 10L, dayOfWeek = 3, startTime = 540, endTime = 600, weeks = "9-16"),
+        )
+
+        val hits = repo.findSessionConflicts(
+            semester = "2024-2025-1",
+            session = session(dayOfWeek = 3, startTime = 555, endTime = 615),
+            excludeCourseId = 0L,
+            sessionWeeks = "1-8",
+        )
+
+        assertTrue("1-8 周和 9-16 周不会同时上 → 不该报冲突", hits.isEmpty())
+    }
+
+    @Test
+    fun `findSessionConflicts 周次部分相交 → 算冲突`() = runBlocking {
+        val repo = FakeTimetableRepository()
+        repo.seedCourse(
+            course(id = 10L, dayOfWeek = 3, startTime = 540, endTime = 600, weeks = "5-16"),
+        )
+
+        val hits = repo.findSessionConflicts(
+            semester = "2024-2025-1",
+            session = session(dayOfWeek = 3, startTime = 555, endTime = 615),
+            excludeCourseId = 0L,
+            sessionWeeks = "1-8",
+        )
+
+        assertEquals(1, hits.size)
+    }
+
+    @Test
+    fun `findSessionConflicts 指定周次时 对方那一周不上课 → 不算冲突`() = runBlocking {
+        val repo = FakeTimetableRepository()
+        repo.seedCourse(
+            course(id = 10L, dayOfWeek = 3, startTime = 540, endTime = 600, weeks = "5-16"),
+        )
+
+        val hits = repo.findSessionConflicts(
+            semester = "2024-2025-1",
+            session = session(dayOfWeek = 3, startTime = 555, endTime = 615),
+            excludeCourseId = 0L,
+            sessionWeeks = "1-8",
+            weekNumber = 2,
+        )
+
+        assertTrue("第 2 周对方不上课 → 不该报冲突", hits.isEmpty())
     }
 }

@@ -1,9 +1,7 @@
 package com.example.personalassistant.navigation
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -18,7 +16,11 @@ import org.junit.Test
  * - 冷启动场景：null extras / 无 nav_route extras / 有 nav_route extras
  * - 热启动场景：第二次 setExtras 后 parseRoute 拿到新值（用 map 替换模拟）
  * - 参数完整性：taskId / eventId / courseId 正确编码
- * - route 白名单校验契约
+ *
+ * **路由白名单不在这里测** —— 白名单是顶层函数 [DeepLinkRoutes.isKnownRoute]，
+ * 单独的 [DeepLinkRoutesTest] 直接测它。
+ * （之前这里手抄了一份白名单副本，已经和生产代码漂移 —— 副本多了 `isBlank` 短路、
+ *  少了 `me/gpa-rule`，而生产实现本身零覆盖。现已删除副本。）
  */
 class DeepLinksTest {
 
@@ -59,6 +61,8 @@ class DeepLinksTest {
     @Test
     fun `parseRouteFromMap handles route with negative id placeholder`() {
         // 模拟 build(null) → "tasks/detail/-1"
+        // 注意：这是**解析**层的行为（extras 里原样带过来）；
+        // 合法性由 [DeepLinkRoutes.isKnownRoute] 负责判定 —— "-1" 会被它拒绝。
         val extras = mapOf<String, String?>(DeepLinks.EXTRA_NAV_ROUTE to "tasks/detail/-1")
         assertEquals("tasks/detail/-1", DeepLinks.parseRouteFromMap(extras))
     }
@@ -160,70 +164,6 @@ class DeepLinksTest {
         assertEquals("tasks/edit/999", Screen.EditTask.build(999L))
         assertEquals("calendar/edit/123456789", Screen.EditEvent.build(123_456_789L))
         assertEquals("timetable/edit/42", Screen.EditCourse.build(42L))
-    }
-
-    // ===== 路由白名单（AppNavHost.isKnownDeepLinkRoute 行为契约）=====
-
-    @Test
-    fun `whitelisted routes pass basic prefix validation`() {
-        val allowed = listOf(
-            "timetable",
-            "tasks",
-            "finance",
-            "calendar/day",
-            "calendar/week",
-            "calendar/month",
-            "settings",
-            "globalsearch",
-            "settings/backup-preview",
-            "timetable/edit/1",
-            "tasks/edit/2",
-            "tasks/detail/3",
-            "calendar/edit/4",
-        )
-        allowed.forEach { route ->
-            assertTrue(
-                "合法路由应被白名单接受：$route",
-                matchesWhitelist(route),
-            )
-        }
-    }
-
-    @Test
-    fun `unknown routes are rejected`() {
-        // 注：白名单仅检查前缀形态（不验 id 合法性）；id 合法性由 NavType.LongType 在 navigate 时验证
-        val rejected = listOf(
-            "admin/dashboard",       //  // 完全陌生
-            "settings/foo/bar",     // // 嵌套乱写（settings 下没有 /foo/bar）
-            "",
-        )
-        rejected.forEach { route ->
-            assertFalse(
-                "未知路由应被白名单拒绝：'$route'",
-                matchesWhitelist(route),
-            )
-        }
-    }
-
-    /**
-     * 与 AppNavHost.isKnownDeepLinkRoute 保持同源实现
-     * **警告**：一旦 AppNavHost 的白名单逻辑变化，此处必须同步
-     */
-    private fun matchesWhitelist(route: String): Boolean {
-        if (route.isBlank()) return false
-        return route == Screen.Timetable.route ||
-            route == Screen.Tasks.route ||
-            route == Screen.Finance.route ||
-            route == Screen.CalendarDay.route ||
-            route == Screen.CalendarWeek.route ||
-            route == Screen.CalendarMonth.route ||
-            route == Screen.Settings.route ||
-            route == Screen.GlobalSearch.route ||
-            route == Screen.BackupPreview.route ||
-            route.startsWith("timetable/edit/") ||
-            route.startsWith("tasks/edit/") ||
-            route.startsWith("tasks/detail/") ||
-            route.startsWith("calendar/edit/")
     }
 
     // ===== 热启动模拟 =====

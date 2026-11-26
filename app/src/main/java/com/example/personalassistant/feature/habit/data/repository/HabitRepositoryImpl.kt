@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.habit.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.habit.data.local.HabitCheckInDao
 import com.example.personalassistant.feature.habit.data.local.HabitDao
@@ -84,5 +85,5 @@ class HabitRepositoryImpl @Inject constructor(
     // ===== 全局搜索 =====
 
     override fun searchHabits(keyword: String): Flow<List<Habit>> =
-        habitDao.searchHabits(keyword).map { list -> list.map { it.toDomain() } }
+        habitDao.searchHabits(LikeEscape.contains(keyword)).map { list -> list.map { it.toDomain() } }
 }

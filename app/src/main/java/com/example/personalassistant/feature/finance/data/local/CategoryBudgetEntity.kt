@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.feature.profile.data.local.AccountIds
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -71,7 +72,13 @@ data class CategoryBudgetEntity(
     @ColumnInfo(name = "yearMonth")
     val yearMonth: String,
 
-    /** 该分类该月的预算额度 */
+    /**
+     * 该分类该月的预算额度（**单位：分**）—— Phase 31 3.3。
+     *
+     * Room 列名保持 `amount`（只改类型），备份 JSON 键改成 `amountCents`，
+     * 理由见 [TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "amount")
-    val amount: Double,
+    @SerialName("amountCents")
+    val amount: Long = 0L,
 )

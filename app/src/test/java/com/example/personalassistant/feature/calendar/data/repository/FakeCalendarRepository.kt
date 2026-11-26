@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.calendar.domain.model.DayDetail
 import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.calendar.domain.model.MonthSummary
@@ -50,6 +51,12 @@ class FakeCalendarRepository : CalendarRepository {
 
     override suspend fun getEventById(id: Long): Event? =
         eventsState.value.firstOrNull { it.id == id }
+
+    // Phase 31：重建事件提醒（见 RebuildEventRemindersUseCase）
+    //
+    // 与真 DAO 同口径：只取「设了提醒」且「带时刻」的事件。
+    override suspend fun getEventsWithReminders(): List<Event> =
+        eventsState.value.filter { it.reminder != null && it.startTime != null }
 
     // ===== 增删改 =====
 
@@ -148,11 +155,11 @@ class FakeCalendarRepository : CalendarRepository {
      */
     override fun searchEvents(keyword: String): Flow<List<Event>> =
         eventsState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
+            val needle = LikeEscape.contains(keyword)
             list.filter { event ->
-                event.title.contains(needle, ignoreCase = false) ||
-                    (event.note?.contains(needle, ignoreCase = false) == true) ||
-                    (event.category?.contains(needle, ignoreCase = false) == true)
+                LikeEscape.matches(needle, event.title) ||
+                    (LikeEscape.matches(needle, event.note ?: "") == true) ||
+                    (LikeEscape.matches(needle, event.category ?: "") == true)
             }
         }
 

@@ -46,9 +46,13 @@ interface HolidayRepository {
 
     /**
      * 通过 [HolidaySyncGateway] 同步指定年份的新数据。
-     * 默认实现 [StubHolidaySyncGateway] 仅返回 success，无实际网络请求。
      *
-     * @return true = 成功同步或数据已最新；false = 同步失败
+     * ## Phase 31：语义澄清
+     *
+     * 默认实现 [StubHolidaySyncGateway] **不发起任何网络请求**，
+     * 现在如实返回 `false`（修复前它恒返回 `true`，让 UI 谎报「已同步」）。
+     *
+     * @return true = 真的同步成功（或数据已最新）；false = 没有同步成功
      */
     suspend fun syncHolidaysForYear(year: Int): Boolean
 

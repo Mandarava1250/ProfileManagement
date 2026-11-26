@@ -92,8 +92,27 @@ class BackupLegacyCompatTest {
 
         assertEquals(1, rows.size)
         assertEquals(11L, rows[0].id)
-        assertEquals(25.5, rows[0].amount, 0.0001)
+        // Phase 31 3.3：金额的备份 JSON 键已从 `amount`（单位：元，浮点）改名为
+        // `amountCents`（单位：分，整数）。老备份里的 `amount` 键因此变成**未知键** ——
+        // `ignoreUnknownKeys` 把它跳过，`amountCents` 缺失 → 落属性默认值 0L。
+        //
+        // 「金额丢成 0」是**故意**的：同一个键名无法区分「12.34 元」与「12 分」，
+        // 沿用旧键会把 12.34 元读成 12 分（金额差 100 倍），比丢失更难被用户察觉。
+        assertEquals(0L, rows[0].amount)
         assertEquals(3L, rows[0].categoryId)
+    }
+
+    @Test
+    fun `新格式备份的 amountCents 按分原样解出`() {
+        // 改名那一侧也要有人守：否则「老备份落 0」和「新备份也落 0」看起来一模一样，
+        // 备份就等于彻底废了金额。
+        val modern = "[{\"id\":11,\"amountCents\":2550,\"type\":0,\"categoryId\":3,\"date\":1700000000000}]"
+
+        val rows = decodeTransactions(modern)
+
+        assertEquals(1, rows.size)
+        // 2550 分 = 25.50 元，与改造前那份 JSON 里的 25.5 是同一笔钱
+        assertEquals(2550L, rows[0].amount)
     }
 
     @Test

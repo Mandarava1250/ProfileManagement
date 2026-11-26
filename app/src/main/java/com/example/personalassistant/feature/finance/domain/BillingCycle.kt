@@ -4,6 +4,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 /**
  * 记账账期（billing cycle）计算
@@ -126,8 +127,11 @@ object BillingCycle {
     ): Int {
         val ym = yearMonthOf(date, policy, zone)
         val (_, endExclusive) = rangeOf(ym, policy, zone)
-        val todayStart = date.atStartOfDay(zone).toInstant().toEpochMilli()
-        return ((endExclusive - todayStart) / ONE_DAY_MS).toInt().coerceAtLeast(1)
+        val endDate = java.time.Instant.ofEpochMilli(endExclusive).atZone(zone).toLocalDate()
+        // 用 [ChronoUnit.DAYS.between] 而不是「毫秒差 ÷ 一天毫秒」。
+        // 固定 24h 的除法在有夏令时的时区会差一天 ——
+        // 那天只有 23 小时或 25 小时，整除就会把「还剩几天」算错。
+        return ChronoUnit.DAYS.between(date, endDate).toInt().coerceAtLeast(1)
     }
 
     /**

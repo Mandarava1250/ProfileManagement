@@ -62,7 +62,7 @@ interface TagDao {
      *
      * - :keyword 需由调用方包好 `%...%`
      */
-    @Query("SELECT * FROM tags WHERE displayName LIKE :keyword ORDER BY createdAt ASC")
+    @Query("SELECT * FROM tags WHERE displayName LIKE :keyword ESCAPE '\\' ORDER BY createdAt ASC")
     fun searchTags(keyword: String): Flow<List<TagEntity>>
 
     // ===== Phase 8 Sub-step 4：备份导出快照 =====

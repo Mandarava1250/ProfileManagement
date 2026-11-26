@@ -1,5 +1,8 @@
 package com.example.personalassistant.feature.finance.presentation
 
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.money.yuanToCents
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.share.CsvExportPayload
@@ -40,6 +43,7 @@ import com.example.personalassistant.feature.finance.presentation.util.MoneyForm
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -96,7 +100,30 @@ class FinanceViewModel @Inject constructor(
         _feedback.value = null
     }
 
-    private val yearMonth = FinanceDateUtils.currentYearMonth()
+    /**
+     * 当前显示的**账期月**（yyyy-MM）—— 按账期口径推导，不是自然月。
+     *
+     * ## 为什么不能直接用自然月
+     *
+     * 用户把月截止日改成 20 号之后，账期是「11-20 ~ 12-19」这样的滚动段。
+     * 12 月 3 日的自然月是 `2026-12`，但它落在 **11 账期**里 ——
+     * `YearMonth.now()` 给的标签和账期区间对不上。
+     *
+     * 而月报查询（[GetMonthlyReportUseCase]）内部是用 cutoffPolicy 展开**账期区间**的，
+     * 这里却传自然月过去 → 查出来的数字是 11 账期的，标题写的是 12 月。
+     *
+     * 口径统一到 [BillingCycle.yearMonthOf]（账期推导的单一真源）。
+     */
+    private val yearMonth: Flow<String> = combine(
+        settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffEffectiveFrom,
+    ) { day, effectiveFrom ->
+        val policy = MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+        BillingCycle.yearMonthOf(
+            java.time.LocalDate.now(java.time.ZoneId.systemDefault()),
+            policy,
+        )
+    }
 
     /** 用户搜索关键字（UI 直接 bind） */
     private val _searchKeyword = MutableStateFlow("")
@@ -117,7 +144,7 @@ class FinanceViewModel @Inject constructor(
     private val dailyPoolFlow = observeTodayPool()
     private val budgetFlow = observeMonthlyBudget()
     private val categoriesFlow = observeCategories.all()
-    private val monthReportFlow = getMonthlyReport(yearMonth)
+    private val monthReportFlow = yearMonth.flatMapLatest { getMonthlyReport(it) }
 
     // ===== Phase 5：跨账户汇总与余额 =====
     // 故意不挤进下面的 uiState：那个 combine 已经占满 5 个 flow 上限（Kotlin 泛型重载只到 5），
@@ -198,7 +225,10 @@ class FinanceViewModel @Inject constructor(
             runCatching {
                 transfer(
                     toAccountId = toAccountId,
-                    amount = amount,
+                    // ===== Phase 31 3.3：转账金额入参是**分**（Long）=====
+                    // 输入框给的是「元」（Double），领域层要「分」→ 在边界换算。
+                    // 漏掉这层会让 12.34 元变成 12 分（差 100 倍）。
+                    amount = yuanToCents(amount),
                     note = note,
                     date = System.currentTimeMillis(),
                 )
@@ -231,7 +261,7 @@ class FinanceViewModel @Inject constructor(
             isLoading = false,
             dailyPool = pool,
             monthBudget = budget,
-            monthExpense = report?.totalExpense,
+            monthExpense = report?.totalExpense?.let { centsToYuan(it) },
             categories = categories,
             transactions = transactions,
             monthReport = report,
@@ -301,8 +331,14 @@ class FinanceViewModel @Inject constructor(
         cutoffPolicy,
     ) { mode, state, policy ->
         val days = BillingCycle.remainingDays(LocalDate.now(), policy)
+        // ===== Phase 31 3.3：喂给计算器的两个金额都要是**分**（Long）=====
+        // [TodayRemainingCalculator] 的入参与返回值都是整数分（见它的 KDoc）。
+        // - 预算：[MonthlyBudget.totalAmount] 本来就是分 → **不要**再转
+        // - 已支出：[FinanceUiState.monthExpense] 是 UI 状态的「元」（Double）→ 要转成分
+        // 以前这里把预算 `centsToYuan` 成了元、又直接把「元」的支出传进分口径的计算器，
+        // 两边单位不一致 → 「今日剩余」差 100 倍。
         val total = state.monthBudget?.totalAmount
-        val expense = state.monthExpense
+        val expense = state.monthExpense?.let { yuanToCents(it) }
         TodayRemainingResult(
             mode = mode,
             amount = TodayRemainingCalculator.compute(mode, total, expense, days),

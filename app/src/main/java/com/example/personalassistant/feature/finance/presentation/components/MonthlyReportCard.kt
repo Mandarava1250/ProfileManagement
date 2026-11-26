@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
@@ -101,10 +102,12 @@ fun MonthlyReportCard(
 
             // Phase 9b D2：预算执行条（报表顶部，百分比 + 进度 + 点击展开明细）。
             // report.budget 为 null（用户未设预算）时整块省略 —— 不显示空壳。
+            //
+            // Phase 31 3.3：预算 / 支出都是**分**（Long），BudgetProgress 只认 Double（元）。
             BudgetProgressBar(
                 progress = BudgetProgress.fromOrNull(
-                    budgetAmount = report.budget?.totalAmount,
-                    spentAmount = report.totalExpense,
+                    budgetAmount = report.budget?.totalAmount?.let { centsToYuan(it) },
+                    spentAmount = centsToYuan(report.totalExpense),
                 ),
             )
 
@@ -115,19 +118,20 @@ fun MonthlyReportCard(
             ) {
                 SummaryItem(
                     label = "支出",
-                    amount = report.totalExpense,
+                    // Phase 31 3.3：领域层是**分**，展示层要**元**
+                    amount = centsToYuan(report.totalExpense),
                     // Phase 26：改固定语义色。「支出红」不该跟着用户主题色变 ——
                     // 用户把主题换成绿色时，花出去的钱不能变成绿的。
                     color = LocalAppColors.current.expenseInk,
                 )
                 SummaryItem(
                     label = "收入",
-                    amount = report.totalIncome,
+                    amount = centsToYuan(report.totalIncome),
                     color = LocalAppColors.current.incomeInk,
                 )
                 SummaryItem(
                     label = "结余",
-                    amount = report.balance,
+                    amount = centsToYuan(report.balance),
                     color = if (report.balance >= 0) LocalAppColors.current.incomeInk
                     else LocalAppColors.current.expenseInk,
                 )
@@ -145,7 +149,12 @@ fun MonthlyReportCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
-                val max = report.expenseByCategory.first().total.coerceAtLeast(0.001)
+                // Phase 31 3.3：**比例计算全程留在「分」**。
+                //
+                // 比例是相对量，单位换不换都一样 —— 但一旦有一边换算、另一边没换，
+                // 就会变成「分 ÷ 元」= 差 100 倍。所以 max 和 sum.total 必须**同为分**。
+                // 兜底值用 1L（1 分）而不是 0.001 元 —— 同样是「最小有意义单位」。
+                val max = report.expenseByCategory.first().total.coerceAtLeast(1L)
                 report.expenseByCategory.take(5).forEach { sum ->
                     val cat = categoryById[sum.categoryId]
                     CategoryExpenseBar(
@@ -154,8 +163,11 @@ fun MonthlyReportCard(
                             ?: IconRegistry.DEFAULT_ICON,
                         color = cat?.let { GraphicsColor(it.color) }
                             ?: LocalAppColors.current.unknownCategory,
-                        amount = sum.total,
-                        ratio = (sum.total / max).coerceIn(0.0, 1.0).toFloat(),
+                        // 展示用的金额要**元**
+                        amount = centsToYuan(sum.total),
+                        // 比例用 Double 除法：Long / Long 是整数除法（3000/1000 = 3 → 被钳到 1），
+                        // 那样所有非最大项都会被画成满格。
+                        ratio = (sum.total.toDouble() / max.toDouble()).coerceIn(0.0, 1.0).toFloat(),
                     )
                 }
             }
@@ -168,7 +180,10 @@ fun MonthlyReportCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 ExpenseTrendCanvas(
-                    trend = report.monthExpenseTrend.map { it.total },
+                    // 折线是展示层 → 收**元**（Double）。
+                    // 折线的相对形状与单位无关（max 与 value 同比例缩放），
+                    // 所以这里换算不会影响画出来的形状。
+                    trend = report.monthExpenseTrend.map { centsToYuan(it.total) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(80.dp),
@@ -280,7 +295,12 @@ private fun CategoryTrendRow(
     trend: CategoryTrend,
     modifier: Modifier = Modifier,
 ) {
-    val max = (trend.amounts.maxOrNull() ?: 0.0).coerceAtLeast(0.001)
+    // Phase 31 3.3：trend.amounts 是**分**（List<Long>）。
+    //
+    // 柱高是相对量 → max 与 amount 必须**同为分**（换算一边就会差 100 倍）。
+    // 兜底值用 1L（1 分）而不是 0.001 元 —— 同样是「最小有意义单位」，
+    // 作用是「max 全为 0 时不除零」。
+    val max = (trend.amounts.maxOrNull() ?: 0L).coerceAtLeast(1L)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +329,14 @@ private fun CategoryTrendRow(
                             .fillMaxWidth()
                             // 金额为 0 时留一条极矮的底线：
                             // 让人看出「这一期确实没花」，而不是「数据缺失」
-                            .fillMaxHeight((amount / max).toFloat().coerceIn(0f, 1f).coerceAtLeast(0.03f)),
+                            // ⚠️ 必须走 Double 除法：Long / Long 是整数除法
+                            // （3000/1000 = 3 → 被钳到 1f），那样所有柱子都是满格。
+                            .fillMaxHeight(
+                                (amount.toDouble() / max.toDouble())
+                                    .toFloat()
+                                    .coerceIn(0f, 1f)
+                                    .coerceAtLeast(0.03f),
+                            ),
                         color = color,
                         shape = RoundedCornerShape(2.dp),
                     ) {}

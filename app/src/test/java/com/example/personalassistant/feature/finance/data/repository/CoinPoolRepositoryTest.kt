@@ -39,12 +39,13 @@ class CoinPoolRepositoryTest {
         val result = repo.settleCoinPool(day)
 
         assertEquals(0, result.settledDays)
-        assertEquals(0.0, result.settledAmount, 0.001)
+        // Phase 31 3.3：领域层金额是**分**（Long），断言也写分。
+        assertEquals(0L, result.settledAmount)
         // 那天没参与预算执行 → **没有结转额**（余额不变）。
         // 但水位线仍要推进 —— 幂等靠它，而水位线记在零钱池行上，
         // 所以会建一个余额为 0 的空行。
         val pool = requireNotNull(repo.observeCoinPool().first())
-        assertEquals(0.0, pool.balance, 0.001)
+        assertEquals(0L, pool.balance)
         assertEquals(startOfDay(day), pool.lastSettledDate)
     }
 
@@ -53,16 +54,17 @@ class CoinPoolRepositoryTest {
         val repo = FakeFinanceRepository()
         val day = LocalDate.of(2026, 10, 5)
         // 当日额度 100，花了 30 → 净结余 70
+        // seed 边界收**元**（Fake 内部转分），断言收**分**。
         repo.seedDailyPool(date = startOfDay(day), dailyBudget = 100.0, totalSpentToday = 30.0)
 
         val result = repo.settleCoinPool(day)
 
         assertEquals(1, result.settledDays)
-        assertEquals(70.0, result.settledAmount, 0.001)
-        assertEquals(70.0, result.balance, 0.001)
+        assertEquals(7000L, result.settledAmount)
+        assertEquals(7000L, result.balance)
         val pool = repo.observeCoinPool().first()
         assertNotNull(pool)
-        assertEquals(70.0, pool!!.balance, 0.001)
+        assertEquals(7000L, pool!!.balance)
         assertEquals(startOfDay(day), pool.lastSettledDate)
         assertTrue(pool.hasSettled)
     }
@@ -76,8 +78,8 @@ class CoinPoolRepositoryTest {
 
         val result = repo.settleCoinPool(day)
 
-        assertEquals(-50.0, result.settledAmount, 0.001)
-        assertEquals(-50.0, result.balance, 0.001)
+        assertEquals(-5000L, result.settledAmount)
+        assertEquals(-5000L, result.balance)
         assertTrue(repo.observeCoinPool().first()!!.isNegative)
     }
 
@@ -93,7 +95,7 @@ class CoinPoolRepositoryTest {
         val result = repo.settleCoinPool(d2)
 
         // 70 + 20 = 90
-        assertEquals(90.0, result.balance, 0.001)
+        assertEquals(9000L, result.balance)
     }
 
     @Test
@@ -107,8 +109,8 @@ class CoinPoolRepositoryTest {
 
         // 幂等：不会变成 140
         assertEquals(0, second.settledDays)
-        assertEquals(0.0, second.settledAmount, 0.001)
-        assertEquals(70.0, second.balance, 0.001)
+        assertEquals(0L, second.settledAmount)
+        assertEquals(7000L, second.balance)
     }
 
     @Test
@@ -125,6 +127,6 @@ class CoinPoolRepositoryTest {
 
         val result = repo.settleCoinPool(day)
 
-        assertEquals(130.0, result.settledAmount, 0.001)
+        assertEquals(13000L, result.settledAmount)
     }
 }

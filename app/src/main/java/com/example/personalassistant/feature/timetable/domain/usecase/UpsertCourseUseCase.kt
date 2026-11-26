@@ -5,7 +5,9 @@ import com.example.personalassistant.feature.timetable.domain.model.CourseConfli
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.InternalSessionOverlap
 import com.example.personalassistant.feature.timetable.domain.model.SessionConflict
+import com.example.personalassistant.feature.timetable.domain.model.resolvedWeeks
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
+import com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher
 import javax.inject.Inject
 
 /**
@@ -27,12 +29,36 @@ import javax.inject.Inject
  * 代价是：**同一门课的两个课时互相重叠**这类冲突查不出来 ——
  * 只能在这里自己查（对 `course.sessions` 两两比 [CourseSession.overlaps]）。
  *
+ * ## Phase 31 2.5：周次口径
+ *
+ * - 冲突检测除了「时间撞不撞」，还要看**周次有没有公共部分**：
+ *   「1-8 周」和「9-16 周」一次都不会同时上 → 不算冲突。
+ * - 判定统一走 [SessionConflictMatcher] —— Repository 与这里共用同一份判定，
+ *   不会出现「Repository 说撞了、这里却找不到撞的课时」。
+ * - 冲突明细里带上**公共周次**（[SessionConflict.conflictingWeeks]），
+ *   UI 才能告诉用户「第 1-8 周冲突」。
+ *
  * @param force true = 忽略冲突强制写入；false = 有冲突则抛 CourseConflictException
+ * @param weekNumber **收窄到哪一周**；null = 「任意一周撞上都算」（= 规则级相交）。
+ *
+ *   ⚠️ 保存课程时**默认传 null**，而且这是刻意的：
+ *   一门课是**整个学期**生效的 ——「1-16 周」的课在第 9 周也要上。
+ *   按某一周收窄的话，「这周不撞、别的周撞」的冲突会被**漏掉**，
+ *   用户存进去以后真的撞了却没人提醒过他。
+ *
+ *   宁可多报一次（用户可以在冲突框里选「仍然保存」），也不要漏报。
+ *   命中的具体周次由 [SessionConflict.conflictingWeeks] 给出（「第 9-16 周」）。
+ *
+ *   只有**确实只关心单周**的调用方才传具体周号。
  */
 class UpsertCourseUseCase @Inject constructor(
     private val repository: TimetableRepository,
 ) {
-    suspend operator fun invoke(course: Course, force: Boolean = false): CourseConflict {
+    suspend operator fun invoke(
+        course: Course,
+        force: Boolean = false,
+        weekNumber: Int? = null,
+    ): CourseConflict {
         // 没有课时记录时，用主时段镜像兜底出一个单课时 —— 语义上「这门课只有一个时段」
         val sessions = course.effectiveSessions
 
@@ -43,18 +69,31 @@ class UpsertCourseUseCase @Inject constructor(
         val details = mutableListOf<SessionConflict>()
         val conflictsById = linkedMapOf<Long, Course>()
         sessions.forEach { session ->
+            // 这一节的周次规则：课时自己的优先，没有就回落课程级
+            val sessionWeeks = session.resolvedWeeks(course.weeks)
             repository.findSessionConflicts(
                 semester = course.semester,
                 session = session,
                 excludeCourseId = course.id,
+                sessionWeeks = sessionWeeks,
+                weekNumber = weekNumber,
             ).forEach { other ->
                 conflictsById[other.id] = other
-                val theirSession = other.effectiveSessions.firstOrNull { it.overlaps(session) }
+                // 找出「到底是对方的哪个课时撞的」+「撞在哪些周」
+                val match = SessionConflictMatcher.findMatch(
+                    session = session,
+                    sessionWeeks = sessionWeeks,
+                    theirCourse = other,
+                    weekNumber = weekNumber,
+                )
+                val theirSession = match?.theirSession
+                    ?: other.effectiveSessions.firstOrNull { it.overlaps(session) }
                     ?: other.effectiveSessions.first()
                 details += SessionConflict(
                     session = session,
                     conflictingCourse = other,
                     conflictingSession = theirSession,
+                    conflictingWeeks = match?.weeks,
                 )
             }
         }

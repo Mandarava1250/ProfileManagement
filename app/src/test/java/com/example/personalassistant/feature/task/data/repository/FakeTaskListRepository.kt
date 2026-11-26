@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskListWithCount
 import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
@@ -126,10 +127,10 @@ class FakeTaskListRepository : TaskListRepository {
     /** 全局搜索：按显示名 / 规范化名子串匹配（去掉调用方包好的 % 通配符） */
     override fun searchTaskLists(keyword: String): Flow<List<TaskList>> =
         listsState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
+            val needle = LikeEscape.contains(keyword)
             list.filter {
-                it.displayName.contains(needle, ignoreCase = false) ||
-                    it.nameNormalized.contains(needle, ignoreCase = false)
+                LikeEscape.matches(needle, it.displayName) ||
+                    LikeEscape.matches(needle, it.nameNormalized)
             }
         }
 }

@@ -22,6 +22,14 @@ import javax.inject.Inject
  *
  * 来自 `FinanceRepository.observeExpenseByCategory`，其 SQL 写死 `type = 0` ——
  * **只算支出**，收入与转账都不算。口径在数据层锁死，这里不再二次过滤。
+ *
+ * ## 金额单位：分（Phase 31 3.3）
+ *
+ * [CategoryBudgetProgress.budgetAmount] / [CategoryBudgetProgress.spentAmount] 都是
+ * **整数分**，`observeExpenseByCategory` 返回的 Map 也是分。
+ * 所以「这个分类本月没花钱」的默认值必须是 `0L` 而不是 `0.0` ——
+ * 写成 `0.0` 会让 elvis 两支类型不一致（`Long?` / `Double`），推断成 `Any`，
+ * 构造参数就再也传不进去了。
  */
 class ObserveCategoryBudgetProgressUseCase @Inject constructor(
     private val financeRepository: FinanceRepository,
@@ -41,7 +49,7 @@ class ObserveCategoryBudgetProgressUseCase @Inject constructor(
                     categoryId = budget.categoryId,
                     categoryName = nameById[budget.categoryId].orEmpty(),
                     budgetAmount = budget.amount,
-                    spentAmount = spentByCategory[budget.categoryId] ?: 0.0,
+                    spentAmount = spentByCategory[budget.categoryId] ?: 0L,
                 )
             }
         }

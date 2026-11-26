@@ -44,12 +44,15 @@ object CategoryTrendCalculator {
 
         val lastIndex = periods.lastIndex
         // (categoryId, periodIndex) → 该分类在该账期的支出合计
-        val totals = HashMap<Pair<Long, Int>, Double>()
+        // ⚠️ 值类型是 **Long（分）** —— `CategoryTrend.amounts` 现在是 `List<Long>`，
+        // 而 `CategoryExpensePoint.amount` 已经是整数分。这里若留 Double，
+        // 就会在累加时把「分」当浮点加，白白引入浮点误差。
+        val totals = HashMap<Pair<Long, Int>, Long>()
         for (point in points) {
             val index = periods.indexOfFirst { point.date in it.range }
             if (index < 0) continue
             val key = point.categoryId to index
-            totals[key] = (totals[key] ?: 0.0) + point.amount
+            totals[key] = (totals[key] ?: 0L) + point.amount
         }
 
         // 只取**当前账期**花得最多的几个分类 —— 那是用户此刻最在意的
@@ -68,7 +71,7 @@ object CategoryTrendCalculator {
                 // 某个分类在早期账期没流水 → 记 0（不是 null）：
                 // 「没花钱」和「数据缺失」在简笔图里长得一样，
                 // 但**保留位置**很重要 —— 少一个点，趋势线会连错。
-                amounts = periods.indices.map { totals[categoryId to it] ?: 0.0 },
+                amounts = periods.indices.map { totals[categoryId to it] ?: 0L },
             )
         }
     }

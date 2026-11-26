@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.globalsearch.data.repository
 
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarRepository
@@ -70,20 +72,24 @@ class GlobalSearchRepositoryImpl @Inject constructor(
             return flowOf(GlobalSearchResult(query = ""))
         }
 
-        // 通配符约定：**绝大多数** DAO 收「已包好的 %keyword%」，
-        // 只有流水的 searchTransactions 在 DAO 里自己包 %（沿用既有约定，不改）。
-        val likeKeyword = "%$trimmed%"
+        // 通配符约定：**绝大多数** DAO 收「已转义 + 已包好 %」的 keyword。
+        //
+        // 关键点：包装与转义**只在这里做一次** —— 所有下游 DAO 收到的都是同一个
+        // 「已转义已包装」的模式串。这样：
+        // - 用户输入里的 `%` `_` `\` 被转义成字面量 → 搜「50%」不再命中「50」
+        // - 每个 DAO 的 SQL 都写 `LIKE :keyword ESCAPE '\'`
+        // - 流水那条（DAO 里自己包 % 的老约定）也统一走这里
 
         val buckets: List<Flow<SearchBucket>> = listOf(
-            taskRepository.searchTasks(likeKeyword).map { SearchBucket.Tasks(it) },
-            calendarRepository.searchEvents(likeKeyword).map { SearchBucket.Events(it) },
+            taskRepository.searchTasks(trimmed).map { SearchBucket.Tasks(it) },
+            calendarRepository.searchEvents(trimmed).map { SearchBucket.Events(it) },
             financeRepository.searchTransactions(trimmed).map { SearchBucket.Transactions(it) },
-            timetableRepository.searchCourses(likeKeyword).map { SearchBucket.Courses(it) },
-            habitRepository.searchHabits(likeKeyword).map { SearchBucket.Habits(it) },
-            taskListRepository.searchTaskLists(likeKeyword).map { SearchBucket.TaskLists(it) },
-            tagRepository.searchTags(likeKeyword).map { SearchBucket.Tags(it) },
-            financeRepository.searchCategories(likeKeyword).map { SearchBucket.FinanceCategories(it) },
-            eventCategoryRepository.searchEventCategories(likeKeyword).map { SearchBucket.EventCategories(it) },
+            timetableRepository.searchCourses(trimmed).map { SearchBucket.Courses(it) },
+            habitRepository.searchHabits(trimmed).map { SearchBucket.Habits(it) },
+            taskListRepository.searchTaskLists(trimmed).map { SearchBucket.TaskLists(it) },
+            tagRepository.searchTags(trimmed).map { SearchBucket.Tags(it) },
+            financeRepository.searchCategories(trimmed).map { SearchBucket.FinanceCategories(it) },
+            eventCategoryRepository.searchEventCategories(trimmed).map { SearchBucket.EventCategories(it) },
         )
 
         return combine(buckets) { array ->
@@ -116,9 +122,10 @@ class GlobalSearchRepositoryImpl @Inject constructor(
                         title = tx.note ?: "(无备注)",
                         // Phase 22.4：走 MoneyFormat —— 裸数字（"12.5"）看不出金额格式，
                         // 也分不清是收入还是支出
+                        // Phase 31 3.3：tx.amount 是**分**（Long），MoneyFormat 只认 Double（元）
                         subtitle = buildString {
                             append(if (tx.type == TransactionType.EXPENSE) "支出 " else "收入 ")
-                            append(MoneyFormat.format(tx.amount))
+                            append(MoneyFormat.format(centsToYuan(tx.amount)))
                         },
                         highlight = tx.note,
                         timestamp = tx.date,

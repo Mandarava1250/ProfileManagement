@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.profile.data.local
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -57,6 +58,16 @@ data class UserProfileEntity(
      * 只在 `runMigrationsAndValidate` 真跑时才爆。对比：`avatarUri` / `transferAccountId`
      * 是可空且无 DEFAULT，那边就必须**不写** defaultValue（写了反而 mismatch）。
      */
+    /**
+     * 期初余额（**单位：分**）—— Phase 31 3.3。
+     *
+     * 它参与「当前余额 = 期初 + 收入 − 支出 + 转入 − 转出」这条公式，
+     * 所以和流水金额一样必须是整数分 —— 否则余额会随累加漂移。
+     *
+     * Room 列名保持 `initialBalance`，备份 JSON 键改成 `initialBalanceCents`，
+     * 理由见 [com.example.personalassistant.feature.finance.data.local.TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "initialBalance", defaultValue = "0")
-    val initialBalance: Double = 0.0,
+    @SerialName("initialBalanceCents")
+    val initialBalance: Long = 0L,
 )

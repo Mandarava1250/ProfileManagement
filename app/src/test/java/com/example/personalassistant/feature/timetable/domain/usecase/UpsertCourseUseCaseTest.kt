@@ -5,6 +5,7 @@ import com.example.personalassistant.feature.timetable.domain.model.CourseSessio
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
+import com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -34,6 +35,7 @@ class UpsertCourseUseCaseTest {
         startTime: Int = 540,
         endTime: Int = 600,
         semester: String? = "2024-2025-1",
+        weeks: String? = null,
         sessions: List<CourseSession> = emptyList(),
     ) = Course(
         id = id,
@@ -44,6 +46,7 @@ class UpsertCourseUseCaseTest {
         endTime = endTime,
         color = 0xFFE57373.toInt(),
         semester = semester,
+        weeks = weeks,
         sessions = sessions,
     )
 
@@ -103,14 +106,25 @@ class UpsertCourseUseCaseTest {
         override suspend fun getCourseWithSessions(courseId: Long): Course? =
             existing.firstOrNull { it.id == courseId }
 
+        /**
+         * Phase 31 2.5：判定口径与生产实现**完全一致** ——
+         * 统一走 [SessionConflictMatcher]（时间重叠 + 周次相交 + 具体周次收窄）。
+         */
         override suspend fun findSessionConflicts(
             semester: String?,
             session: CourseSession,
             excludeCourseId: Long,
+            sessionWeeks: String?,
+            weekNumber: Int?,
         ): List<Course> = existing.filter { c ->
             c.id != excludeCourseId &&
                 (semester == null || c.semester == semester) &&
-                c.effectiveSessions.any { it.overlaps(session) }
+                SessionConflictMatcher.findMatch(
+                    session = session,
+                    sessionWeeks = sessionWeeks,
+                    theirCourse = c,
+                    weekNumber = weekNumber,
+                ) != null
         }
 
         // ===== Phase 30 P6：课时例外（调课 / 请假） =====
@@ -413,5 +427,84 @@ class UpsertCourseUseCaseTest {
         assertEquals(1, repo.upserted.size)
         // 整门课保存 —— 课时一起进去了
         assertEquals(2, repo.upserted[0].sessions.size)
+    }
+
+    // ===== Phase 31 2.5：周次相交 =====
+
+    /**
+     * 两门课一周只上**不同的几周** → 不该报冲突
+     *
+     * 「1-8 周」和「9-16 周」一次都没同时上过 —— 报冲突是**误报**，
+     * 用户会被拦住不让保存一门根本不会撞的课。
+     */
+    @Test
+    fun `周次完全不相交时不报冲突`() = runBlocking {
+        val existing = listOf(
+            course(id = 10L, dayOfWeek = 1, startTime = 540, endTime = 600, weeks = "9-16"),
+        )
+        val repo = FakeTimetableRepository(existing)
+        val useCase = UpsertCourseUseCase(repo)
+
+        val newCourse = course(id = 0L, dayOfWeek = 1, startTime = 555, endTime = 615, weeks = "1-8")
+        val result = useCase(newCourse)
+
+        assertTrue("1-8 周和 9-16 周不会同时上 → 不该报冲突", result.conflicts.isEmpty())
+        assertEquals(1, repo.upserted.size)
+    }
+
+    @Test
+    fun `周次部分相交时报冲突 且带上公共周次`() = runBlocking {
+        val existing = listOf(
+            course(id = 10L, dayOfWeek = 1, startTime = 540, endTime = 600, weeks = "5-16"),
+        )
+        val repo = FakeTimetableRepository(existing)
+        val useCase = UpsertCourseUseCase(repo)
+
+        val newCourse = course(id = 0L, dayOfWeek = 1, startTime = 555, endTime = 615, weeks = "1-8")
+        try {
+            useCase(newCourse)
+            fail("expected CourseConflictException")
+        } catch (e: CourseConflictException) {
+            assertEquals(1, e.conflict.conflicts.size)
+            assertEquals(1, e.conflict.sessionDetails.size)
+            // 明细里要能看出「撞在哪些周」—— 用户才知道该避开哪几周
+            val weeks = e.conflict.sessionDetails[0].conflictingWeeks
+            assertNotNull("冲突明细必须带上周次", weeks)
+            assertEquals(listOf(5..8), weeks!!.segments)
+            assertEquals("5-8 周", weeks.describe())
+        }
+    }
+
+    @Test
+    fun `指定周次时 对方那一周不上课 → 不报冲突`() = runBlocking {
+        val existing = listOf(
+            course(id = 10L, dayOfWeek = 1, startTime = 540, endTime = 600, weeks = "5-16"),
+        )
+        val repo = FakeTimetableRepository(existing)
+        val useCase = UpsertCourseUseCase(repo)
+
+        val newCourse = course(id = 0L, dayOfWeek = 1, startTime = 555, endTime = 615, weeks = "1-8")
+        // 第 2 周：对方不上课 → 不撞
+        val result = useCase(newCourse, weekNumber = 2)
+
+        assertTrue(result.conflicts.isEmpty())
+        assertEquals(1, repo.upserted.size)
+    }
+
+    @Test
+    fun `指定周次时 双方那一周都上课 → 报冲突`() = runBlocking {
+        val existing = listOf(
+            course(id = 10L, dayOfWeek = 1, startTime = 540, endTime = 600, weeks = "5-16"),
+        )
+        val repo = FakeTimetableRepository(existing)
+        val useCase = UpsertCourseUseCase(repo)
+
+        val newCourse = course(id = 0L, dayOfWeek = 1, startTime = 555, endTime = 615, weeks = "1-8")
+        try {
+            useCase(newCourse, weekNumber = 6)
+            fail("expected CourseConflictException")
+        } catch (e: CourseConflictException) {
+            assertEquals(1, e.conflict.conflicts.size)
+        }
     }
 }

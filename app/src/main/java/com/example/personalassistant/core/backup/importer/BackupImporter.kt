@@ -8,6 +8,7 @@ import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupPreview
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.core.backup.model.BackupTooLargeException
 import com.example.personalassistant.core.backup.model.ImportStrategy
 import com.example.personalassistant.core.backup.model.TableDiff
 import com.example.personalassistant.core.backup.validator.BackupValidator
@@ -124,23 +125,44 @@ class BackupImporter @Inject constructor(
      * ⚠️ 解密**必须在 Room 事务外** —— 先在内存里把明文 ZIP 拿到手，
      * 后面才开事务写库。解密 + 写库放同一个事务里 = 整个加密包进 SQLite 事务，
      * 大文件直接把库卡死。
+     *
+     * ## Phase 31：**接管并关闭**传入的流
+     *
+     * 修复前**整条链没有一处 close**：
+     * [BackupContainerReader.readPlainZip] 只 `readBytes()` 不关，
+     * 这里也不关，调用方（[com.example.personalassistant.feature.settings.SettingsViewModel.importNow]）
+     * 同样不关。
+     *
+     * 后果：每次恢复备份都漏一个文件描述符 + 一块 native 缓冲区。
+     * 用户反复试几次「这个备份不行，换一个」→ FD 泄漏累积；
+     * Android 的进程 FD 上限有限，泄漏多了会直接崩在别处（症状离现场很远，难查）。
+     *
+     * 所以这里用 `use` 接管所有权：**无论成功、失败还是抛异常，流都会被关闭**。
+     * 调用方**不要**再自己 close（重复 close 无害，但说明所有权没理清）。
      */
-    suspend fun import(inputStream: InputStream): BackupResult<BackupPayload> {
-        val plainZip = when (val result = containerReader.readPlainZip(inputStream)) {
-            is BackupResult.Failure -> return result
+    suspend fun import(inputStream: InputStream): BackupResult<BackupPayload> = inputStream.use { stream ->
+        val plainZip = when (val result = containerReader.readPlainZip(stream)) {
+            is BackupResult.Failure -> return@use result
             is BackupResult.Success -> result.value
         }
         val zipIn = ZipInputStream(ByteArrayInputStream(plainZip))
         val validation = try {
             validator.validateAndExtract(zipIn)
+        } catch (e: BackupTooLargeException) {
+            // Phase 2.8：体积超限要**单独**报，不能混进「ZIP 解析失败」——
+            // 用户看到「文件损坏」只会反复重试一个根本重试不好的文件。
+            return@use BackupResult.Failure(
+                BackupError.BACKUP_TOO_LARGE,
+                e.message ?: "备份内容过大，无法导入",
+            )
         } catch (t: Throwable) {
-            return BackupResult.Failure(
+            return@use BackupResult.Failure(
                 BackupError.INVALID_ZIP,
                 "ZIP 解析失败：${t.message ?: t::class.java.simpleName}",
             )
         }
 
-        return when (validation) {
+        when (validation) {
             is BackupResult.Failure -> validation
             is BackupResult.Success -> importValidatedBundle(validation.value)
         }
@@ -752,44 +774,214 @@ class BackupImporter @Inject constructor(
 
     // ---------- 24 张表的合并写入（per-strategy） ----------
 
+    /**
+     * Phase 31：**合并策略** —— 一张表在 OVERWRITE 时「怎么把备份里的行写回库里」。
+     *
+     * ## 为什么抽成策略
+     *
+     * 以前 24 张表各写一份 `when (diff.strategy)`，彼此只差一两个动作。
+     * 加第 25 张表时最容易漏抄某个分支 —— 而漏抄的后果是**静默的行为差异**
+     * （比如「OVERWRITE 时 `toAdd` 到底插不插」），这种差异测试未必抓得到。
+     *
+     * 收敛成策略之后，新表 = 一行声明 + 挑一个已有语义，抄不错。
+     *
+     * ## 为什么是 sealed + object，而不是普通 enum
+     *
+     * 每个策略是**独立的类型**，才能给模板函数写**重载** ——
+     * 每个重载只带这个策略真正用得到的写入原语，
+     * 不会出现「传了一个用不到的 lambda」这种噪音。
+     *
+     * 策略集合是**封闭**的：加新策略必须在这里加一支，编译器会强制你处理。
+     */
+    private sealed interface MergeStrategy {
+
+        /**
+         * **主键覆盖**（最常见的一类，13 张表用它）。
+         *
+         * - ADD：批量插 `toAdd`
+         * - OVERWRITE：批量插 `toAdd` + 逐行覆盖 `toOverwrite`
+         *
+         * 覆盖用 UPDATE 而不是 REPLACE：REPLACE = 删旧行 + 插新行，
+         * 会触发子表外键的 CASCADE（删一门课连带删掉它的成绩 / 删一个习惯连带删掉它的打卡），
+         * 那是「合并」不该有的副作用（用户完全可能把子表选成 SKIP）。
+         */
+        data object PrimaryKey : MergeStrategy
+
+        /**
+         * **只覆盖、不重插 `toAdd`**。
+         *
+         * 与 [PrimaryKey] 唯一的区别：OVERWRITE 分支**不写** `toAdd`。
+         *
+         * - ADD：批量插 `toAdd`
+         * - OVERWRITE：只逐行覆盖 `toOverwrite`
+         */
+        data object PrimaryKeyOnly : MergeStrategy
+
+        /**
+         * **唯一键覆盖**。
+         *
+         * 整批插入由 DAO 层的 REPLACE / IGNORE 按唯一键兜底，
+         * `toOverwrite` 也走批量插入（不逐行 UPDATE）。
+         *
+         * - ADD：批量插 `toAdd`
+         * - OVERWRITE：批量插 `toAdd` + 批量插 `toOverwrite`
+         */
+        data object UniqueKey : MergeStrategy
+
+        /**
+         * **关联行并集**。
+         *
+         * 纯关联表（任务 ↔ 标签）没有「覆盖」这回事 ——
+         * `toAdd + toOverwrite` 一起 attach。
+         *
+         * - ADD：批量 attach `toAdd`
+         * - OVERWRITE：批量 attach `toAdd + toOverwrite`
+         */
+        data object Link : MergeStrategy
+
+        /**
+         * **重建（先按 id 删，后插）**。
+         *
+         * INSERT 是 IGNORE 语义（同名即重复）时，覆盖必须先删掉旧行才写得进去。
+         *
+         * - ADD：批量插 `toAdd`
+         * - OVERWRITE：逐行按 id 删 `toOverwrite` → 批量插 `toAdd` → 批量插 `toOverwrite`
+         */
+        data object RebuildAfterDelete : MergeStrategy
+
+        /**
+         * **整表重建（先清空，后插全部）**。
+         *
+         * 表只提供 `clearAll()` 时用这个（清空 + 重插全部 ≡ 覆盖）。
+         *
+         * - ADD：批量插 `toAdd`
+         * - OVERWRITE：整表清空 → 批量插 `toAdd + toOverwrite`
+         */
+        data object RebuildAfterClear : MergeStrategy
+    }
+
+    // ---------- 策略模板（每个策略一个重载） ----------
+
+    /** 模板：[MergeStrategy.PrimaryKey] —— 插 `toAdd` + 逐行覆盖 `toOverwrite`。 */
+    private suspend fun <E : Any> MergeStrategy.PrimaryKey.mergeTable(
+        diff: TableDiff<E>,
+        insertAll: suspend (List<E>) -> Unit,
+        overwriteOne: suspend (E) -> Unit,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                insertAll(diff.toAdd)
+                for (row in diff.toOverwrite) overwriteOne(row)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /** 模板：[MergeStrategy.PrimaryKeyOnly] —— 只逐行覆盖 `toOverwrite`，**不**重插 `toAdd`。 */
+    private suspend fun <E : Any> MergeStrategy.PrimaryKeyOnly.mergeTable(
+        diff: TableDiff<E>,
+        insertAll: suspend (List<E>) -> Unit,
+        overwriteOne: suspend (E) -> Unit,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                for (row in diff.toOverwrite) overwriteOne(row)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /** 模板：[MergeStrategy.UniqueKey] —— `toAdd` / `toOverwrite` 都走批量插入。 */
+    private suspend fun <E : Any> MergeStrategy.UniqueKey.mergeTable(
+        diff: TableDiff<E>,
+        insertAll: suspend (List<E>) -> Unit,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                insertAll(diff.toAdd)
+                insertAll(diff.toOverwrite)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /** 模板：[MergeStrategy.Link] —— 关联行并集：两批一起 attach。 */
+    private suspend fun <E : Any> MergeStrategy.Link.mergeTable(
+        diff: TableDiff<E>,
+        insertAll: suspend (List<E>) -> Unit,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> insertAll(diff.toAdd + diff.toOverwrite)
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /** 模板：[MergeStrategy.RebuildAfterDelete] —— 先按 id 删旧行，再插。 */
+    private suspend fun <E : Any> MergeStrategy.RebuildAfterDelete.mergeTable(
+        diff: TableDiff<E>,
+        insertAll: suspend (List<E>) -> Unit,
+        deleteById: suspend (E) -> Unit,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                for (row in diff.toOverwrite) deleteById(row)
+                insertAll(diff.toAdd)
+                insertAll(diff.toOverwrite)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
+    /** 模板：[MergeStrategy.RebuildAfterClear] —— 整表清空后重插全部。 */
+    private suspend fun <E : Any> MergeStrategy.RebuildAfterClear.mergeTable(
+        diff: TableDiff<E>,
+        insertAll: suspend (List<E>) -> Unit,
+        clearAll: suspend () -> Unit,
+    ) {
+        when (diff.strategy) {
+            ImportStrategy.ADD -> insertAll(diff.toAdd)
+            ImportStrategy.OVERWRITE -> {
+                clearAll()
+                insertAll(diff.toAdd + diff.toOverwrite)
+            }
+            ImportStrategy.SKIP -> Unit
+        }
+    }
+
     private suspend fun mergeUserProfiles(
         dao: UserProfileDao,
         diff: TableDiff<UserProfileEntity>,
-    ) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                diff.toOverwrite.forEach { existing -> dao.update(existing) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
-    private suspend fun mergeSemesters(dao: SemesterDao, diff: TableDiff<SemesterEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeSemesters(
+        dao: SemesterDao,
+        diff: TableDiff<SemesterEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
-    private suspend fun mergeCourses(dao: CourseDao, diff: TableDiff<CourseEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeCourses(
+        dao: CourseDao,
+        diff: TableDiff<CourseEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     /**
-     * Phase 28 P2：合并课时表
+     * Phase 28 P2：合并课时表（[MergeStrategy.PrimaryKey]）
      *
      * `insertAll` 是 REPLACE 语义：
      * - 主键 id 相同 → 原地覆盖（备份里 id 与库里一致时就是这个路径）
@@ -798,23 +990,24 @@ class BackupImporter @Inject constructor(
      *
      * ⚠️ 合并模式**不清**课时表：这是「合并」而不是「替换」，
      * 用户没勾选覆盖的行要原样留着。
+     *
+     * Phase 31：覆盖用 `update`（UPDATE）而不是 `insertAll`（REPLACE）。
+     *
+     * REPLACE = 删旧行 + 插新行 → 触发 `course_sessions.courseId` 的 CASCADE，
+     * 把这**门课下的成绩记录一起删掉**（用户会发现「导入后成绩全没了」）。
+     * UPDATE 不删行 → 不触发任何级联。
      */
     private suspend fun mergeCourseSessions(
         dao: CourseSessionDao,
         diff: TableDiff<CourseSessionEntity>,
-    ) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                dao.insertAll(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     /**
-     * Phase 30：合并成绩记录表
+     * Phase 30：合并成绩记录表（[MergeStrategy.PrimaryKey]）
      *
      * `insertAll` 是 REPLACE 语义：
      * - 主键 id 相同 → 原地覆盖（备份里 id 与库里一致时就是这个路径）
@@ -823,23 +1016,23 @@ class BackupImporter @Inject constructor(
      * ⚠️ 合并模式**不清**成绩表：这是「合并」而不是「替换」，
      * 用户没勾选覆盖的行要原样留着 —— 成绩历史是用户攒下来的，
      * 静默删掉比「多了一行重复成绩」更不可接受。
+     *
+     * Phase 31：覆盖用 `update`（UPDATE）而不是 `insertAll`（REPLACE）。
+     *
+     * REPLACE 会先删旧行 → 触发 `course_records.courseId → courses.id` 的 CASCADE，
+     * 把这**门课下的其它数据一起带走**。UPDATE 不删行 → 安全。
      */
     private suspend fun mergeCourseRecords(
         dao: CourseRecordDao,
         diff: TableDiff<CourseRecordEntity>,
-    ) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                dao.insertAll(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     /**
-     * Phase 30 P6：合并课时例外表
+     * Phase 30 P6：合并课时例外表（[MergeStrategy.PrimaryKey]）
      *
      * 语义与 [mergeCourseRecords] 一致：
      * - `insertAll` 是 REPLACE 语义 —— 主键 id 相同 → 原地覆盖；id 不同 → 插新行
@@ -847,118 +1040,121 @@ class BackupImporter @Inject constructor(
      *
      * ⚠️ 例外表有 `(courseId, date)` 唯一索引，`insertAll` 的 REPLACE 冲突策略
      * 同样按这个唯一键兜底 —— 备份里同一门课同一天有多条时，后写的替换先写的。
+     *
+     * Phase 31：覆盖用 `update`（UPDATE）而不是 `insertAll`（REPLACE）。
+     *
+     * REPLACE 会先删旧行 → 触发 CASCADE；而且行 id 会变
+     * （REPLACE 分配新 id），下游拿着旧 id 的引用就失效了。
      */
     private suspend fun mergeCourseSessionExceptions(
         dao: CourseSessionExceptionDao,
         diff: TableDiff<CourseSessionExceptionEntity>,
-    ) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                dao.insertAll(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
-
-    private suspend fun mergeTags(dao: TagDao, diff: TableDiff<TagEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertTags(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                // TagDao.insert 是 IGNORE 语义（同 normalized name 视为重复）；
-                // OVERWRITE 需要“重建”，所以先按 id 删除旧行再插新行
-                // （删除仍是逐行：标签数量很小，而批量删除要另开一个 IN 查询接口，收益不抵复杂度）
-                diff.toOverwrite.forEach { dao.deleteById(it.id) }
-                dao.insertTags(diff.toAdd)
-                dao.insertTags(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     /**
-     * Phase 16：清单表合并写入
+     * 合并标签表（[MergeStrategy.RebuildAfterDelete]）
+     *
+     * TagDao.insert 是 IGNORE 语义（同 normalized name 视为重复）；
+     * OVERWRITE 需要“重建”，所以先按 id 删除旧行再插新行
+     * （删除仍是逐行：标签数量很小，而批量删除要另开一个 IN 查询接口，收益不抵复杂度）
+     */
+    private suspend fun mergeTags(
+        dao: TagDao,
+        diff: TableDiff<TagEntity>,
+    ) = MergeStrategy.RebuildAfterDelete.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertTags(it) },
+        deleteById = { dao.deleteById(it.id) },
+    )
+
+    /**
+     * Phase 16：清单表合并写入（[MergeStrategy.PrimaryKeyOnly]）
      *
      * TaskListDao.insert 是 IGNORE 语义（同 normalized name 视为重复）。
      * OVERWRITE 走 `update` 而不是「先删后插」——
      * `tasks.listId → task_lists.id` 是 CASCADE，删清单会把清单下的任务一起带走，
      * 那是「合并」不该有的副作用（用户完全可能把 tasks 表选成 SKIP）。
+     *
+     * ⚠️ OVERWRITE 分支**不**重插 `toAdd`（与 [MergeStrategy.PrimaryKeyOnly] 的语义一致）。
      */
-    private suspend fun mergeTaskLists(dao: TaskListDao, diff: TableDiff<TaskListEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertTaskLists(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeTaskLists(
+        dao: TaskListDao,
+        diff: TableDiff<TaskListEntity>,
+    ) = MergeStrategy.PrimaryKeyOnly.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertTaskLists(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
-    private suspend fun mergeTasks(dao: TaskDao, diff: TableDiff<TaskEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertTasks(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertTasks(diff.toAdd)
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /** 合并任务表（[MergeStrategy.PrimaryKey]）。 */
+    private suspend fun mergeTasks(
+        dao: TaskDao,
+        diff: TableDiff<TaskEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertTasks(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     // Phase 16：`sub_tasks` 已整表并入 `tasks`（子项改由 `tasks.parentTaskId` 自引用表达），
     // 备份链路不再有独立的 mergeSubTasks。
 
-    private suspend fun mergeCrossRefs(dao: TaskTagDao, diff: TableDiff<TaskTagCrossRef>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.attachAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.attachAll(diff.toAdd + diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /**
+     * 合并任务 ↔ 标签的关联行（[MergeStrategy.Link]）
+     *
+     * 纯关联表没有「覆盖」这回事 —— 两批一起 attach 即可。
+     */
+    private suspend fun mergeCrossRefs(
+        dao: TaskTagDao,
+        diff: TableDiff<TaskTagCrossRef>,
+    ) = MergeStrategy.Link.mergeTable(
+        diff = diff,
+        insertAll = { dao.attachAll(it) },
+    )
 
-    private suspend fun mergeEvents(dao: EventDao, diff: TableDiff<EventEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /** 合并日历事件表（[MergeStrategy.PrimaryKey]）。 */
+    private suspend fun mergeEvents(
+        dao: EventDao,
+        diff: TableDiff<EventEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     /**
-     * Phase 16：日历事件分类合并写入
+     * Phase 16：日历事件分类合并写入（[MergeStrategy.PrimaryKeyOnly]）
      *
      * EventCategoryDao.insert 是 IGNORE 语义（与单条 insert 逐字一致）；
      * OVERWRITE 用 `update` 按主键覆盖，不做「删后重插」。
+     *
+     * ⚠️ OVERWRITE 分支**不**重插 `toAdd`（与 [MergeStrategy.PrimaryKeyOnly] 的语义一致）。
      */
-    private suspend fun mergeEventCategories(dao: EventCategoryDao, diff: TableDiff<EventCategoryEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeEventCategories(
+        dao: EventCategoryDao,
+        diff: TableDiff<EventCategoryEntity>,
+    ) = MergeStrategy.PrimaryKeyOnly.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
-    private suspend fun mergeCategories(dao: FinanceDao, diff: TableDiff<CategoryEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertCategories(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertCategories(diff.toAdd)
-                diff.toOverwrite.forEach { dao.updateCategory(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /** 合并记账分类表（[MergeStrategy.PrimaryKey]）。 */
+    private suspend fun mergeCategories(
+        dao: FinanceDao,
+        diff: TableDiff<CategoryEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertCategories(it) },
+        overwriteOne = { dao.updateCategory(it) },
+    )
 
     /**
-     * 合并写入分类预算（Phase 30 记账改造）
+     * 合并写入分类预算（Phase 30 记账改造）—— [MergeStrategy.PrimaryKey]
      *
      * ⚠️ 合并模式**不清**分类预算表：这是「合并」而不是「替换」，
      * 用户没勾选覆盖的行要原样留着 —— 分类额度是用户自己定的规划，
@@ -970,41 +1166,32 @@ class BackupImporter @Inject constructor(
     private suspend fun mergeCategoryBudgets(
         dao: CategoryBudgetDao,
         diff: TableDiff<CategoryBudgetEntity>,
-    ) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertCategoryBudgets(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertCategoryBudgets(diff.toAdd)
-                diff.toOverwrite.forEach { dao.updateCategoryBudget(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertCategoryBudgets(it) },
+        overwriteOne = { dao.updateCategoryBudget(it) },
+    )
 
-    private suspend fun mergeMonthlyBudgets(dao: FinanceDao, diff: TableDiff<MonthlyBudgetEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertMonthlyBudgets(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertMonthlyBudgets(diff.toAdd)
-                dao.insertMonthlyBudgets(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /** 合并月度预算表（[MergeStrategy.UniqueKey]）。 */
+    private suspend fun mergeMonthlyBudgets(
+        dao: FinanceDao,
+        diff: TableDiff<MonthlyBudgetEntity>,
+    ) = MergeStrategy.UniqueKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertMonthlyBudgets(it) },
+    )
 
-    private suspend fun mergeDailyPools(dao: FinanceDao, diff: TableDiff<DailyPoolEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertDailyPools(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertDailyPools(diff.toAdd)
-                dao.insertDailyPools(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /** 合并日预算池表（[MergeStrategy.UniqueKey]）。 */
+    private suspend fun mergeDailyPools(
+        dao: FinanceDao,
+        diff: TableDiff<DailyPoolEntity>,
+    ) = MergeStrategy.UniqueKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertDailyPools(it) },
+    )
 
     /**
-     * 批次 C：零钱池的合并写入
+     * 批次 C：零钱池的合并写入（[MergeStrategy.UniqueKey]）
      *
      * ## 为什么按 accountId 而不是 id 判等（`BackupDiffCalculator` 那边也是这个口径）
      *
@@ -1024,19 +1211,16 @@ class BackupImporter @Inject constructor(
      * REPLACE 会删掉冲突行（accountId 相同）并插入新行 → 结果仍是一账户一行 ✓，
      * 只是 `id` / `createdAt` 变成备份里的值 —— 这是「恢复备份」的预期语义。
      */
-    private suspend fun mergeCoinPools(dao: FinanceDao, diff: TableDiff<CoinPoolEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertCoinPools(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertCoinPools(diff.toAdd)
-                dao.insertCoinPools(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeCoinPools(
+        dao: FinanceDao,
+        diff: TableDiff<CoinPoolEntity>,
+    ) = MergeStrategy.UniqueKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertCoinPools(it) },
+    )
 
     /**
-     * 批次 D：合并零钱池结算流水
+     * 批次 D：合并零钱池结算流水（[MergeStrategy.UniqueKey]）
      *
      * ## 为什么按 (accountId, date) 判等
      *
@@ -1054,91 +1238,83 @@ class BackupImporter @Inject constructor(
     private suspend fun mergeCoinPoolSettlements(
         dao: FinanceDao,
         diff: TableDiff<CoinPoolSettlementEntity>,
-    ) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertCoinPoolSettlements(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertCoinPoolSettlements(diff.toAdd)
-                dao.insertCoinPoolSettlements(diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    ) = MergeStrategy.UniqueKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertCoinPoolSettlements(it) },
+    )
 
-    private suspend fun mergeTransactions(dao: FinanceDao, diff: TableDiff<TransactionEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertTransactions(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertTransactions(diff.toAdd)
-                diff.toOverwrite.forEach { dao.updateTransaction(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
-
-    private suspend fun mergeHolidays(dao: HolidayDao, diff: TableDiff<HolidayEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                // HolidayDao 只提供 clearAll()（节假日表全表是冷数据，覆盖语义上
-                // 清空重建与「逐行删 + 插」等价）。OVERWRITE 路径：清空后重插 all。
-                dao.clearAll()
-                dao.insertAll(diff.toAdd + diff.toOverwrite)
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    /** 合并记账流水表（[MergeStrategy.PrimaryKey]）。 */
+    private suspend fun mergeTransactions(
+        dao: FinanceDao,
+        diff: TableDiff<TransactionEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertTransactions(it) },
+        overwriteOne = { dao.updateTransaction(it) },
+    )
 
     /**
-     * Phase 16：「我」档案合并写入
+     * 合并节假日表（[MergeStrategy.RebuildAfterClear]）
+     *
+     * HolidayDao 只提供 clearAll()（节假日表全表是冷数据，覆盖语义上
+     * 清空重建与「逐行删 + 插」等价）。OVERWRITE 路径：清空后重插 all。
+     */
+    private suspend fun mergeHolidays(
+        dao: HolidayDao,
+        diff: TableDiff<HolidayEntity>,
+    ) = MergeStrategy.RebuildAfterClear.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        clearAll = { dao.clearAll() },
+    )
+
+    /**
+     * Phase 16：「我」档案合并写入（[MergeStrategy.PrimaryKeyOnly]）
      *
      * StudentProfileDao 只提供 `upsert`（REPLACE 语义），没有 @Update 方法；
      * OVERWRITE 逐行 upsert 即可 —— REPLACE 就是「删旧行 + 插新行」，主键是 accountId。
+     *
+     * ⚠️ OVERWRITE 分支**不**重插 `toAdd`（与 [MergeStrategy.PrimaryKeyOnly] 的语义一致）。
      */
-    private suspend fun mergeStudentProfile(dao: StudentProfileDao, diff: TableDiff<StudentProfileEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                diff.toOverwrite.forEach { dao.upsert(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeStudentProfile(
+        dao: StudentProfileDao,
+        diff: TableDiff<StudentProfileEntity>,
+    ) = MergeStrategy.PrimaryKeyOnly.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.upsert(it) },
+    )
 
     /**
-     * Phase 23：习惯本体合并写入
+     * Phase 23：习惯本体合并写入（[MergeStrategy.PrimaryKey]）
      *
      * HabitDao.insertAll 是 REPLACE 语义（与单条 insert 逐字一致）；
      * OVERWRITE 用 `update` 按主键覆盖 —— 不做「删后重插」，
      * 因为 `habit_checkins.habitId → habits.id` 是 CASCADE，
      * 删习惯会把打卡记录一起带走（那是「合并」不该有的副作用）。
      */
-    private suspend fun mergeHabits(dao: HabitDao, diff: TableDiff<HabitEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeHabits(
+        dao: HabitDao,
+        diff: TableDiff<HabitEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 
     /**
-     * Phase 23：习惯打卡记录合并写入
+     * Phase 23：习惯打卡记录合并写入（[MergeStrategy.PrimaryKey]）
      *
      * HabitCheckInDao.insertAll 是 IGNORE 语义（与单条 insert 逐字一致）：
      * `(habitId, date)` 唯一索引冲突时静默跳过 —— ADD 策略保持保守，不覆盖已有打卡。
      * OVERWRITE 走 `update` 按主键覆盖。
      */
-    private suspend fun mergeHabitCheckIns(dao: HabitCheckInDao, diff: TableDiff<HabitCheckInEntity>) {
-        when (diff.strategy) {
-            ImportStrategy.ADD -> dao.insertAll(diff.toAdd)
-            ImportStrategy.OVERWRITE -> {
-                dao.insertAll(diff.toAdd)
-                diff.toOverwrite.forEach { dao.update(it) }
-            }
-            ImportStrategy.SKIP -> Unit
-        }
-    }
+    private suspend fun mergeHabitCheckIns(
+        dao: HabitCheckInDao,
+        diff: TableDiff<HabitCheckInEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertAll(it) },
+        overwriteOne = { dao.update(it) },
+    )
 }

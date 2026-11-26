@@ -27,6 +27,9 @@ class PermissionRepository @Inject constructor(
      *
      * - `false`（默认）→ 应用启动时仍可触发系统弹窗
      * - `true` → 已询问过（不管用户同意还是拒绝），不再自动弹窗
+     *
+     * 注意：这个布尔量**不区分**「拒绝但还能再问一次」和「系统已永久禁止」——
+     * 那个区分在 [NotificationPermissionState] 里做（见 [NotificationPermissionState.derive]）。
      */
     val notificationPermissionAsked: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_NOTIFICATION_PERMISSION_ASKED] ?: false
@@ -37,6 +40,19 @@ class PermissionRepository @Inject constructor(
         dataStore.edit { prefs ->
             prefs[KEY_NOTIFICATION_PERMISSION_ASKED] = asked
         }
+    }
+
+    /**
+     * 重置"已询问过通知权限"标志 —— 让下一次启动可以重新弹系统权限框。
+     *
+     * ## 什么时候需要它
+     *
+     * 用户在系统设置里把通知关掉、又改主意想重新走一遍系统授权流程时；
+     * 或者 [NotificationPermissionState.DENIED]（拒绝过但系统还允许再问一次）
+     * 想主动再问一次时 —— 把这个标志清掉，Gate 就会重新弹系统框。
+     */
+    suspend fun resetNotificationPermissionAsked() {
+        setNotificationPermissionAsked(false)
     }
 
     companion object {

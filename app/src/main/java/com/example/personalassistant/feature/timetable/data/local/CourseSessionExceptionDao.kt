@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -74,6 +75,18 @@ interface CourseSessionExceptionDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<CourseSessionExceptionEntity>)
+
+    /**
+     * Phase 31：按主键**更新**一条例外（不删行）。
+     *
+     * `insertAll` 是 REPLACE 语义 = 「删旧行 + 插新行」：
+     * - 会触发 `course_session_exceptions.courseId → courses.id` 的 CASCADE；
+     * - 而且行 id 会变（REPLACE 分配新 id），下游拿着旧 id 的引用就失效了。
+     *
+     * 备份合并时用 UPDATE 覆盖 → 行 id 不变，也不触发级联删除。
+     */
+    @Update
+    suspend fun update(entity: CourseSessionExceptionEntity)
 
     /** 撤销一条例外（撤调课 / 取消请假） */
     @Query("DELETE FROM course_session_exceptions WHERE `id` = :id")

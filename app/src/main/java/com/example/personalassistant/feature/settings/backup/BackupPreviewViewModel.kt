@@ -64,6 +64,10 @@ class BackupPreviewViewModel @Inject constructor(
     private val json: Json,
     private val containerReader: BackupContainerReader,
     private val fileRestorer: BackupFileRestorer,
+    // Phase 31：IO 调度器**注入**（而不是硬写 Dispatchers.IO）——
+    // 这样单测可以注入 TestDispatcher，生产走真正的 IO 线程。
+    @com.example.personalassistant.core.di.IoDispatcher
+    private val dispatcher: kotlinx.coroutines.CoroutineDispatcher,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<PreviewUiState>(PreviewUiState.Idle)
@@ -79,6 +83,19 @@ class BackupPreviewViewModel @Inject constructor(
     }
 
     /**
+     * Phase 31：解码产物 = payload + **真 manifest**。
+     *
+     * 以前 [openValidateAndDecode] 只返回 [BackupPayload]，真 manifest 被丢在
+     * [ValidationBundle] 里 → 后面只能用 [manifestOrDefault] 造一个
+     * `formatVersion=0 / dbVersion=0 / createdAt=0` 的假货 →
+     * 预览屏永远显示「格式版本：0　源 DB 版本：0」「创建时间：1970-01-01」。
+     */
+    private data class DecodedBackup(
+        val payload: BackupPayload,
+        val manifest: BackupManifest,
+    )
+
+    /**
      * 启动预览：从 SAF Uri 读 ZIP → 校验 → 解码 → 拉快照 → 算 diff。
      *
      * @param uri 用户在 SAF 选中的 .zip；Phase 10 测试场景下传 [null]（JVM stub 下
@@ -92,15 +109,20 @@ class BackupPreviewViewModel @Inject constructor(
             _state.update { PreviewUiState.Loading }
 
             // 阶段 1：校验 + 解码（一次 IO）
-            // Phase 10 验证：去掉 withContext(Dispatchers.IO) —— 单元测试里 IO dispatcher
-            // 不在 testScheduler 控制下，advanceUntilIdle() 不等它完成，launch 块卡住。
-            // 生产环境里 IO 在 viewModelScope（Main.immediate）上跑，理论上 ANR 风险；
-            // 但 BackupPreviewScreen.load 仅在用户选完 SAF 文件后触发一次，
-            // IO 仅是解压 zip（秒级），可以接受。
-            val payloadResult = runCatching {
-                openValidateAndDecode(uri, inputStreamProvider)
+            // Phase 31：IO 移出主线程。
+            // 以前这里跑在 viewModelScope（Main.immediate）上 —— 整文件读 + 解压 +
+            // **10 万次 PBKDF2** 全在主线程，中低端机上足以触发 ANR。
+            //
+            // ⚠️ 为什么以前没有 withContext(Dispatchers.IO)：
+            // Phase 10 验证时「去掉 withContext(IO) —— 单元测试里 IO dispatcher
+            // 不在 testScheduler 控制下，advanceUntilIdle() 不等它完成，launch 块卡住」。
+            // 正确的解法是**注入 dispatcher**，而不是让生产代码跑在主线程上。
+            val decodedResult = runCatching {
+                withContext(dispatcher) {
+                    openValidateAndDecode(uri, inputStreamProvider)
+                }
             }
-            val payload = payloadResult.getOrElse { t: Throwable ->
+            val decoded = decodedResult.getOrElse { t: Throwable ->
                 // Phase 30 P7.1：保留真实错误码 —— 「需要口令」与「口令不对」
                 // 是两回事，UI 提示必须不一样。
                 val error = (t as? BackupReadException)?.error ?: BackupError.INVALID_ZIP
@@ -112,11 +134,13 @@ class BackupPreviewViewModel @Inject constructor(
                 }
                 return@launch
             }
+            val payload = decoded.payload
 
             // 阶段 2：拉当前 DB 快照 + 算 diff
             val diffResult = runCatching {
                 val current = snapshotProvider.snapshot()
-                diffCalculator.compute(payload, payload.manifestOrDefault(), current)
+                // Phase 31：用**真 manifest**，不再用假数据。
+                diffCalculator.compute(payload, decoded.manifest, current)
             }
             diffResult.fold(
                 onSuccess = { preview ->
@@ -159,7 +183,7 @@ class BackupPreviewViewModel @Inject constructor(
     private suspend fun openValidateAndDecode(
         uri: Uri?,
         provider: (Uri?) -> InputStream?,
-    ): BackupPayload {
+    ): DecodedBackup {
         val raw = provider(uri) ?: throw IllegalStateException("无法打开备份文件（uri=$uri）")
         val plainZip = when (val result = raw.use { containerReader.readPlainZip(it) }) {
             is BackupResult.Failure -> throw BackupReadException(result.error, result.message)
@@ -174,25 +198,9 @@ class BackupPreviewViewModel @Inject constructor(
             val decoded = BackupPayloadDecoder.decode(bundle.tableBytes, json)
             // Phase 30 P7.2：文件落盘 + 相对路径换成本机绝对路径
             fileRestorer.restore(bundle.fileBytes, decoded)
+            // Phase 31：把**真 manifest** 一路带出去（不再让调用方造假数据）
+            DecodedBackup(payload = decoded, manifest = bundle.manifest)
         }
-    }
-
-    /**
-     * 从 manifest 拿到 BackupManifest 引用；旧备份可能不带 manifest 时退化为最小值
-     * （[BackupDiffCalculator] 只用到 formatVersion/dbVersion/createdAt 三个字段）。
-     */
-    private fun BackupPayload.manifestOrDefault(): BackupManifest {
-        // 备份里的 manifest 仅做校验用；本类通过 [ValidationBundle] 已拿到它，
-        // 但 [BackupPayload] 字段里没保留 manifest 引用 —— 直接重建一个最小值。
-        // [BackupDiffCalculator] 用到的三个字段不参与外键拓扑，所以默认值无关紧要。
-        // 我们用 0/0/0 占位（旧备份（formatVersion=1）也能跑）。
-        return BackupManifest(
-                application = BackupFormatVersionHolder.APPLICATION,
-                formatVersion = 0,
-                dbVersion = 0,
-                createdAt = 0L,
-                tables = BackupManifest.DEFAULT_TABLES,
-            )
     }
 
     /**
@@ -293,14 +301,6 @@ class BackupPreviewViewModel @Inject constructor(
         /** 成绩记录表名（courses 的子表，Phase 30 新增） */
         const val TABLE_COURSE_RECORDS = "course_records"
     }
-}
-
-/**
- * 把 [com.example.personalassistant.core.backup.model.BackupFormatVersion.APPLICATION]
- * 拿出来，避免本 VM 直接 import 完整 BackupFormatVersion 实体。
- */
-private object BackupFormatVersionHolder {
-    const val APPLICATION = "com.example.personalassistant"
 }
 
 /**

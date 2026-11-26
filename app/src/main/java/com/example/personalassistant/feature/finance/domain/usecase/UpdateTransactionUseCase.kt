@@ -25,13 +25,13 @@ class UpdateTransactionUseCase @Inject constructor(
     suspend operator fun invoke(
         id: Long,
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
         attachmentUri: String? = null,
     ) {
-        require(amount > 0.0) { "金额必须大于 0" }
+        require(amount > 0L) { "金额必须大于 0" }
         require(categoryId > 0L) { "分类 id 非法" }
         repository.updateTransaction(
             id = id,

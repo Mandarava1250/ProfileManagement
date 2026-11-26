@@ -60,6 +60,7 @@ import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPreview
 import com.example.personalassistant.core.backup.model.ImportStrategy
 import com.example.personalassistant.core.backup.model.TableDiff
+import com.example.personalassistant.feature.settings.BackupMimeTypes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -103,7 +104,14 @@ fun BackupPreviewScreen(
     // 进入屏幕立即触发 SAF 选文件
     LaunchedEffect(Unit) {
         if (state is BackupPreviewViewModel.PreviewUiState.Idle) {
-            launcher.launch(arrayOf("application/zip"))
+            // Phase 31：**放行密文备份的 MIME**。
+            //
+            // 以前只放行 `application/zip` —— 但导出端在加密时写的是
+            // `.cyrbak` + `application/octet-stream`
+            // （见 DailyAutoBackupWorker.ENCRYPTED_MIME_TYPE）。
+            // DocumentsUI 按 MIME 过滤 → **加密备份在选择器里根本看不见** →
+            // P7.1 的加密功能等于 0 可用（用户导出了却恢复不回来）。
+            launcher.launch(BackupMimeTypes.ACCEPTED)
         }
     }
 
@@ -158,17 +166,53 @@ fun BackupPreviewScreen(
                     //    所以先在这里取好再传进去。
                     val needPassphrase = stringResource(R.string.backup_encryption_need_passphrase)
                     val wrongPassphrase = stringResource(R.string.backup_encryption_wrong_passphrase)
-                    CenterLoading()
-                    LaunchedEffect(s) {
-                        val text = when (s.error) {
-                            BackupError.PASSPHRASE_REQUIRED -> needPassphrase
-                            BackupError.DECRYPT_FAILED -> wrongPassphrase
-                            else -> "解析失败：${s.message ?: s.error.name}"
-                        }
-                        snackbarHostState.showSnackbar(text)
+                    // Phase 31：错误态**独立渲染**。
+                    //
+                    // 以前这里复用 `CenterLoading()`（转圈 + 「正在解析备份…」）
+                    // → 解析失败后界面永远停在「正在解析」，用户以为还在转圈。
+                    // 真正的信息只在 snackbar 里，snackbar 一消失屏幕上就只剩一个转圈。
+                    // 而且**没有重试入口**：`LaunchedEffect(Unit)` 不会再次触发
+                    // （此时 state 已是 Error 不是 Idle），用户只能靠返回键退出。
+                    val errorText = when (s.error) {
+                        BackupError.PASSPHRASE_REQUIRED -> needPassphrase
+                        BackupError.DECRYPT_FAILED -> wrongPassphrase
+                        else -> "解析失败：${s.message ?: s.error.name}"
                     }
+                    ErrorContent(
+                        message = errorText,
+                        onRetry = {
+                            // reset 回 Idle → 触发上面的 LaunchedEffect 重新拉起文件选择器
+                            viewModel.reset()
+                        },
+                    )
                 }
                 is BackupPreviewViewModel.PreviewUiState.Imported -> CenterLoading()
+            }
+        }
+    }
+}
+
+/**
+ * Phase 31：错误态内容 —— 错误图标 + 消息 + 「重新选择文件」按钮。
+ */
+@Composable
+private fun ErrorContent(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Spacer(modifier = Modifier.padding(top = 16.dp))
+            Button(onClick = onRetry) {
+                Text("重新选择文件")
             }
         }
     }

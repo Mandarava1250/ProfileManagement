@@ -48,11 +48,17 @@ data class CourseConflict(
  * @param session 本门课（newCourse）的哪个课时
  * @param conflictingCourse 撞上的那门课
  * @param conflictingSession 那门课的哪个课时（没有课时记录时是主时段镜像兜底出来的）
+ * @param conflictingWeeks 冲突发生在**哪些周**（Phase 31 2.5）
+ *
+ *   两边周次规则的公共部分 —— 「1-8 周」撞「9-16 周」根本不会有值，
+ *   所以有值就说明这两门课确实会在某些周同时上。UI 拿它告诉用户
+ *   「第 1-8 周冲突」，用户才知道该避开哪几周。
  */
 data class SessionConflict(
     val session: CourseSession,
     val conflictingCourse: Course,
     val conflictingSession: CourseSession,
+    val conflictingWeeks: WeeksOverlap? = null,
 )
 
 /**

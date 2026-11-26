@@ -45,6 +45,8 @@ import java.time.LocalDate
  * @param weekNumber 第几周；null = 不按周次过滤（Phase 29 —— 周次在课时级，过滤在投影里做）
  * @param date 这一天的具体日期；null = 不应用例外
  * @param exceptions 课时例外（不区分课程 —— 内部按 courseId 过滤）
+ * @param semesterStartDate 学期开始日；**只有改期跨周时才用得上** ——
+ *   用来把改期课次的「原定日期」换算成「原定的那一周」（改期课次按**原周**判定）
  */
 fun buildDayCourses(
     joinedRows: List<CourseWithSessionRow>,
@@ -53,6 +55,7 @@ fun buildDayCourses(
     weekNumber: Int? = null,
     date: LocalDate? = null,
     exceptions: List<CourseSessionException> = emptyList(),
+    semesterStartDate: LocalDate? = null,
 ): List<Course> {
     // JOIN 出来的：一门课一个课时一行 → 按课程 id 分组成「这门课的课时」
     val rowsByCourse = joinedRows.groupBy { it.course.id }
@@ -68,7 +71,7 @@ fun buildDayCourses(
         .map { it.toDomain() }
 
     return (fromJoin + fromMirror)
-        .mapNotNull { it.projectToDay(dayOfWeek, weekNumber, date, exceptions) }
+        .mapNotNull { it.projectToDay(dayOfWeek, weekNumber, date, exceptions, semesterStartDate) }
         .sortedBy { it.startTime }
 }
 

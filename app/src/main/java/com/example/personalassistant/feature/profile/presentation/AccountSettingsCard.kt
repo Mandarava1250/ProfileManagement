@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.ui.components.ColorBar
 import com.example.personalassistant.core.ui.components.ThinDivider
 import com.example.personalassistant.core.ui.components.ensureBarContrast
@@ -179,7 +180,9 @@ fun AccountSettingsCard(
     balanceAccount?.let { target ->
         InitialBalanceDialog(
             accountName = target.name,
-            initialValue = target.initialBalance,
+            // 实体里存的是**分**（Phase 31 3.3），对话框这一侧是**元** ——
+            // 用户输入的金额只能是元，转成元显示才看得出「原来填的是多少」。
+            initialValue = centsToYuan(target.initialBalance),
             onConfirm = { balance ->
                 onSetInitialBalance(target.id, balance)
                 balanceAccount = null
@@ -268,10 +271,14 @@ private fun AccountRow(
             // Phase 5：期初余额直接标在副行 —— 余额本身是派生值，
             // 而这里拿得到的是期初；不写清楚的话用户会误以为这就是当前余额。
             // 本模块自己格式化（不拆 finance 的 MoneyFormat）：profile 表现层不该依赖另一个 feature 的表现层
-            val initialNote = if (account.initialBalance == 0.0) {
+            //
+            // ⚠️ 单位：实体里的 initialBalance 是**分**（Phase 31 3.3），
+            // 这一行是给人看的，所以先转回**元**再格式化。
+            // 「是不是 0」也要按分比 —— 拿 0.0 去跟分比，类型都对不上。
+            val initialNote = if (account.initialBalance == 0L) {
                 null
             } else {
-                "期初 ${formatAmount(account.initialBalance)}"
+                "期初 ${formatAmount(centsToYuan(account.initialBalance))}"
             }
             when {
                 isCurrent && initialNote != null -> Text(

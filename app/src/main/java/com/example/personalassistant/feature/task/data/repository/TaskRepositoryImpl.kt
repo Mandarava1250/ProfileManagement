@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.task.data.repository
 
 import androidx.room.withTransaction
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.task.data.local.DailyCompletionRow
@@ -182,12 +183,31 @@ class TaskRepositoryImpl @Inject constructor(
      *
      * Phase 16：子项不再是独立的 `SubTaskEntity`，而是同一张 `tasks` 表里的行，
      * 用 `parentTaskId` 指向父任务。
+     *
+     * ## Phase 31：顺序调整 + REPLACE → @Upsert
+     *
+     * 修复前的顺序是「插父行 → 删旧子项 → 插新子项」，而 `dao.insert` 当时是 REPLACE：
+     * REPLACE 会先 DELETE 父行 → `parentTaskId` 外键 `ON DELETE SET NULL` →
+     * 子任务全部被提升为顶层 → 紧接着的 `deleteSubTasksByParent(taskId)` 已经找不到它们 →
+     * **二级子任务永久脱离任务树**。
+     *
+     * 现在：
+     * 1. `dao.insert` 走 `@Upsert`（UPDATE-then-INSERT，不删行）
+     * 2. **先**删旧子项（此时它们还挂着 parentTaskId，删得掉）
+     * 3. **再**插新子项
      */
     override suspend fun upsertTask(task: Task, subTasks: List<Task>): Long =
         withContext(dispatcher) {
             database.withTransaction {
-                val taskId = dao.insert(task.toEntity())
+                val taskEntity = task.toEntity()
+                // `@Upsert` 在「走 UPDATE 分支」时返回值不保证是真实 rowId，
+                // 已有任务（id > 0）的 rowId 就是它自己的 id。
+                val insertedId = dao.insert(taskEntity)
+                val taskId = if (taskEntity.id > 0L) taskEntity.id else insertedId
+
                 // 整体替换子项（子项 id 不保留；MVP 阶段可接受的简化）
+                // ⚠️ 必须在上方的 upsert **之后**、且 upsert 不删行 —— 否则子项已被
+                // FK SET NULL 提升为顶层，这里就删不掉了。
                 dao.deleteSubTasksByParent(taskId)
                 subTasks.forEach { sub ->
                     dao.insert(sub.copy(parentTaskId = taskId).toEntity())
@@ -295,7 +315,7 @@ class TaskRepositoryImpl @Inject constructor(
      * 全局搜索拿它显示「标签：Work」「清单：Work」。
      */
     override fun searchTasks(keyword: String): Flow<List<Task>> =
-        dao.searchTasks(keyword).map { rows ->
+        dao.searchTasks(LikeEscape.contains(keyword)).map { rows ->
             rows.map { row ->
                 val task = row.task.toDomain()
                 task.copy(

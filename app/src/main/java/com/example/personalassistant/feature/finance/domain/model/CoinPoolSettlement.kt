@@ -11,6 +11,6 @@ package com.example.personalassistant.feature.finance.domain.model
 data class CoinPoolSettlement(
     val settledDate: Long,
     val settledDays: Int,
-    val settledAmount: Double,
-    val balance: Double,
+    val settledAmount: Long,
+    val balance: Long,
 )

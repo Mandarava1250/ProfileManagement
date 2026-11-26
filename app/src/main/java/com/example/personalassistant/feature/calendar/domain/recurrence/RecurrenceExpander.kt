@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.calendar.domain.recurrence
 
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * Phase 8 Sub-step 9 Step 3：把 [RecurrenceRule] 展开成「具体发生日期」的结果
@@ -23,95 +24,85 @@ data class EventOccurrence(
  * val occurrences = RecurrenceExpander.expand(firstDate, rule, LocalDate.of(2026, 12, 31))
  * ```
  *
+ * ## Phase 31：算法改成「按频率周期」展开
+ *
+ * 以前是「从锚点开始一天一天往后爬 + 用 BYxxx 过滤」，那套写法有三个硬伤：
+ *
+ * 1. **INTERVAL 会被 BYxxx 吃掉**：`FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE`
+ *    以前会命中**每一个**周一 / 周三（间隔形同虚设）。
+ *    现在按 RFC 5545：锚点所在周 = 第 0 周，每 `interval` 周命中一次，
+ *    `BYDAY` 列的是**该周期内**的星期几。
+ * 2. **月末漂移**：以前 `plusMonths` 从「上一次命中的那天」推进，
+ *    1/31 → 2/28 → 3/28 → …… 之后就再也回不到 31 号。
+ *    现在月份**始终从锚点推**（anchor + N×interval 个月），
+ *    day-of-month 用**锚点**的；某个月没有这一天就**跳过那个月**。
+ * 3. **BYSETPOS 的候选集范围错了**：以前固定在「月内」取候选，
+ *    所以 `FREQ=YEARLY;BYDAY=FR;BYSETPOS=-1` 每年会冒出 12 个「当月最后一个周五」。
+ *    现在候选集按 FREQ 的周期构造：DAILY=天、WEEKLY=周、MONTHLY=月、YEARLY=**年**。
+ *
+ * ## Phase 31：EXDATE
+ *
+ * 展开完成后按 [RecurrenceRule.exDates] 过滤掉被排除的发生日。
+ *
+ * ⚠️ **顺序**很关键（RFC 5545 §3.8.5.1）：COUNT 作用于 **recurrence set**，
+ * EXDATE 在这**之后**才剔除 —— 所以**被排除的那一次照样占 COUNT 的名额**，
+ * 排除不会让第 4 次补进来：
+ *
+ * ```
+ * set（COUNT=3）      = 9/7、9/14、9/21
+ * EXDATE=9/14 剔除后  = 9/7、9/21      ← 实际只出现 2 次
+ * ```
+ *
+ * 可见次数 = COUNT − 被排除的次数（落在窗口外的不算）。
+ *
  * ## 设计取舍
  * - **不展开到 [LocalDate.now()]，而是 [rangeEnd]**：让调用方控制时间窗，避免无界展开
  * - **BYxxx 优先于自然步进**：RFC 5545 标准是先生成 set 再按 BYxxx 过滤，
- *   本实现采用「步进到下一个候选 → 检查 BYxxx 匹配」的反向策略，
- *   正确性等价、性能更优（不用预先生成全集）
+ *   本实现在**周期内**生成候选集再按 BYxxx 过滤
  * - **byMonthDay=-1 → 当月最后一天**：用 [LocalDate.lengthOfMonth] 计算
- * - **bySetPos × byDay**：支持「第 3 个周一」「倒数第 1 个周五」等
+ * - **byDayOrdinals × byDay**：支持「第 3 个周一」「倒数第 1 个周五」等
  *
  * ## 算法
- * 1. cursor = start
- * 2. 如果 cursor.matches(rule) → add cursor；count++（first 不计数）
- * 3. 根据 freq + interval 推进 cursor 到下一个候选
- * 4. cursor > rangeEnd 或 count 达到 limit → break
- * 5. 处理 byMonth / byMonthDay / byDay / bySetPos 的边界情况
+ * 1. 锚点（DTSTART）所在周期 = 第 0 个周期
+ * 2. 每个周期按 FREQ 生成候选日集合（DAILY=1 天 / WEEKLY=1 周 / MONTHLY=1 月 / YEARLY=1 年）
+ * 3. 候选集内按 BYSETPOS 取位置（正数=第 n 个，负数=倒数第 n 个）
+ * 4. 丢掉早于锚点的日期；累计 COUNT；到 UNTIL / COUNT / 窗口末尾就停
+ * 5. 最后按 exDates 剔除
  */
 object RecurrenceExpander {
 
-    private const val MAX_OCCURRENCES = 366  // Safety upper bound to prevent runaway loops
+    /** 安全上限：没有 COUNT 时最多返回多少个 occurrence（防止无界展开） */
+    private const val MAX_OCCURRENCES = 366
 
+    /** 安全上限：最多扫描多少个周期（防止规则永远命中不了时死循环） */
+    private const val MAX_PERIODS = 20_000
+
+    /**
+     * 从锚点展开到 [rangeEnd]（含）。
+     *
+     * 没有 COUNT 时最多返回 [MAX_OCCURRENCES] 个 —— 这是安全上限，不是语义。
+     */
     fun expand(
         start: LocalDate,
         rule: RecurrenceRule,
         rangeEnd: LocalDate,
-    ): List<LocalDate> {
-        if (rangeEnd.isBefore(start)) return emptyList()
-
-        val results = mutableListOf<LocalDate>()
-        val maxCount = rule.count ?: MAX_OCCURRENCES
-        if (rule.until != null && start.isAfter(rule.until)) return emptyList()
-
-        // 「纯 FREQ」：没有任何 BYxxx。间隔语义需被严格遵守。
-        // 「混合 BYxxx」：BYxxx 才是主要约束，间隔仅用于跨窗口。
-        val isPure = when (rule.freq) {
-            RecurrenceFreq.DAILY -> rule.byMonth.isEmpty() && rule.byMonthDay.isEmpty()
-                    && rule.byDay.isEmpty() && rule.bySetPos.isEmpty()
-            RecurrenceFreq.WEEKLY -> rule.byDay.isEmpty()
-            RecurrenceFreq.MONTHLY -> rule.byMonthDay.isEmpty()
-            RecurrenceFreq.YEARLY -> rule.byMonth.isEmpty() && rule.byMonthDay.isEmpty()
-                    && rule.bySetPos.isEmpty()
-        }
-
-        // 1. 首日先检查（first occurrence 强制 add）
-        if (matchesRule(start, rule)) {
-            results.add(start)
-        }
-
-        // 2. 推进 cursor
-        var cursor = nextCandidate(start, rule)
-        var lastMatched = if (results.isEmpty()) null else results.last()
-        var safetyCounter = 0
-
-        while (!cursor.isAfter(rangeEnd) && results.size < maxCount && safetyCounter < 10_000) {
-            safetyCounter++
-            if (rule.until != null && cursor.isAfter(rule.until)) break
-
-            val nextFloor = lastMatched?.let { intervalFloor(it, rule) }
-            val isBeforeFloor = nextFloor != null && cursor.isBefore(nextFloor)
-
-            if (isBeforeFloor && isPure) {
-                // 纯 FREQ：跳过间隔内的所有日期
-                cursor = nextFloor!!
-                continue
-            }
-
-            if (matchesRule(cursor, rule)) {
-                results.add(cursor)
-                lastMatched = cursor
-                if (results.size >= maxCount) break
-            }
-
-            cursor = cursor.plusDays(1)
-        }
-
-        return results
-    }
+    ): List<LocalDate> = expandInternal(start, rule, start, rangeEnd, MAX_OCCURRENCES)
 
     /**
-     * 计算「下一间隔的起始日」—— lastMatched 加上 interval * freq_unit。
+     * Phase 31：展开**指定窗口**内的 occurrence（查询层用）。
      *
-     * 举例：WEEKLY interval=2, lastMatched=周五 → 下间隔起点 = 再下周五 (即 lastMatched.plusWeeks(2))。
+     * 与 [expand] 的区别：
+     * - 窗口可以不在锚点之后（`rangeStart` 晚于锚点也行）
+     * - 窗口之前的 occurrence **照样计入 COUNT**（COUNT 语义是「从头数」）
+     * - 没有 COUNT 时**不受 [MAX_OCCURRENCES] 限制**（否则锚点在两年前的事件
+     *   展开到今天就会被截断，用户看到「后面几个月全没了」）
      */
-    private fun intervalFloor(lastMatched: LocalDate, rule: RecurrenceRule): LocalDate {
-        return when (rule.freq) {
-            RecurrenceFreq.DAILY -> lastMatched.plusDays(rule.interval.toLong())
-            RecurrenceFreq.WEEKLY -> lastMatched.plusWeeks(rule.interval.toLong())
-            RecurrenceFreq.MONTHLY -> lastMatched.plusMonths(rule.interval.toLong())
-            RecurrenceFreq.YEARLY -> lastMatched.plusYears(rule.interval.toLong())
-        }
-    }
+    fun expandInRange(
+        anchor: LocalDate,
+        rule: RecurrenceRule,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+    ): List<LocalDate> = expandInternal(anchor, rule, rangeStart, rangeEnd, null)
 
     /**
      * 把 [EventOccurrence] 列表（带首次 + 重复）输出：
@@ -130,110 +121,257 @@ object RecurrenceExpander {
     }
 
     /**
-     * 检查 [date] 是否匹配 RRULE 的 BYxxx 约束
+     * 展开核心。
      *
-     * 算法：
-     * 1. 检查 byMonth（如果存在）
-     * 2. 检查 byMonthDay（如果存在）
-     * 3. 检查 byDay（如果存在）
-     * 4. 检查 bySetPos（如果存在，与 byDay/bymonthday 共同决定）
-     * 5. 若以上 BYxxx 都为空 → 默认匹配
+     * @param anchor 锚点（DTSTART）
+     * @param rangeStart 收集窗口的起点（窗口之前的 occurrence 只计数、不收集）
+     * @param rangeEnd 收集窗口的终点（含）
+     * @param maxOccurrences 硬上限（null = 不限，仅受 COUNT / UNTIL / 窗口约束）
      */
-    internal fun matchesRule(date: LocalDate, rule: RecurrenceRule): Boolean {
-        // byMonth 优先
-        if (rule.byMonth.isNotEmpty() && date.monthValue !in rule.byMonth) return false
+    private fun expandInternal(
+        anchor: LocalDate,
+        rule: RecurrenceRule,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        maxOccurrences: Int?,
+    ): List<LocalDate> {
+        if (rangeEnd.isBefore(rangeStart)) return emptyList()
+        if (rule.until != null && anchor.isAfter(rule.until)) return emptyList()
 
-        // byMonthDay：把负数转成正数（-1 → lengthOfMonth）
-        if (rule.byMonthDay.isNotEmpty()) {
-            val lastDay = date.lengthOfMonth()
-            val normalized = rule.byMonthDay.map { if (it < 0) lastDay + 1 + it else it }
-            if (date.dayOfMonth !in normalized) return false
+        val results = mutableListOf<LocalDate>()
+        val hardCap = rule.count ?: maxOccurrences
+        var occurrenceCount = 0
+        var periodIndex = 0
+        var stop = false
+
+        while (!stop && periodIndex < MAX_PERIODS) {
+            val periodStart = periodStart(anchor, rule, periodIndex)
+            // 周期整体越过了窗口 → 后面不会再有命中
+            if (periodIndex > 0 && periodStart.isAfter(rangeEnd)) break
+
+            val candidates = applySetPos(candidatesInPeriod(anchor, rule, periodIndex), rule)
+            for (candidate in candidates) {
+                // 锚点之前的日子不存在（不算 occurrence，也不占 COUNT）
+                if (candidate.isBefore(anchor)) continue
+                if (rule.until != null && candidate.isAfter(rule.until)) {
+                    stop = true
+                    break
+                }
+                if (candidate.isAfter(rangeEnd)) {
+                    stop = true
+                    break
+                }
+                occurrenceCount++
+                if (hardCap != null && occurrenceCount > hardCap) {
+                    stop = true
+                    break
+                }
+                if (!candidate.isBefore(rangeStart)) results.add(candidate)
+            }
+            periodIndex++
         }
 
-        // byDay：必须命中至少一个 weekday
+        // Phase 31：EXDATE —— 被排除的日子从结果里剔掉
+        //
+        // 为什么放在**最后**而不是在收集时就跳过：
+        // COUNT 是对 **recurrence set** 说的（RFC 5545 §3.8.5.1），EXDATE 在其后剔除。
+        // 如果在收集时就跳过被排除的日子，那被排除的那一次就**不占 COUNT 名额**了 ——
+        // 「共 3 次」会变成「补进来第 4 次」，用户看到的是「说好 3 次，结果排了 4 次」。
+        // 所以这里先按 COUNT 收满，再统一剔除。
+        if (rule.exDates.isEmpty()) return results
+        return results.filterNot { it in rule.exDates }
+    }
+
+    /**
+     * 第 [index] 个周期的**第一天**。
+     *
+     * 关键点：月 / 年**始终从锚点推**（anchor + N × interval），
+     * 不是从「上一次命中的那天」推 —— 后者会让 1/31 → 2/28 → 3/28 越漂越远。
+     */
+    private fun periodStart(anchor: LocalDate, rule: RecurrenceRule, index: Int): LocalDate =
+        when (rule.freq) {
+            RecurrenceFreq.DAILY -> anchor.plusDays(index.toLong() * rule.interval)
+            // WEEKLY：以 wkst 划周，锚点所在周 = 第 0 周
+            RecurrenceFreq.WEEKLY ->
+                startOfWeek(anchor, rule.wkst).plusWeeks(index.toLong() * rule.interval)
+            RecurrenceFreq.MONTHLY ->
+                anchor.plusMonths(index.toLong() * rule.interval).withDayOfMonth(1)
+            RecurrenceFreq.YEARLY ->
+                LocalDate.of(anchor.year + index * rule.interval, 1, 1)
+        }
+
+    /**
+     * 一个周期内的候选日集合（已按 BYMONTH / BYMONTHDAY / BYDAY 过滤，**未**套 BYSETPOS）。
+     */
+    private fun candidatesInPeriod(
+        anchor: LocalDate,
+        rule: RecurrenceRule,
+        index: Int,
+    ): List<LocalDate> {
+        val periodStart = periodStart(anchor, rule, index)
+        return when (rule.freq) {
+            RecurrenceFreq.DAILY -> dailyCandidates(rule, periodStart)
+            RecurrenceFreq.WEEKLY -> weeklyCandidates(anchor, rule, periodStart)
+            RecurrenceFreq.MONTHLY -> monthlyCandidates(anchor, rule, periodStart)
+            RecurrenceFreq.YEARLY -> yearlyCandidates(anchor, rule, periodStart)
+        }
+    }
+
+    /** DAILY：周期 = 1 天；BYMONTH / BYMONTHDAY / BYDAY 都是**限制** */
+    private fun dailyCandidates(rule: RecurrenceRule, day: LocalDate): List<LocalDate> {
+        if (rule.byMonth.isNotEmpty() && day.monthValue !in rule.byMonth) return emptyList()
+        if (rule.byMonthDay.isNotEmpty() && !matchesMonthDay(day, rule.byMonthDay)) return emptyList()
+        if (rule.byDay.isNotEmpty() && rule.byDay.none { it.dayOfWeek == day.dayOfWeek }) return emptyList()
+        return listOf(day)
+    }
+
+    /** WEEKLY：周期 = 1 周（wkst 划定）；BYDAY 在周内**展开** */
+    private fun weeklyCandidates(
+        anchor: LocalDate,
+        rule: RecurrenceRule,
+        weekStart: LocalDate,
+    ): List<LocalDate> {
+        val week = (0..6).map { weekStart.plusDays(it.toLong()) }
+        val picked = if (rule.byDay.isNotEmpty()) {
+            week.filter { day -> rule.byDay.any { it.dayOfWeek == day.dayOfWeek } }
+        } else {
+            // 没有 BYDAY → 每周同一天（锚点的星期几）
+            week.filter { it.dayOfWeek == anchor.dayOfWeek }
+        }
+        return picked.filter { matchesLimits(it, rule) }
+    }
+
+    /** MONTHLY：周期 = 1 月；BYMONTHDAY / BYDAY 在月内**展开** */
+    private fun monthlyCandidates(
+        anchor: LocalDate,
+        rule: RecurrenceRule,
+        monthStart: LocalDate,
+    ): List<LocalDate> {
+        if (rule.byMonth.isNotEmpty() && monthStart.monthValue !in rule.byMonth) return emptyList()
+        val days = daysOfMonth(monthStart.year, monthStart.monthValue)
+
         if (rule.byDay.isNotEmpty()) {
-            val dayMatch = rule.byDay.any { it.dayOfWeek == date.dayOfWeek }
-            if (!dayMatch) return false
+            val picked = mutableListOf<LocalDate>()
+            for (weekDay in rule.byDay.sortedBy { it.ordinal }) {
+                val same = days.filter { it.dayOfWeek == weekDay.dayOfWeek }
+                val ordinal = rule.byDayOrdinals[weekDay]
+                if (ordinal == null) {
+                    // 没有序号 → 该月的所有这个星期几
+                    picked.addAll(same)
+                } else {
+                    // 有序号 → 「当月第 n 个」（负数 = 倒数第 n 个）
+                    nthWithin(same, ordinal)?.let { picked.add(it) }
+                }
+            }
+            picked.sort()
+            return picked.filter { rule.byMonthDay.isEmpty() || matchesMonthDay(it, rule.byMonthDay) }
         }
 
-        // bySetPos：需要先收集「同 month 内同类日」再取第 N 个
-        if (rule.bySetPos.isNotEmpty()) {
-            if (!matchesBySetPos(date, rule)) return false
+        if (rule.byMonthDay.isNotEmpty()) {
+            return days.filter { matchesMonthDay(it, rule.byMonthDay) }
         }
 
+        // 没有任何 BY 约束 → 用锚点的 day-of-month；该月没有这一天就**跳过该月**
+        val lengthOfMonth = monthStart.lengthOfMonth()
+        if (anchor.dayOfMonth > lengthOfMonth) return emptyList()
+        return listOf(monthStart.withDayOfMonth(anchor.dayOfMonth))
+    }
+
+    /** YEARLY：周期 = 1 年；BYMONTH / BYMONTHDAY / BYDAY 在年内**展开** */
+    private fun yearlyCandidates(
+        anchor: LocalDate,
+        rule: RecurrenceRule,
+        yearStart: LocalDate,
+    ): List<LocalDate> {
+        val year = yearStart.year
+        val scopeMonths = if (rule.byMonth.isNotEmpty()) rule.byMonth.sorted() else (1..12).toList()
+
+        if (rule.byDay.isNotEmpty()) {
+            val picked = mutableListOf<LocalDate>()
+            for (weekDay in rule.byDay.sortedBy { it.ordinal }) {
+                val ordinal = rule.byDayOrdinals[weekDay]
+                if (rule.byMonth.isNotEmpty()) {
+                    // 指定了月份 → 序号在「月内」计（RFC 禁止这个组合，按民间约定处理）
+                    for (month in scopeMonths) {
+                        val same = daysOfMonth(year, month).filter { it.dayOfWeek == weekDay.dayOfWeek }
+                        if (ordinal == null) picked.addAll(same) else nthWithin(same, ordinal)?.let { picked.add(it) }
+                    }
+                } else {
+                    // 没指定月份 → 序号在「年内」计
+                    val same = scopeMonths
+                        .flatMap { daysOfMonth(year, it) }
+                        .filter { it.dayOfWeek == weekDay.dayOfWeek }
+                    if (ordinal == null) picked.addAll(same) else nthWithin(same, ordinal)?.let { picked.add(it) }
+                }
+            }
+            val distinct = picked.distinct().sorted()
+            return distinct.filter { rule.byMonthDay.isEmpty() || matchesMonthDay(it, rule.byMonthDay) }
+        }
+
+        if (rule.byMonthDay.isNotEmpty()) {
+            return scopeMonths
+                .flatMap { daysOfMonth(year, it) }
+                .filter { matchesMonthDay(it, rule.byMonthDay) }
+        }
+
+        // 没有任何 BY 约束 → 用锚点的 month-day；该年没有这一天（如平年的 2/29）就跳过该年
+        val targetMonths = if (rule.byMonth.isNotEmpty()) scopeMonths else listOf(anchor.monthValue)
+        return targetMonths.mapNotNull { month ->
+            val lengthOfMonth = YearMonth.of(year, month).lengthOfMonth()
+            if (anchor.dayOfMonth > lengthOfMonth) null else LocalDate.of(year, month, anchor.dayOfMonth)
+        }
+    }
+
+    /**
+     * BYSETPOS：在**周期内**的候选集里取位置。
+     *
+     * - 正数 = 第 n 个（1 起）
+     * - 负数 = 倒数第 n 个（-1 = 最后一个）
+     */
+    private fun applySetPos(candidates: List<LocalDate>, rule: RecurrenceRule): List<LocalDate> {
+        if (rule.bySetPos.isEmpty()) return candidates
+        val picked = mutableListOf<LocalDate>()
+        for (pos in rule.bySetPos.sorted()) {
+            nthWithin(candidates, pos)?.let { picked.add(it) }
+        }
+        return picked.distinct().sorted()
+    }
+
+    /** 取第 n 个（正数）或倒数第 n 个（负数）；越界返回 null */
+    private fun nthWithin(days: List<LocalDate>, ordinal: Int): LocalDate? {
+        if (days.isEmpty()) return null
+        return if (ordinal > 0) {
+            if (ordinal <= days.size) days[ordinal - 1] else null
+        } else {
+            val index = days.size + ordinal
+            if (index in days.indices) days[index] else null
+        }
+    }
+
+    /** BYMONTH / BYMONTHDAY 这类「限制」判定 */
+    private fun matchesLimits(date: LocalDate, rule: RecurrenceRule): Boolean {
+        if (rule.byMonth.isNotEmpty() && date.monthValue !in rule.byMonth) return false
+        if (rule.byMonthDay.isNotEmpty() && !matchesMonthDay(date, rule.byMonthDay)) return false
         return true
     }
 
-    /**
-     * 计算「下一个候选日期」—— 按 freq + interval 步进
-     *
-     * 注意：这里的候选未必最终命中（BYxxx 可能过滤掉），但保证不会遗漏
-     */
-    internal fun nextCandidate(current: LocalDate, rule: RecurrenceRule): LocalDate {
-        return when (rule.freq) {
-            RecurrenceFreq.DAILY -> current.plusDays(rule.interval.toLong())
-            RecurrenceFreq.WEEKLY -> {
-                // 如果有 byDay 限定，下一个候选就是同周内下一个匹配的 weekday
-                if (rule.byDay.isNotEmpty()) {
-                    current.plusDays(1) // 1 天 1 天推进，确保 BYxxx 不漏
-                } else {
-                    current.plusWeeks(rule.interval.toLong())
-                }
-            }
-            RecurrenceFreq.MONTHLY -> {
-                if (rule.byMonthDay.isNotEmpty()) {
-                    current.plusDays(1)
-                } else {
-                    current.plusMonths(rule.interval.toLong())
-                }
-            }
-            RecurrenceFreq.YEARLY -> {
-                if (rule.byMonth.isNotEmpty() || rule.byMonthDay.isNotEmpty()) {
-                    current.plusDays(1)
-                } else {
-                    current.plusYears(rule.interval.toLong())
-                }
-            }
+    /** BYMONTHDAY 判定（负数 = 从月末倒数，-1 = 当月最后一天） */
+    private fun matchesMonthDay(date: LocalDate, byMonthDay: Set<Int>): Boolean {
+        val lastDay = date.lengthOfMonth()
+        return byMonthDay.any { monthDay ->
+            if (monthDay > 0) date.dayOfMonth == monthDay else date.dayOfMonth == lastDay + 1 + monthDay
         }
     }
 
-    /**
-     * bySetPos 匹配逻辑：
-     * - "1MO" = 本月第一个周一
-     * - "-1FR" = 本月最后一个周五
-     *
-     * 涟宝算法（简化版）：
-     * 1. 取当月所有匹配 byDay 的日期
-     * 2. 取第 N 个（正数）或倒数第 N 个（负数）
-     * 3. 命中 date 即视为匹配
-     */
-    private fun matchesBySetPos(date: LocalDate, rule: RecurrenceRule): Boolean {
-        val year = date.year
-        val month = date.monthValue
-        val lengthOfMonth = date.lengthOfMonth()
-        val candidates = mutableListOf<LocalDate>()
+    /** 以 [wkst] 为周起点的「本周第一天」 */
+    private fun startOfWeek(date: LocalDate, wkst: WeekDay): LocalDate {
+        val diff = Math.floorMod(date.dayOfWeek.value - wkst.dayOfWeek.value, 7)
+        return date.minusDays(diff.toLong())
+    }
 
-        for (day in 1..lengthOfMonth) {
-            val candidate = LocalDate.of(year, month, day)
-            // 仅依赖 byDay + byMonth（不依赖 byMonthDay，否则会很乱）
-            if (rule.byMonth.isNotEmpty() && candidate.monthValue !in rule.byMonth) continue
-            if (rule.byDay.isNotEmpty()) {
-                val dayMatch = rule.byDay.any { it.dayOfWeek == candidate.dayOfWeek }
-                if (!dayMatch) continue
-            }
-            candidates.add(candidate)
-        }
-
-        // 按规则取特定位置
-        for (pos in rule.bySetPos) {
-            val hit = if (pos > 0) {
-                if (pos <= candidates.size) candidates[pos - 1] else null
-            } else {
-                val fromEnd = -pos
-                if (fromEnd <= candidates.size) candidates[candidates.size - fromEnd] else null
-            }
-            if (hit == date) return true
-        }
-        return false
+    /** 某年某月的所有日子 */
+    private fun daysOfMonth(year: Int, month: Int): List<LocalDate> {
+        val length = YearMonth.of(year, month).lengthOfMonth()
+        return (1..length).map { LocalDate.of(year, month, it) }
     }
 }

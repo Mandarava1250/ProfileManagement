@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /**
@@ -105,6 +106,75 @@ class ChecklistViewModel @Inject constructor(
     private val setTaskPinned: SetTaskPinnedUseCase,
 ) : ViewModel() {
 
+    // ===== Phase 31：写操作失败的出口 =====
+
+    /**
+     * 当前是否有写操作失败。
+     *
+     * null = 没有错误。UI 侧靠 `LaunchedEffect(error)` 监听它弹 Snackbar。
+     */
+    private val errorState = MutableStateFlow<ChecklistError?>(null)
+
+    /** 自增序号：保证「连续两次同样的错误」也能各弹一次（[ChecklistError.id]）。 */
+    private val errorSeq = AtomicLong(0L)
+
+    /**
+     * 写操作失败的提示（**主出口**）。
+     *
+     * UI 弹 Snackbar 用它；[errorMessage] 是只要文案的便捷镜像。
+     */
+    val error: StateFlow<ChecklistError?> = errorState
+
+    /**
+     * 写操作失败的文案（null = 当前没有错误）。
+     *
+     * 用 [SharingStarted.Eagerly]：这份映射要一直在跑，
+     * 否则没人订阅时 `value` 拿不到最新消息（测试里就是这样直接断言的）。
+     */
+    val errorMessage: StateFlow<String?> = errorState
+        .map { it?.message }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null,
+        )
+
+    /** 清掉当前错误提示（UI 展示完 / 用户手动关掉后调用）。 */
+    fun clearError() {
+        errorState.value = null
+    }
+
+    /**
+     * 写操作失败的**统一出口**。
+     *
+     * ## 为什么需要它
+     *
+     * 以前每处写操作都是裸 `runCatching { ... }`。`runCatching` 会捕获**所有**异常，
+     * 而没有 `onFailure` 时这些异常就被**完全吞掉**了 —— 数据库写失败
+     * （磁盘满 / DB 锁 / 约束冲突）时界面上什么都不会发生，
+     * 用户点了「添加清单项」以为加上了，其实根本没写进去。
+     *
+     * 现在失败会带着「动作名 + 原因」报到 [error]，UI 弹一条 Snackbar 说明白。
+     *
+     * 批量操作（`batchMoveToList` 等）逐项调用本方法 —— **一项失败不阻断其余**，
+     * 每一项的失败各报各的。
+     *
+     * @param action 动作名（面向用户，例如「添加清单项」）
+     * @param block 真正要执行的写操作
+     */
+    private suspend fun <T> reportWriteError(action: String, block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: Throwable) {
+            errorState.value = ChecklistError(
+                id = errorSeq.incrementAndGet(),
+                // ⚠️ `${action}` 必须带花括号 —— Kotlin 的标识符允许 Unicode 字母，
+                // 写成 `"$action失败"` 会被解析成变量 `action失败`（未定义）。
+                message = "${action}失败：${e.message ?: e::class.java.simpleName}",
+            )
+            Result.failure(e)
+        }
+
     // ===== Phase 21：清单 ↔ 记账联动 =====
 
     /**
@@ -147,7 +217,7 @@ class ChecklistViewModel @Inject constructor(
     fun confirmExpense(categoryId: Long) {
         val task = pendingExpenseTaskState.value ?: return
         viewModelScope.launch {
-            runCatching { recordExpenseFromTask(task, categoryId) }
+            reportWriteError("记一笔") { recordExpenseFromTask(task, categoryId) }
             pendingExpenseTaskState.value = null
         }
     }
@@ -252,7 +322,7 @@ class ChecklistViewModel @Inject constructor(
         val trimmed = displayName.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("新建清单") {
                 createTaskList(
                     displayName = trimmed,
                     colorHex = colorHex ?: TaskListRepository.DEFAULT_COLOR,
@@ -264,7 +334,7 @@ class ChecklistViewModel @Inject constructor(
     /** 重命名清单。 */
     fun renameList(id: Long, displayName: String) {
         viewModelScope.launch {
-            runCatching { renameTaskList(id, displayName) }
+            reportWriteError("重命名清单") { renameTaskList(id, displayName) }
         }
     }
 
@@ -275,7 +345,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun deleteList(id: Long, strategy: DeleteTaskListUseCase.DeleteStrategy) {
         viewModelScope.launch {
-            runCatching { deleteTaskList(id, strategy) }
+            reportWriteError("删除清单") { deleteTaskList(id, strategy) }
                 .onSuccess {
                     val view = currentViewState.value
                     if (view is ChecklistView.User && view.listId == id) {
@@ -315,7 +385,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun addItem(title: String) {
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("添加清单项") {
                 val defaults = checklistDefaultsRepository.observe().first()
                 val parsed = parseQuickInput(
                     input = title,
@@ -366,7 +436,7 @@ class ChecklistViewModel @Inject constructor(
         amount: Double? = null,
     ) {
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("添加清单项") {
                 // Phase 18：自然语言日期 —— 只在没显式给截止时间时才从标题里拆
                 val parsed = if (dueDate == null) {
                     parseQuickInput(
@@ -412,7 +482,7 @@ class ChecklistViewModel @Inject constructor(
         val normalized = trimmed.lowercase()
         val existing = uiState.value.lists.firstOrNull { it.list.nameNormalized == normalized }
         if (existing != null) return existing.list.id
-        return runCatching { createTaskList(displayName = trimmed) }.getOrNull()
+        return reportWriteError("新建清单") { createTaskList(displayName = trimmed) }.getOrNull()
     }
 
     /**
@@ -424,10 +494,10 @@ class ChecklistViewModel @Inject constructor(
     private suspend fun attachTagByName(itemId: Long, name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        val tag = runCatching {
+        val tag = reportWriteError("新建标签") {
             createTag(displayName = trimmed, colorHex = DefaultTagPalette.defaultEntry.hex)
         }.getOrNull() ?: return
-        runCatching { attachTagToItem(itemId, tag.id) }
+        reportWriteError("挂标签") { attachTagToItem(itemId, tag.id) }
     }
 
     /**
@@ -435,7 +505,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun addSubTask(parentSubTaskId: Long, title: String) {
         viewModelScope.launch {
-            runCatching { addNestedChecklistItem(parentSubTaskId, title) }
+            reportWriteError("添加子清单项") { addNestedChecklistItem(parentSubTaskId, title) }
         }
     }
 
@@ -458,7 +528,7 @@ class ChecklistViewModel @Inject constructor(
         listId: Long? = null,
     ) {
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("更新清单项") {
                 updateChecklistItem(
                     id = id,
                     title = title,
@@ -482,7 +552,7 @@ class ChecklistViewModel @Inject constructor(
         clearAmount: Boolean = false,
     ) {
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("清空清单项字段") {
                 updateChecklistItem(
                     id = id,
                     clearCategory = clearCategory,
@@ -501,7 +571,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun toggleComplete(id: Long, completed: Boolean) {
         viewModelScope.launch {
-            runCatching { toggleChecklistItem(id, completed) }
+            reportWriteError("勾选清单项") { toggleChecklistItem(id, completed) }
             if (!completed) return@launch
 
             val task = uiState.value.items.firstOrNull { it.id == id }
@@ -524,7 +594,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun setItemDueDate(id: Long, dueDate: Long?) {
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("设置截止时间") {
                 updateChecklistItem(
                     id = id,
                     dueDate = dueDate,
@@ -539,7 +609,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun moveItemToList(id: Long, listId: Long) {
         viewModelScope.launch {
-            runCatching { updateChecklistItem(id = id, listId = listId) }
+            reportWriteError("移入清单") { updateChecklistItem(id = id, listId = listId) }
         }
     }
 
@@ -548,7 +618,7 @@ class ChecklistViewModel @Inject constructor(
      */
     fun setItemPinned(id: Long, pinned: Boolean) {
         viewModelScope.launch {
-            runCatching { setTaskPinned(id, pinned) }
+            reportWriteError("置顶清单项") { setTaskPinned(id, pinned) }
         }
     }
 
@@ -573,7 +643,7 @@ class ChecklistViewModel @Inject constructor(
             val promoted = promotedChildCount(setOf(item.id))
             // 用数据层的真实对象删 —— 撤销要按原样放回去
             val real = uiState.value.items.firstOrNull { it.id == item.id } ?: item
-            runCatching { deleteChecklistItem(real) }
+            reportWriteError("删除清单项") { deleteChecklistItem(real) }
                 .onSuccess {
                     // 记住它 —— 用户在 Snackbar 上点「撤销」时要能放回去
                     deleteNoticeState.value = ChecklistDeleteNotice(
@@ -592,7 +662,7 @@ class ChecklistViewModel @Inject constructor(
     fun undoDelete() {
         val notice = deleteNoticeState.value ?: return
         viewModelScope.launch {
-            notice.items.forEach { item -> runCatching { restoreChecklistItem(item) } }
+            notice.items.forEach { item -> reportWriteError("撤销删除") { restoreChecklistItem(item) } }
             deleteNoticeState.value = null
         }
     }
@@ -617,14 +687,14 @@ class ChecklistViewModel @Inject constructor(
     /** 给清单项挂标签。 */
     fun attachTag(subTaskId: Long, tagId: Long) {
         viewModelScope.launch {
-            runCatching { attachTagToItem(subTaskId, tagId) }
+            reportWriteError("挂标签") { attachTagToItem(subTaskId, tagId) }
         }
     }
 
     /** 从清单项解绑标签。 */
     fun detachTag(subTaskId: Long, tagId: Long) {
         viewModelScope.launch {
-            runCatching { detachTagFromItem(subTaskId, tagId) }
+            reportWriteError("解绑标签") { detachTagFromItem(subTaskId, tagId) }
         }
     }
 
@@ -663,7 +733,7 @@ class ChecklistViewModel @Inject constructor(
         if (ids.isEmpty()) return
         viewModelScope.launch {
             ids.forEach { id ->
-                runCatching {
+                reportWriteError("批量修改截止时间") {
                     updateChecklistItem(
                         id = id,
                         dueDate = dueDate,
@@ -680,7 +750,7 @@ class ChecklistViewModel @Inject constructor(
         val ids = selectionState.value
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            ids.forEach { id -> runCatching { updateChecklistItem(id = id, priority = priority) } }
+            ids.forEach { id -> reportWriteError("批量修改优先级") { updateChecklistItem(id = id, priority = priority) } }
             clearSelection()
         }
     }
@@ -690,7 +760,7 @@ class ChecklistViewModel @Inject constructor(
         val ids = selectionState.value
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            ids.forEach { id -> runCatching { updateChecklistItem(id = id, listId = listId) } }
+            ids.forEach { id -> reportWriteError("批量移入清单") { updateChecklistItem(id = id, listId = listId) } }
             clearSelection()
         }
     }
@@ -700,7 +770,7 @@ class ChecklistViewModel @Inject constructor(
         val ids = selectionState.value
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            ids.forEach { id -> runCatching { attachTagToItem(id, tagId) } }
+            ids.forEach { id -> reportWriteError("批量添加标签") { attachTagToItem(id, tagId) } }
             clearSelection()
         }
     }
@@ -717,7 +787,7 @@ class ChecklistViewModel @Inject constructor(
         viewModelScope.launch {
             val tasks = resolveTasks(ids)
             val promoted = promotedChildCount(ids)
-            tasks.forEach { task -> runCatching { deleteChecklistItem(task) } }
+            tasks.forEach { task -> reportWriteError("批量删除") { deleteChecklistItem(task) } }
             clearSelection()
             deleteNoticeState.value = ChecklistDeleteNotice(
                 items = tasks,
@@ -790,7 +860,7 @@ class ChecklistViewModel @Inject constructor(
         if (trimmed.isEmpty()) return
         val expression = filterState.value.toExpression()
         viewModelScope.launch {
-            runCatching {
+            reportWriteError("保存筛选器") {
                 namedFilterRepository.save(
                     NamedFilter(
                         name = trimmed,
@@ -827,7 +897,7 @@ class ChecklistViewModel @Inject constructor(
     /** 删除一个命名过滤器。 */
     fun deleteNamedFilter(name: String) {
         viewModelScope.launch {
-            runCatching { namedFilterRepository.delete(name) }
+            reportWriteError("删除筛选器") { namedFilterRepository.delete(name) }
         }
     }
 }

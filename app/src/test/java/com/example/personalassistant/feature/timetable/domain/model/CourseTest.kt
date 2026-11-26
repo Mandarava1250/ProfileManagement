@@ -243,4 +243,29 @@ class CourseTest {
         val other = course(id = 2L, dayOfWeek = 2, startTime = 500, endTime = 560)
         assertTrue(mine.conflictsWith(other))
     }
+
+    // ===== Phase 31 2.5：周次相交 =====
+
+    @Test
+    fun `conflictsWith 周次完全不相交 → 不算冲突`() {
+        // 「1-8 周」和「9-16 周」一次都没同时上过
+        val mine = course(id = 1L, dayOfWeek = 1, weeks = "1-8")
+        val other = course(id = 2L, dayOfWeek = 1, weeks = "9-16")
+        assertFalse(mine.conflictsWith(other))
+        assertFalse(other.conflictsWith(mine))
+    }
+
+    @Test
+    fun `conflictsWith 周次部分相交 → 算冲突`() {
+        val mine = course(id = 1L, dayOfWeek = 1, weeks = "1-8")
+        val other = course(id = 2L, dayOfWeek = 1, weeks = "5-16")
+        assertTrue(mine.conflictsWith(other))
+    }
+
+    @Test
+    fun `conflictsWith 两边都是全学期 → 算冲突`() {
+        val mine = course(id = 1L, dayOfWeek = 1, weeks = null)
+        val other = course(id = 2L, dayOfWeek = 1, weeks = null)
+        assertTrue(mine.conflictsWith(other))
+    }
 }

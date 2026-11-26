@@ -6,6 +6,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 /**
  * Phase 30 P8：CSV 落盘 + BOM 单元测试
@@ -118,5 +119,74 @@ class CsvFileWriterTest {
             shareFile.readBytes().toList(),
             exportFile.readBytes().toList(),
         )
+    }
+
+    // =======================================================================
+    // Phase 2.8：文件名过滤 + 目录创建失败显式抛错
+    // =======================================================================
+
+    @Test
+    fun `文件名里的路径分隔符被过滤 文件仍落在目标目录里`() {
+        // `cacheDir/share/` 是 FileProvider 暴露给外部应用读的地方，
+        // 文件名里带 `../` 就会把文件写到目录之外 —— 那一层必须有防线。
+        val dir = tempFolder.newFolder("share")
+        val file = writeCsvFile(dir, csv, "../evil", "2026-11-24")
+
+        assertTrue("文件名不应含路径分隔符：${file.name}", !file.name.contains("/"))
+        assertTrue("文件名不应含路径分隔符：${file.name}", !file.name.contains("\\"))
+        assertEquals("文件必须仍在目标目录里", dir.absolutePath, file.parentFile?.absolutePath)
+    }
+
+    @Test
+    fun `文件名里的连续点被替换 不会逃到上级目录`() {
+        val dir = tempFolder.newFolder("share")
+        val file = writeCsvFile(dir, csv, "..", "2026-11-24")
+
+        assertTrue("文件名不应含 ..：${file.name}", !file.name.contains(".."))
+        assertEquals("文件必须仍在目标目录里", dir.absolutePath, file.parentFile?.absolutePath)
+    }
+
+    @Test
+    fun `目录建不出来时 显式抛 IOException`() {
+        // 以前 `mkdirs()` 的返回值被丢掉，失败时会一路走到 writeText，
+        // 抛一个「路径不存在」的 FileNotFoundException —— 用户完全看不出真实原因。
+        val blocker = File(tempFolder.root, "blocker")
+        blocker.writeText("我是一个文件，不是目录")
+        val impossibleDir = File(blocker, "share")
+
+        val error = runCatching {
+            writeCsvFile(impossibleDir, csv, "账本", "2026-11-24")
+        }.exceptionOrNull()
+
+        assertTrue("应抛出 IOException，实际=$error", error is IOException)
+        assertTrue(
+            "错误信息要说明是目录建不出来：${error?.message}",
+            error?.message?.contains("无法创建分享目录") == true,
+        )
+    }
+
+    @Test
+    fun `sanitizeFileName 保留中文与空格`() {
+        // 用户看到的文件名要好看 —— 不能因为「过滤」把正常字符也吃掉
+        assertEquals("账本 2026", sanitizeFileName("账本 2026"))
+        assertEquals("账本", sanitizeFileName("账本"))
+    }
+
+    @Test
+    fun `sanitizeFileName 丢掉控制字符`() {
+        assertEquals("ab", sanitizeFileName("a\u0000b"))
+        assertEquals("ab", sanitizeFileName("a\nb"))
+    }
+
+    @Test
+    fun `sanitizeFileName 把路径分隔符换成下划线`() {
+        assertEquals("a_b", sanitizeFileName("a/b"))
+        assertEquals("a_b", sanitizeFileName("a\\b"))
+    }
+
+    @Test
+    fun `sanitizeFileName 把连续两点换成双下划线`() {
+        assertEquals("__", sanitizeFileName(".."))
+        assertEquals("a__b", sanitizeFileName("a..b"))
     }
 }

@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.calendar.domain.recurrence
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * Phase 8 Sub-step 9 Step 3：RRULE 重复规则（RFC 5545 §3.3.10 子集）
@@ -12,15 +13,24 @@ import java.time.LocalDate
  * - [count]：总共发生次数（与 [until] 互斥；同时存在时优先 count）
  * - [until]：结束日期（包含当天）。与 count 互斥
  * - [byDay]：WEEKLY 专用，限定具体星期几（空集合 = 该周的所有日）
+ * - [byDayOrdinals]：BYDAY 的**序号前缀**（RFC 的 "1MO" / "-1FR"）
+ *   - 以前解析时把序号**静默丢掉** → 「每月第一个周一」和「每月最后一个周五」
+ *     都退化成「所有周一 / 所有周五」
+ *   - 现在序号单独存一份（星期几 → 序号），由 [RecurrenceExpander] 取用
+ *   - 序号在 MONTHLY 里表示「当月第 n 个星期几」，在 YEARLY 里表示「当年第 n 个」
  * - [byMonthDay]：MONTHLY 专用，限定日期（1..31，支持负数表示倒数）
  * - [byMonth]：YEARLY 专用，限定月份（1..12）
  * - [bySetPos]：从 RFC 5545 §3.3.10 取子集（如「倒数第一个星期五」）
- *   本项目只在 YEARLY × byDay 场景下用，其他场景解析保留但不展开
- * - [wkst]：周开始日（默认 MONDAY，符合 ISO 8601）
+ *   在**频率周期内**取候选（YEARLY = 年内，MONTHLY = 月内，WEEKLY = 周内）
+ * - [wkst]：周开始日（默认 MONDAY，符合 ISO 8601）—— WEEKLY 的「第 0 周」由它划定
+ * - [exDates]：被排除的发生日（EXDATE，RFC 5545 §3.8.5.3）
+ *   - 展开后从结果里剔除
+ *   - 落库在 `event_exdates` 表（见 EventExDateEntity），同时**冗余**写进
+ *     RRULE 字符串的 `EXDATE=` 段 —— 这样备份 / 恢复不用改表结构也能带上它
  *
  * ## 不支持的字段（解析时丢弃，不报错）
- * - BYSECOND / BYMINUTE / BYHOUR / BYWEEKNO / BYHOUR（细粒度不适用）
- * - EXDATE / RDATE：排除/附加日期集合，本项目暂不实现
+ * - BYSECOND / BYMINUTE / BYHOUR / BYWEEKNO（细粒度不适用）
+ * - RDATE：附加日期集合，本项目暂不实现
  *
  * ## 存储方式
  * - DB 存 RFC 5545 字符串（如 "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"）
@@ -37,16 +47,35 @@ data class RecurrenceRule(
     val count: Int? = null,
     val until: LocalDate? = null,
     val byDay: Set<WeekDay> = emptySet(),
+    /**
+     * Phase 31：BYDAY 的序号前缀（"1MO" → MONDAY→1，"-1FR" → FRIDAY→-1）
+     *
+     * 为什么单独存一份而不是把 [byDay] 换成一个带序号的新类型：
+     * [byDay] 是既有 API（工厂方法、UI、既有测试都在用），换类型等于把
+     * 所有调用点一起改掉；序号只是**附加信息**，单独一个 Map 更稳。
+     */
+    val byDayOrdinals: Map<WeekDay, Int> = emptyMap(),
     val byMonthDay: Set<Int> = emptySet(),
     val byMonth: Set<Int> = emptySet(),
     val bySetPos: Set<Int> = emptySet(),
     val wkst: WeekDay = WeekDay.MONDAY,
+    /**
+     * Phase 31：EXDATE —— 被排除的发生日
+     *
+     * 默认空集：旧备份（rrule 字符串里没有 EXDATE 段）解出来就是空集，
+     * 行为与改造前完全一致 —— 这是「旧备份可解」的关键。
+     */
+    val exDates: Set<LocalDate> = emptySet(),
 ) {
     init {
         require(interval >= 1) { "INTERVAL 必须 >= 1（实际 $interval）" }
         require(count == null || count >= 1) { "COUNT 必须 >= 1（实际 $count）" }
         require(count == null || until == null) { "COUNT 与 UNTIL 互斥" }
         byDay.forEach { d -> require(d in WeekDay.values().toSet()) }
+        byDayOrdinals.forEach { (d, ordinal) ->
+            require(d in WeekDay.values().toSet())
+            require(ordinal != 0 && ordinal in -53..53) { "BYDAY 序号不能为 0 或超出 ±53（实际 $ordinal）" }
+        }
         byMonthDay.forEach { d -> require(d != 0 && d in -31..31) { "BYMONTHDAY 不能为 0 或超出 ±31（实际 $d）" } }
         byMonth.forEach { m -> require(m in 1..12) { "BYMONTH 必须在 1..12（实际 $m）" } }
         bySetPos.forEach { p -> require(p != 0 && p in -366..366) { "BYSETPOS 不能为 0 或超出 ±366（实际 $p）" } }
@@ -58,11 +87,23 @@ data class RecurrenceRule(
         if (interval != 1) parts.add("INTERVAL=$interval")
         if (count != null) parts.add("COUNT=$count")
         if (until != null) parts.add("UNTIL=${formatUntil(until)}")
-        if (byDay.isNotEmpty()) parts.add("BYDAY=" + byDay.sortedBy { it.ordinal }.joinToString(",") { it.rfcShort })
+        if (byDay.isNotEmpty()) {
+            parts.add(
+                "BYDAY=" + byDay.sortedBy { it.ordinal }.joinToString(",") { day ->
+                    val ordinal = byDayOrdinals[day]
+                    if (ordinal == null) day.rfcShort else "$ordinal${day.rfcShort}"
+                },
+            )
+        }
         if (byMonthDay.isNotEmpty()) parts.add("BYMONTHDAY=" + byMonthDay.sorted().joinToString(","))
         if (byMonth.isNotEmpty()) parts.add("BYMONTH=" + byMonth.sorted().joinToString(","))
         if (bySetPos.isNotEmpty()) parts.add("BYSETPOS=" + bySetPos.sorted().joinToString(","))
         if (wkst != WeekDay.MONDAY) parts.add("WKST=${wkst.rfcShort}")
+        // Phase 31：EXDATE 段（RFC 里它是独立属性，这里跟着 RRULE 一起存，
+        // 好处是备份 / 恢复不用改表结构就能带上排除日期）
+        if (exDates.isNotEmpty()) {
+            parts.add("EXDATE=" + exDates.sorted().joinToString(",") { formatUntil(it) })
+        }
         return parts.joinToString(";")
     }
 
@@ -77,7 +118,11 @@ data class RecurrenceRule(
         }
         val base = "${every}${freq.rfcName.lowercase().replaceFirstChar { it.uppercase() }}$suffix".trim()
         val days = if (byDay.isNotEmpty()) {
-            "（" + byDay.sortedBy { it.ordinal }.joinToString("、") { it.dayOfWeek.toChinese() } + "）"
+            "（" + byDay.sortedBy { it.ordinal }.joinToString("、") { day ->
+                val ordinal = byDayOrdinals[day]
+                val label = day.dayOfWeek.toChinese()
+                if (ordinal == null) label else if (ordinal > 0) "第${ordinal}个$label" else "倒数第${-ordinal}个$label"
+            } + "）"
         } else ""
         val dates = if (byMonthDay.isNotEmpty()) "（${byMonthDay.sorted().joinToString("、")} 日）" else ""
         val months = if (byMonth.isNotEmpty()) "（${byMonth.sorted().joinToString("、")} 月）" else ""
@@ -86,7 +131,8 @@ data class RecurrenceRule(
             until != null -> "，直到 ${until}"
             else -> ""
         }
-        return base + days + dates + months + end
+        val excluded = if (exDates.isNotEmpty()) "，排除 ${exDates.size} 天" else ""
+        return base + days + dates + months + end + excluded
     }
 
     companion object {
@@ -113,15 +159,26 @@ data class RecurrenceRule(
             val interval = parts.firstOrNull { it.first == "INTERVAL" }?.second?.toIntOrNull() ?: 1
             val count = parts.firstOrNull { it.first == "COUNT" }?.second?.toIntOrNull()
             val until = parts.firstOrNull { it.first == "UNTIL" }?.second?.let(::parseUntil)
-            val byDay = parts.firstOrNull { it.first == "BYDAY" }?.second
+
+            // Phase 31：BYDAY 解析保留**序号前缀**
+            // "MO" → 纯星期几；"1MO" → 当月/当年第 1 个周一；"-1FR" → 最后一个周五
+            val byDay = mutableSetOf<WeekDay>()
+            val byDayOrdinals = mutableMapOf<WeekDay, Int>()
+            parts.firstOrNull { it.first == "BYDAY" }?.second
                 ?.split(",")
-                ?.mapNotNull { token ->
-                    // 支持 "MO" / "1MO" / "-1MO" 三种；只取末尾两个字符
-                    val short = if (token.length >= 2) token.substring(token.length - 2) else token
-                    WeekDay.fromRfcShort(short)
+                ?.forEach { rawToken ->
+                    val token = rawToken.trim().uppercase()
+                    if (token.length < 2) return@forEach
+                    val short = token.substring(token.length - 2)
+                    val prefix = token.substring(0, token.length - 2)
+                    val weekDay = WeekDay.fromRfcShort(short) ?: return@forEach
+                    byDay += weekDay
+                    if (prefix.isNotEmpty()) {
+                        val ordinal = prefix.toIntOrNull()
+                        if (ordinal != null && ordinal != 0) byDayOrdinals[weekDay] = ordinal
+                    }
                 }
-                ?.toSet()
-                ?: emptySet()
+
             val byMonthDay = parts.firstOrNull { it.first == "BYMONTHDAY" }?.second
                 ?.split(",")
                 ?.mapNotNull { it.trim().toIntOrNull() }
@@ -140,6 +197,12 @@ data class RecurrenceRule(
             val wkst = parts.firstOrNull { it.first == "WKST" }?.second
                 ?.let { WeekDay.fromRfcShort(it) }
                 ?: WeekDay.MONDAY
+            // Phase 31：EXDATE（缺省 = 空集 → 旧备份照常能解）
+            val exDates = parts.firstOrNull { it.first == "EXDATE" }?.second
+                ?.split(",")
+                ?.mapNotNull { parseUntil(it.trim()) }
+                ?.toSet()
+                ?: emptySet()
 
             return runCatching {
                 RecurrenceRule(
@@ -148,10 +211,12 @@ data class RecurrenceRule(
                     count = count,
                     until = until,
                     byDay = byDay,
+                    byDayOrdinals = byDayOrdinals,
                     byMonthDay = byMonthDay,
                     byMonth = byMonth,
                     bySetPos = bySetPos,
                     wkst = wkst,
+                    exDates = exDates,
                 )
             }.getOrNull()
         }
@@ -177,8 +242,17 @@ data class RecurrenceRule(
             }.getOrNull()
         }
 
+        /**
+         * RFC 5545 §3.3.10 的日期格式：`YYYYMMDD`
+         *
+         * ⚠️ 必须指定 [Locale.ROOT]：`String.format` 默认走**设备当前语言**，
+         * 在阿拉伯语等「默认数字不是 ASCII 0-9」的系统上会输出 "٢٠٢٦٠٩٠٧" 这种
+         * 阿拉伯-印度数字 —— 而 [parseUntil] 只认 ASCII 数字，于是解析直接失败：
+         * `UNTIL` 会静默变成 null（事件永远不结束），`EXDATE` 会静默变成空集（排除日全丢）。
+         * 存的是协议文本，就该用与语言无关的格式。
+         */
         private fun formatUntil(d: LocalDate): String =
-            "%04d%02d%02d".format(d.year, d.monthValue, d.dayOfMonth)
+            "%04d%02d%02d".format(Locale.ROOT, d.year, d.monthValue, d.dayOfMonth)
 
         // ===== 工厂方法 =====
 

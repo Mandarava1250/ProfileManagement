@@ -39,7 +39,7 @@ import javax.inject.Singleton
  *
  * ## 调度与闹钟
  * WorkManager 的 Work 由系统级 WorkManager.cancelAllWork() 一并清，本类不单独处理；
- * AlarmManager 上的精确闹钟（任务/事件）靠 `BootReceiver` 下次开机按空表重建，
+ * AlarmManager 上的精确闹钟（任务/事件）靠 [BootReceiver] 下次开机按空表重建，
  * 本类清完后建议 UI 提示用户「重启一次 App」，避免残留闹钟弹通知。
  * `BackupWorkerScheduler` / `HolidayReminderScheduler` / `DailyPoolRefreshScheduler`
  * 各自的 cancel 由上层 [com.example.personalassistant.core.reset.ResetRepositoryImpl] 调用，
@@ -69,12 +69,17 @@ class AppDataReset @Inject constructor(
         val dbOk = runCatching { database.clearAllTables() }.isSuccess
         val dataStoreOk = runCatching { dataStore.edit { it.clear() } }.isSuccess
         val attachmentsOk = runCatching { attachmentStore.deleteAllInDir() }.isSuccess
-        val avatarsOk = runCatching { wipeAvatarsDir() }.isSuccess
+        // Phase 2.8：头像清理要**如实**报告失败数。
+        // 以前 `wipeAvatarsDir()` 恒返回 true，`File.delete()` 的返回值被丢掉 ——
+        // 于是「有 3 个头像没删掉」也会被报成「头像已清空」。
+        val avatarWipe = runCatching { wipeAvatarsDir() }
+            .getOrElse { AvatarWipeOutcome(deleted = 0, failures = 1) }
         return ResetReport(
             databaseCleared = dbOk,
             datastoreCleared = dataStoreOk,
             attachmentsCleared = attachmentsOk,
-            avatarsCleared = avatarsOk,
+            avatarsCleared = avatarWipe.succeeded,
+            avatarDeleteFailures = avatarWipe.failures,
         )
     }
 
@@ -85,32 +90,64 @@ class AppDataReset @Inject constructor(
      * 这一动作 —— 我们也**不应该**往业务接口里加这个方法（业务接口只服务业务用例，
      * 「清所有头像」是平台级动作，应在平台层做）。
      *
-     * 失败原因几乎只有：磁盘满 / 权限丢失 —— 两种情况都让重置报告成「部分失败」，
-     * 上一行 [resetAll] 已经把 `user_profiles` 表清完，下次启动不会有头像引用，
-     * 残留盘文件也只是吃空间，不会导致 404。
+     * ## Phase 2.8：失败必须被数出来
+     *
+     * 以前这里是「删完就返回 true」，`File.delete()` 的返回值直接被丢掉 ——
+     * 文件被占用 / 只读 / 权限不足时，报告依然说「头像已清空」。
+     * 现在逐个统计：有任何一次删除失败 → 整体算失败（[ResetReport.avatarsCleared] = false），
+     * 失败个数写进 [ResetReport.avatarDeleteFailures]。
+     *
+     * 残留的后果：上一行 [resetAll] 已经把 `user_profiles` 表清完，
+     * 下次启动不会有头像引用，残留盘文件也只是吃空间，不会导致 404。
      */
-    private fun wipeAvatarsDir(): Boolean {
+    private fun wipeAvatarsDir(): AvatarWipeOutcome {
         val dir = File(context.filesDir, AVATAR_SUBDIR)
         if (!dir.exists()) {
-            dir.mkdirs()
-            return true
+            // `mkdirs()` 返回 false 有两种可能：真失败，或者别的线程刚好建好了。
+            // 两种都不该报「清空失败」—— 目录在就算成功。
+            if (!dir.mkdirs() && !dir.isDirectory) {
+                return AvatarWipeOutcome(deleted = 0, failures = 1)
+            }
+            return AvatarWipeOutcome(deleted = 0, failures = 0)
         }
+        // listFiles() 返回 null = I/O 错误或目录不可读 —— 同样是「没清干净」
+        val files = dir.listFiles()
+            ?: return AvatarWipeOutcome(deleted = 0, failures = 1)
+        var deleted = 0
+        var failures = 0
         // listFiles().forEach { delete() } 比 deleteRecursively() 安全：
         // 头像目录只有 1 层文件，没有子目录；后者会顺手清掉意外产生的子目录，
         // 而那些子目录可能是别的逻辑期望保留的（例如未来加 thumbnail/ 子目录）。
-        dir.listFiles()?.forEach { it.delete() }
-        return true
+        files.forEach { file ->
+            if (file.delete()) deleted++ else failures++
+        }
+        return AvatarWipeOutcome(deleted = deleted, failures = failures)
+    }
+
+    /**
+     * 清头像目录的结果。
+     *
+     * @param deleted 成功删除的文件数
+     * @param failures 删除失败的文件数（目录建不出来 / listFiles 失败也算 1）
+     */
+    private data class AvatarWipeOutcome(val deleted: Int, val failures: Int) {
+        /** 一个都没失败 = 清干净了 */
+        val succeeded: Boolean get() = failures == 0
     }
 }
 
 /**
  * 清除结果报告（给 UI 用：哪个步骤成功了、哪个失败）。
+ *
+ * @param avatarDeleteFailures Phase 2.8：头像目录里删除失败的文件数。
+ *   0 = 全删干净；> 0 时 [avatarsCleared] 一定是 false。
  */
 data class ResetReport(
     val databaseCleared: Boolean,
     val datastoreCleared: Boolean,
     val attachmentsCleared: Boolean,
     val avatarsCleared: Boolean,
+    val avatarDeleteFailures: Int = 0,
 ) {
     /** 全部成功才算「真·清除干净」 */
     val allSucceeded: Boolean

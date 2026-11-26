@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.core.ui.components.ThinProgressBar
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.AppSpacing
@@ -133,16 +135,33 @@ fun DailyPoolCard(
             }
 
             // ===== 大字号：按口径二选一（结果为 null = 未设预算）=====
+            // ⚠️ 单位：result.amount 是领域层的**分**（Long?），
+            // 而 monthBudget / monthExpense / warningThreshold 是本组件的 UI 约定 —— **元**（Double）。
+            // 所以：
+            // - 展示走 centsToYuan（分 → 元）再交给只收 Double 的 MoneyFormat；
+            // - 阈值比较必须把两边统一到**分**，否则 500 分的余额去比 5.0 元的阈值，
+            //   永远「不小于」阈值 → 临界色永远不亮（而且这个比较编译器不拦，是静默的错）。
             val remaining = result.amount
+            // `yuanToCents` 对 NaN / Infinity 会抛异常（金额守卫），
+            // 所以这里先确认阈值是有限正数再换算 —— 阈值禁用（0）时也一并跳过。
+            val thresholdCents = if (warningThreshold > 0.0 && warningThreshold.isFinite()) {
+                yuanToCents(warningThreshold)
+            } else {
+                0L
+            }
             val amountColor = when {
                 remaining == null -> MaterialTheme.colorScheme.onSurfaceVariant
                 remaining < 0 -> appColors.expenseInk                      // 红：超支
-                warningThreshold > 0.0 && remaining < warningThreshold ->
+                thresholdCents > 0L && remaining < thresholdCents ->
                     appColors.budgetInk                                    // 橙：临界
                 else -> MaterialTheme.colorScheme.onSurface
             }
             Text(
-                text = if (remaining == null) "未设置预算" else MoneyFormat.format(remaining),
+                text = if (remaining == null) {
+                    "未设置预算"
+                } else {
+                    MoneyFormat.format(centsToYuan(remaining))
+                },
                 // 34sp Light：大但不压迫。粗体大数字在暖白底上太重，
                 // 会让整块卡看起来像警告横幅。
                 style = MaterialTheme.typography.displaySmall.copy(
@@ -218,15 +237,16 @@ fun DailyPoolCard(
  */
 private fun subtitleLeftText(result: TodayRemainingResult): String = when (result.mode) {
     TodayRemainingMode.FIXED -> {
+        // result.monthRemaining 是**分**（Long?）→ 展示前转成元
         val total = result.monthRemaining
-        if (total == null) "本月 —" else "本月预算 ${MoneyFormat.format(total)}"
+        if (total == null) "本月 —" else "本月预算 ${MoneyFormat.format(centsToYuan(total))}"
     }
     TodayRemainingMode.AUTO -> {
         val remaining = result.monthRemaining
         if (remaining == null) {
             "本月 —"
         } else {
-            "本月剩余 ${MoneyFormat.format(remaining)} · 按剩余 ${result.remainingDays} 天分摊"
+            "本月剩余 ${MoneyFormat.format(centsToYuan(remaining))} · 按剩余 ${result.remainingDays} 天分摊"
         }
     }
 }

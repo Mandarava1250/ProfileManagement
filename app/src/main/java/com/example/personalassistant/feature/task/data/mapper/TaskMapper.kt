@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.task.data.mapper
 
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.domain.model.RepeatType
 import com.example.personalassistant.feature.task.domain.model.Task
@@ -41,7 +43,11 @@ internal fun TaskEntity.toDomain(): Task = Task(
     // Domain 层保证非空 —— 拿不到就按内置收集箱（id = 1）处理。
     listId = listId ?: 1L,
     parentTaskId = parentTaskId,
-    amount = amount,
+    // ===== Phase 31 3.3：金额单位换算 =====
+    // Entity 存的是**分**（Long），Domain 保留**元**（Double）——
+    // 领域模型不改口径（Task.amount 仍是 Double?），只在这一层换算。
+    // 方向反了会差 100 倍：1234 分会变成 1234 元。
+    amount = amount?.let { centsToYuan(it) },
     startAt = startAt,
     endAt = endAt,
     completedAt = completedAt,
@@ -67,7 +73,9 @@ internal fun Task.toEntity(): TaskEntity = TaskEntity(
     // ===== Phase 16：清单体系 =====
     listId = listId,
     parentTaskId = parentTaskId,
-    amount = amount,
+    // ===== Phase 31 3.3：金额单位换算 =====
+    // Domain 是**元**（Double），Entity 存**分**（Long）—— 写入方向与读取方向相反。
+    amount = amount?.let { yuanToCents(it) },
     startAt = startAt,
     endAt = endAt,
     completedAt = completedAt,

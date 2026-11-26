@@ -106,6 +106,11 @@ class BackupPreviewViewModelTest {
             attachmentsDir = tempFolder.newFolder("attachments"),
             avatarsDir = tempFolder.newFolder("avatars"),
         ),
+        // Phase 31：IO 调度器**注入**（生产代码不再把 PBKDF2 + 解压跑在主线程）。
+        // 测试里传同一个 testDispatcher —— IO 与 Main 在同一个调度器上，
+        // `advanceUntilIdle()` 依然能等它跑完（这正是 Phase 10 当年
+        // 去掉 withContext(IO) 的根因：IO dispatcher 不在 testScheduler 控制下）。
+        dispatcher = testDispatcher,
     )
 
     /** 一个始终返回空流的 lambda —— fakeStreamProvider 用 `_` 忽略参数，
@@ -427,7 +432,8 @@ class BackupPreviewViewModelTest {
             accountId = 1L,
             categoryId = 7L,
             name = "房租",
-            amount = 2000.0,
+            // Phase 31 3.3：Entity 金额存**分** —— 2000.0 元 = 200000 分
+            amount = 200000L,
             dayOfMonth = 1,
             enabled = true,
             lastGeneratedYearMonth = "2026-10",
@@ -460,7 +466,7 @@ class BackupPreviewViewModelTest {
         assertEquals(13L, ready.payload.recurringExpenses.single().id)
         assertEquals(7L, ready.payload.recurringExpenses.single().categoryId)
         assertEquals("房租", ready.payload.recurringExpenses.single().name)
-        assertEquals(2000.0, ready.payload.recurringExpenses.single().amount, 0.0001)
+        assertEquals(200000L, ready.payload.recurringExpenses.single().amount)
         assertEquals(1, ready.payload.recurringExpenses.single().dayOfMonth)
         assertEquals(true, ready.payload.recurringExpenses.single().enabled)
         assertEquals("2026-10", ready.payload.recurringExpenses.single().lastGeneratedYearMonth)

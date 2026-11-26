@@ -40,6 +40,11 @@ import java.util.zip.ZipInputStream
  * 不碰 Room —— 导出器直接吃 [BackupPayload]，导入侧拆成
  * 「校验 → 还原」两步，跟生产侧 [com.example.personalassistant.core.backup.importer.BackupImporter]
  * 用的是同一批组件。
+ *
+ * ## Phase 31 3.3：流水金额是**分**
+ *
+ * [TransactionEntity.amount] 是整数「分」列 —— fixture 里的 `1200L` 就是 12.0 元。
+ * 这一层测的是附件往返，金额只是个陪跑的 payload，**但类型必须对**，否则编译不过。
  */
 class BackupFileRoundTripTest {
 
@@ -85,7 +90,7 @@ class BackupFileRoundTripTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -181,7 +186,7 @@ class BackupFileRoundTripTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -202,7 +207,7 @@ class BackupFileRoundTripTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,

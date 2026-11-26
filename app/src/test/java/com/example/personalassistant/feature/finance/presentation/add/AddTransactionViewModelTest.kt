@@ -101,7 +101,8 @@ class AddTransactionViewModelTest {
         advanceUntilIdle()
         val txs = repo.observeAllTransactions().first()
         assertEquals(1, txs.size)
-        assertEquals(25.0, txs[0].amount, 0.001)
+        // Phase 31 3.3：流水落库是**分** —— 25.0 元 = 2500 分
+        assertEquals(2500L, txs[0].amount)
         assertTrue("onDone should be called after successful save", doneCalled)
     }
 
@@ -125,7 +126,8 @@ class AddTransactionViewModelTest {
 
         val updated = repo.observeAllTransactions().first()
         assertEquals(1, updated.size)
-        assertEquals(150.0, updated[0].amount, 0.001)
+        // 150.0 元 = 15000 分
+        assertEquals(15000L, updated[0].amount)
         assertEquals(existing.id, updated[0].id)
         assertTrue(doneCalled)
     }

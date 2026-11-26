@@ -12,7 +12,7 @@ package com.example.personalassistant.feature.finance.domain.model
 data class CoinPool(
     val id: Long = 0L,
     val accountId: Long,
-    val balance: Double,
+    val balance: Long,
     val note: String? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
@@ -20,7 +20,7 @@ data class CoinPool(
     val lastSettledDate: Long = 0L,
 ) {
     /** 是否欠账（余额为负） */
-    val isNegative: Boolean get() = balance < 0.0
+    val isNegative: Boolean get() = balance < 0L
 
     /** 是否还没结算过（UI 显示「尚未结算」） */
     val hasSettled: Boolean get() = lastSettledDate > 0L

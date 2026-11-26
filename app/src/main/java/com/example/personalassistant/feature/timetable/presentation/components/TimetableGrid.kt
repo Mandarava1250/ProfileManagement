@@ -1,7 +1,8 @@
 package com.example.personalassistant.feature.timetable.presentation.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,11 +106,16 @@ val TIMETABLE_GRID_VIEWPORT_HEIGHT = 312.dp
  *
  * @param currentDayOfWeek 今天（1..7）；非 null 时该列画「当前时刻」线
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TimetableGrid(
     slotsByDay: Map<Int, List<Slot>>,
     onCourseClick: (Course) -> Unit,
     timeSlotSchedule: TimeSlotSchedule,
+    /**
+     * 长按课块触发的**例外操作**（Phase 31 3.1：停课 / 改期 / 取消例外）
+     */
+    onSlotAction: (Slot, CourseSlotAction) -> Unit,
     modifier: Modifier = Modifier,
     viewportHeight: Dp = TIMETABLE_GRID_VIEWPORT_HEIGHT,
     currentDayOfWeek: Int? = null,
@@ -172,6 +181,7 @@ fun TimetableGrid(
                             firstStart = firstStart,
                             lastEnd = lastEnd,
                             onCourseClick = onCourseClick,
+                            onSlotAction = onSlotAction,
                             isToday = day == currentDayOfWeek,
                             nowMinute = nowMinute,
                             nowInk = nowInk,
@@ -229,6 +239,7 @@ private fun HourAxis(
  * - 跨节 / 跨午休的课，按课时的 startTime/endTime 实际位置渲染
  * - 同一门课的多个块用**同一个课程色**（取 [Slot.course] 的颜色）
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DayColumn(
     day: Int,
@@ -236,11 +247,17 @@ private fun DayColumn(
     firstStart: Int,
     lastEnd: Int,
     onCourseClick: (Course) -> Unit,
+    onSlotAction: (Slot, CourseSlotAction) -> Unit,
     isToday: Boolean,
     nowMinute: Int,
     nowInk: Color,
     modifier: Modifier = Modifier,
 ) {
+    // 当前打开菜单的块（Phase 31 3.1）
+    //
+    // 记的是**块对象**而不是「第几个」—— 位置会随列表增删漂移，
+    // 一漂菜单就开到别的块上，用户会以为点错了。
+    var menuSlot by remember { mutableStateOf<Slot?>(null) }
     Box(modifier = modifier) {
         slots.forEach { slot ->
             val course = slot.course
@@ -287,7 +304,15 @@ private fun DayColumn(
                     // 13% 淡底：课程色是用户自己挑的，可能很浅，
                     // 所以只用一点点色做底，文字走深色保证可读。
                     .background(blockColor)
-                    .clickable { onCourseClick(course) },
+                    // Phase 31 3.1：单击 = 进课程编辑页；**长按** = 停课 / 改期菜单。
+                    //
+                    // 为什么用 combinedClickable 而不是把菜单塞进单击：
+                    // 单击是最高频的动作（「改一下这门课的时间」），不能被菜单抢走。
+                    .combinedClickable(
+                        onClick = { onCourseClick(course) },
+                        onLongClickLabel = "停课或改期",
+                        onLongClick = { menuSlot = slot },
+                    ),
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     // 左侧 3dp 实色条 —— 用内层 Box 画，不用 border()：
@@ -367,6 +392,17 @@ private fun DayColumn(
                         }
                     }
                 }
+                // Phase 31 3.1：停课 / 改期菜单
+                //
+                // 菜单挂在**这一块**上（Popup 独立窗口）—— 不受网格的横向 / 纵向滚动裁剪。
+                CourseSlotExceptionMenu(
+                    expanded = menuSlot == slot,
+                    slot = slot,
+                    onDismiss = { menuSlot = null },
+                    onSuspend = { onSlotAction(slot, CourseSlotAction.SUSPEND) },
+                    onMove = { onSlotAction(slot, CourseSlotAction.MOVE) },
+                    onCancel = { onSlotAction(slot, CourseSlotAction.CANCEL) },
+                )
             }
         }
 

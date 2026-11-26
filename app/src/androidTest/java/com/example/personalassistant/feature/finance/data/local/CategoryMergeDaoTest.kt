@@ -75,7 +75,8 @@ class CategoryMergeDaoTest {
         dao.insertTransaction(
             TransactionEntity(
                 accountId = ACCOUNT_ID,
-                amount = 12.0,
+                // Phase 31 3.3：Entity 金额存**分** —— 12.0 元 = 1200 分
+                amount = 1200L,
                 type = 0,
                 categoryId = source,
                 date = 1_700_000_000_000L,
@@ -107,7 +108,8 @@ class CategoryMergeDaoTest {
                 accountId = ACCOUNT_ID,
                 categoryId = source,
                 yearMonth = "2026-09",
-                amount = 100.0,
+                // Phase 31 3.3：Entity 金额存**分** —— 100.0 元 = 10000 分
+                amount = 10000L,
             ),
         )
         budgetDao.setCategoryBudget(
@@ -115,7 +117,7 @@ class CategoryMergeDaoTest {
                 accountId = ACCOUNT_ID,
                 categoryId = target,
                 yearMonth = "2026-09",
-                amount = 500.0,
+                amount = 50000L,
             ),
         )
 
@@ -129,7 +131,7 @@ class CategoryMergeDaoTest {
         val budgets = budgetDao.observeCategoryBudgets(ACCOUNT_ID, "2026-09").first()
         assertEquals("同月只应剩一行", 1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
-        assertEquals("额度应累加", 600.0, budgets.single().amount, 0.0001)
+        assertEquals("额度应累加", 60000L, budgets.single().amount)
     }
 
     @Test
@@ -141,7 +143,7 @@ class CategoryMergeDaoTest {
                 accountId = ACCOUNT_ID,
                 categoryId = source,
                 yearMonth = "2026-09",
-                amount = 100.0,
+                amount = 10000L,
             ),
         )
 
@@ -155,7 +157,7 @@ class CategoryMergeDaoTest {
         val budgets = budgetDao.observeCategoryBudgets(ACCOUNT_ID, "2026-09").first()
         assertEquals(1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
-        assertEquals(100.0, budgets.single().amount, 0.0001)
+        assertEquals(10000L, budgets.single().amount)
     }
 
     // ===== 2. 事务性：流水改指向失败 → 源分类不被删 =====
@@ -166,7 +168,7 @@ class CategoryMergeDaoTest {
         dao.insertTransaction(
             TransactionEntity(
                 accountId = ACCOUNT_ID,
-                amount = 12.0,
+                amount = 1200L,
                 type = 0,
                 categoryId = source,
                 date = 1_700_000_000_000L,

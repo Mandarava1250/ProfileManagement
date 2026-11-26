@@ -4,7 +4,10 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.core.storage.AttachmentStore
+import com.example.personalassistant.core.utils.AmountParser
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
@@ -82,9 +85,30 @@ class AddTransactionViewModel @Inject constructor(
         _state.update { it.copy(categoryId = categoryId) }
     }
 
+    /**
+     * 更新金额输入。
+     *
+     * ## 为什么不再「解析失败就归 0」
+     *
+     * 旧实现是 `amountText.toDoubleOrNull() ?: 0.0`：
+     * 用户输入 `"abc"`（或者中文输入法蹦出来的候选词），金额**悄悄变成 0**，
+     * 界面上显示「0.00」—— 用户以为记了一笔 0 元，
+     * 其实他只是打错了一个字，而这件事永远不会有人告诉他。
+     *
+     * 现在：解析不出来就**保留上一次的合法值**，
+     * 输入框照常显示用户打的字（不卡输入），真正的拦截放在 [save] ——
+     * 那里用**原始文本**重新校验一次，并给可见的错误文案。
+     */
     fun setAmount(amountText: String) {
-        val parsed = amountText.toDoubleOrNull() ?: 0.0
-        _state.update { it.copy(amountText = amountText, amount = parsed) }
+        _state.update { current ->
+            val trimmed = amountText.trim()
+            val parsed = when {
+                // 清空输入框 = 还没填金额
+                trimmed.isEmpty() -> 0.0
+                else -> AmountParser.parse(amountText, allowNegative = true) ?: current.amount
+            }
+            current.copy(amountText = amountText, amount = parsed)
+        }
     }
 
     fun setNote(note: String) {
@@ -123,7 +147,13 @@ class AddTransactionViewModel @Inject constructor(
         _state.value = _state.value.copy(error = null)
         val s = _state.value
         val catId = s.categoryId ?: return
-        if (s.amount <= 0.0) return
+        // 金额必须用**原始文本**重新校验 —— s.amount 在输入非法时保留的是上一次的合法值，
+        // 直接拿它存库会把用户刚打的 "abc" 当成旧金额记进去。
+        val amount = AmountParser.parse(s.amountText, allowNegative = true)
+        if (amount == null || amount <= 0.0) {
+            _state.value = _state.value.copy(error = "金额格式不对，请输入有效数字")
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 // 先压缩附件（如果有）→ 得到 file:// URI 列表
@@ -138,7 +168,7 @@ class AddTransactionViewModel @Inject constructor(
                     updateTransaction(
                         id = editing.id,
                         type = s.type,
-                        amount = s.amount,
+                        amount = yuanToCents(amount),
                         categoryId = catId,
                         note = s.note.takeIf { it.isNotBlank() },
                         date = s.date,
@@ -148,7 +178,7 @@ class AddTransactionViewModel @Inject constructor(
                     // 新增模式：走 add（事务：写入 tx + 应用 pool）
                     addTransaction(
                         type = s.type,
-                        amount = s.amount,
+                        amount = yuanToCents(amount),
                         categoryId = catId,
                         note = s.note.takeIf { it.isNotBlank() },
                         date = s.date,
@@ -204,8 +234,8 @@ class AddTransactionViewModel @Inject constructor(
         _state.value = UiState(
             type = transaction.type,
             categoryId = transaction.categoryId,
-            amount = transaction.amount,
-            amountText = transaction.amount.toString(),
+            amount = centsToYuan(transaction.amount),
+            amountText = centsToYuan(transaction.amount).toString(),
             note = transaction.note.orEmpty(),
             date = transaction.date,
             editingTransaction = transaction,
@@ -244,7 +274,16 @@ class AddTransactionViewModel @Inject constructor(
         val isEditingTransfer: Boolean
             get() = editingTransaction?.type?.isTransfer == true
 
-        val canSave: Boolean get() = amount > 0.0 && categoryId != null && !isEditingTransfer
+        /**
+         * 能不能保存。
+         *
+         * 基于**原始文本**判定（与 [save] 同一套解析）——
+         * `amount` 在输入非法时保留的是上一次的合法值，
+         * 拿它判定会让「输入框里写着 abc、金额还是 50」的状态显示成可保存。
+         */
+        val canSave: Boolean get() =
+            AmountParser.parse(amountText, allowNegative = true)?.let { it > 0.0 } == true &&
+                categoryId != null && !isEditingTransfer
     }
 
     companion object {

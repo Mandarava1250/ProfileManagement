@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.ui.components.AppCard
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.AppSpacing
@@ -87,13 +88,17 @@ fun CoinPoolCard(
         // ===== 余额 =====
         // pool 为 null 表示「还没建零钱池」，与「余额是 0」是两回事，
         // 所以这里分开处理：null 走占位文案，非 null 才谈正负。
-        val balance = pool?.balance ?: 0.0
+        //
+        // Phase 31 3.3：pool.balance 是**分**（Long）。
+        // 兜底值也必须是 0L —— 写成 0.0 会让 elvis 推出「Long 与 Double 的公共父类型」，
+        // 后面 `balance < 0` 与 MoneyFormat.format(balance) 就全都不是 Double 了。
+        val balance = pool?.balance ?: 0L
         Text(
-            text = if (pool == null) "还没建零钱池" else MoneyFormat.format(balance),
+            text = if (pool == null) "还没建零钱池" else MoneyFormat.format(centsToYuan(balance)),
             style = MaterialTheme.typography.headlineMedium,
             color = when {
                 pool == null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                balance < 0 -> appColors.expenseInk          // 红：欠账
+                balance < 0L -> appColors.expenseInk          // 红：欠账
                 else -> MaterialTheme.colorScheme.onSurface
             },
         )

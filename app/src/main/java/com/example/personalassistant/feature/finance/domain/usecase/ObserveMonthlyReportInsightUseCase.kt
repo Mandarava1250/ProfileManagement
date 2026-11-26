@@ -86,11 +86,11 @@ class ObserveMonthlyReportInsightUseCase @Inject constructor(
                 ) { currentExpense, previousExpense, yoyExpense, rows ->
                     MonthlyReportInsight(
                         comparison = ExpenseComparison(
-                            currentExpense = currentExpense ?: 0.0,
+                            currentExpense = currentExpense ?: 0L,
                             previousLabel = previous.toString(),
-                            previousExpense = previousExpense ?: 0.0,
+                            previousExpense = previousExpense ?: 0L,
                             yearOverYearLabel = yearOverYear.toString(),
-                            yearOverYearExpense = yoyExpense ?: 0.0,
+                            yearOverYearExpense = yoyExpense ?: 0L,
                         ),
                         categoryTrends = CategoryTrendCalculator.calculate(
                             points = rows.map {

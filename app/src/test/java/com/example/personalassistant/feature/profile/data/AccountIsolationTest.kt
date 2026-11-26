@@ -59,7 +59,8 @@ class AccountIsolationTest {
     fun `4 个记账实体默认 accountId 都是默认账户`() {
         assertEquals(
             AccountIds.DEFAULT_ACCOUNT_ID,
-            TransactionEntity(amount = 1.0, type = 0, categoryId = 1, date = 0L).accountId,
+            // Phase 31 3.3：Entity 金额存**分** —— 1.0 元 = 100 分
+            TransactionEntity(amount = 100L, type = 0, categoryId = 1, date = 0L).accountId,
         )
         assertEquals(
             AccountIds.DEFAULT_ACCOUNT_ID,
@@ -67,11 +68,11 @@ class AccountIsolationTest {
         )
         assertEquals(
             AccountIds.DEFAULT_ACCOUNT_ID,
-            MonthlyBudgetEntity(yearMonth = "2026-09", totalAmount = 100.0).accountId,
+            MonthlyBudgetEntity(yearMonth = "2026-09", totalAmount = 10000L).accountId,
         )
         assertEquals(
             AccountIds.DEFAULT_ACCOUNT_ID,
-            DailyPoolEntity(date = 0L, dailyBudget = 10.0, remainingAmount = 10.0).accountId,
+            DailyPoolEntity(date = 0L, dailyBudget = 1000L, remainingAmount = 1000L).accountId,
         )
     }
 
@@ -80,8 +81,14 @@ class AccountIsolationTest {
     @Test
     fun `v8 时代的流水 JSON 缺 accountId 字段应解码为默认账户`() {
         // 手工构造「没有 accountId 字段」的旧 JSON（等价于 Phase 3 之前导出的备份）
+        //
+        // Phase 31 3.3：金额字段的 JSON 键名改成了 `amountCents`（值也从元变成分），
+        // 所以这里的金额键必须跟当前 schema 一致 —— 否则 `ignoreUnknownKeys` 会把它
+        // 悄悄丢掉，金额退化成 0。
+        // ⚠️ 真正的「旧备份（键名还是 amount、值是元）」怎么迁，
+        // 是**主源码**备份层的活（core/backup 的兼容层），不在这枚测试的职责内。
         val legacyJson = """
-            [{"id":7,"amount":12.5,"type":0,"categoryId":3,"date":1725000000000,
+            [{"id":7,"amountCents":1250,"type":0,"categoryId":3,"date":1725000000000,
               "note":"旧账","createdAt":1725000000001,"source":"手动","attachmentUri":null}]
         """.trimIndent()
 
@@ -99,12 +106,12 @@ class AccountIsolationTest {
     @Test
     fun `v8 时代的预算与零钱池 JSON 同样回落到默认账户`() {
         val legacyBudget = """
-            [{"id":1,"yearMonth":"2026-08","totalAmount":900.0,"isAutoRefresh":true,
-              "carryOverEnabled":true,"warningThreshold":0.0,"createdAt":1,"updatedAt":2}]
+            [{"id":1,"yearMonth":"2026-08","totalAmountCents":90000,"isAutoRefresh":true,
+              "carryOverEnabled":true,"warningThresholdCents":0,"createdAt":1,"updatedAt":2}]
         """.trimIndent()
         val legacyPool = """
-            [{"id":1,"date":1725000000000,"dailyBudget":30.0,"remainingAmount":12.0,
-              "totalSpentToday":18.0,"totalIncomeToday":0.0,"carryOver":0.0,"lastUpdated":1725000000001}]
+            [{"id":1,"date":1725000000000,"dailyBudgetCents":3000,"remainingAmountCents":1200,
+              "totalSpentTodayCents":1800,"totalIncomeTodayCents":0,"carryOverCents":0,"lastUpdated":1725000000001}]
         """.trimIndent()
 
         val budget = json.decodeFromString(
@@ -118,14 +125,14 @@ class AccountIsolationTest {
         assertEquals(AccountIds.DEFAULT_ACCOUNT_ID, pool.accountId)
         // 其余业务字段不能被默认值悄悄改掉
         assertEquals("2026-08", budget.yearMonth)
-        assertEquals(900.0, budget.totalAmount, 0.0001)
-        assertEquals(12.0, pool.remainingAmount, 0.0001)
+        assertEquals(90000L, budget.totalAmount)
+        assertEquals(1200L, pool.remainingAmount)
     }
 
     @Test
     fun `带 accountId 的新 JSON 应原样读回而不是被覆盖成默认账户`() {
         val modern = listOf(
-            TransactionEntity(id = 3L, accountId = 42L, amount = 5.0, type = 0, categoryId = 9L, date = 1L),
+            TransactionEntity(id = 3L, accountId = 42L, amount = 500L, type = 0, categoryId = 9L, date = 1L),
         )
         val encoded = json.encodeToString(ListSerializer(TransactionEntity.serializer()), modern)
         val decoded = json.decodeFromString(ListSerializer(TransactionEntity.serializer()), encoded)

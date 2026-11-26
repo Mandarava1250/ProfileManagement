@@ -44,5 +44,10 @@ data class CourseRecord(
 ) {
     init {
         require(score in 0.0..100.0) { "score 必须在 0..100，实际 $score" }
+        // ⚠️ 这里**只能**挡非有限值（NaN / Infinity），**不能**挡负学分。
+        // 负学分是合法的领域数据 —— CourseRecordStatistics.eligibleForWeighted
+        // 就是靠「学分 > 0」把它筛掉的（补考、重修的场景会出现负学分记录）。
+        // 在 init 里 require(credit >= 0) 会让那些记录**根本构造不出来**。
+        require(credit.isFinite()) { "credit 必须是有限值，实际 $credit" }
     }
 }

@@ -3,6 +3,7 @@ package com.example.personalassistant.navigation
 import android.content.Context
 import android.content.Intent
 import com.example.personalassistant.MainActivity
+import java.time.LocalDate
 
 /**
  * 通知 deeplink 路由（plan 8final §2.1 决策 v2）
@@ -115,7 +116,7 @@ object DeepLinks {
      * （`Intent.data` 在 JVM 下是 native 调用，永远拿不到值）。
      *
      * @param uri Uri 字符串
-     * @return 不是课程提醒 Uri / 格式不对 → null
+     * @return 不是课程提醒 Uri / 格式不对 / 日期越界 → null
      */
     fun parseCourseReminderUri(uri: String?): CourseReminderTarget? {
         if (uri == null) return null
@@ -126,12 +127,22 @@ object DeepLinks {
         val epochDay = parts[1].toLongOrNull() ?: return null
         val slot = parts[2].toIntOrNull() ?: return null
         if (courseId <= 0L || slot < 0) return null
+        // epochDay 必须是合法的日期，且落在合理区间内 ——
+        // 否则 `LocalDate.ofEpochDay(...)`（下游 CourseReminderReceiver 会调）会抛
+        // DateTimeException，把接收器带崩。
+        if (epochDay < MIN_REMINDER_EPOCH_DAY || epochDay > MAX_REMINDER_EPOCH_DAY) return null
         return CourseReminderTarget(
             courseId = courseId,
             epochDay = epochDay,
             slot = slot,
         )
     }
+
+    /** 课程提醒闹钟的日期区间下界（1970-01-01） */
+    private val MIN_REMINDER_EPOCH_DAY: Long = LocalDate.of(1970, 1, 1).toEpochDay()
+
+    /** 课程提醒闹钟的日期区间上界（2100-12-31） */
+    private val MAX_REMINDER_EPOCH_DAY: Long = LocalDate.of(2100, 12, 31).toEpochDay()
 
     // ==================== Intent 解析（MainActivity 用） ====================
 

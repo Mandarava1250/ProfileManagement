@@ -291,9 +291,10 @@ class Migration_23_24Test {
     }
 
     @Test
-    fun `App 数据库版本已经升到 26`() {
-        // v26（Phase 30 P6 课表：调课 / 请假）之后，数据库版本是 26
-        assertEquals(26, APP_DATABASE_VERSION)
+    fun `App 数据库版本已经升到 28`() {
+        // v26（Phase 30 P6 课表：调课 / 请假）→ v27（Phase 31 3.2：event_exdates 排除日）
+        // → v28（Phase 31 3.3：记账金额改整数分）
+        assertEquals(28, APP_DATABASE_VERSION)
     }
 
     @Test

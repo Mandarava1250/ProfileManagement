@@ -47,6 +47,17 @@ interface HolidayDao {
     suspend fun clearAll(): Int
 
     /**
+     * Phase 31：删除指定年份的**所有**节假日行。
+     *
+     * 供 [HolidayPresetSyncer] 做「整年替换」用 ——
+     * 只有这样才能同时修掉「缺失的条目」和「多出来的错条目」。
+     *
+     * （只做增量补齐的话，已经写进去的错数据永远改不回来。）
+     */
+    @Query("DELETE FROM holidays WHERE year = :year")
+    suspend fun deleteByYear(year: Int): Int
+
+    /**
      * Phase 8 Sub-step 4 备份导出：整表快照。
      */
     @Query("SELECT * FROM holidays")

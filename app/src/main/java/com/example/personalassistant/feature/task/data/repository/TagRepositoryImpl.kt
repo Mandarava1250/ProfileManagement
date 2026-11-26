@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.task.data.local.TagDao
 import com.example.personalassistant.feature.task.data.local.TagEntity
@@ -43,7 +44,7 @@ class TagRepositoryImpl @Inject constructor(
         taskTagDao.observeTagsForTask(taskId).map { list -> list.map { it.toDomain() } }
 
     override fun searchTags(keyword: String): Flow<List<Tag>> =
-        tagDao.searchTags(keyword).map { list -> list.map { it.toDomain() } }
+        tagDao.searchTags(LikeEscape.contains(keyword)).map { list -> list.map { it.toDomain() } }
 
     // ===== 写操作 =====
 

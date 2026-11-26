@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.task.data.local.TagDao
 import com.example.personalassistant.feature.task.data.local.TagEntity
 import com.example.personalassistant.feature.task.data.local.TagWithCount
@@ -51,8 +52,8 @@ class FakeTagRepository : com.example.personalassistant.feature.task.domain.repo
     /** 全局搜索：按显示名子串匹配（去掉调用方包好的 % 通配符） */
     override fun searchTags(keyword: String): Flow<List<Tag>> =
         tagsState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
-            list.filter { it.displayName.contains(needle, ignoreCase = false) }
+            val needle = LikeEscape.contains(keyword)
+            list.filter { LikeEscape.matches(needle, it.displayName) }
                 .map { it.toDomain() }
         }
 

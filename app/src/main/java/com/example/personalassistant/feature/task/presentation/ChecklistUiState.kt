@@ -80,3 +80,26 @@ data class ChecklistDeleteNotice(
     val items: List<Task>,
     val promotedChildCount: Int = 0,
 )
+
+/**
+ * Phase 31：**写操作失败**提示。
+ *
+ * 以前清单页的十几处写操作都是裸 `runCatching { ... }` —— `runCatching` 会捕获**所有**异常，
+ * 没有 `onFailure` 就等于把异常**完全吞掉**：数据库写失败（磁盘满 / DB 锁 / 约束冲突）时
+ * 界面上什么都不会发生，用户点了「添加」以为加上了，其实根本没写进去。
+ *
+ * 现在失败会走这个出口，UI 弹一条 Snackbar 把话说明白。
+ *
+ * ## 为什么带一个自增 [id]
+ *
+ * `StateFlow` 只在值**变化**时才发射 —— 两条一模一样的错误消息（「添加清单项失败：…」）
+ * 会被去重，第二次失败就弹不出来了，用户以为程序卡住了。
+ * 带上 id 之后每次失败都是一个新对象，UI 一定看得到每一次。
+ *
+ * @param id 自增序号（每次失败 +1，保证 UI 的 `LaunchedEffect` 一定重新触发）
+ * @param message 面向用户的文案（动作名 + 失败原因）
+ */
+data class ChecklistError(
+    val id: Long,
+    val message: String,
+)

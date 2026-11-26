@@ -47,10 +47,19 @@ class ObserveAccountBalancesUseCase @Inject constructor(
                 AccountBalance(
                     accountId = account.id,
                     accountName = account.name,
+                    // ===== Phase 31 3.3：这里**不需要任何单位换算** =====
+                    // 四个分量已经全是「分」：
+                    // - 期初来自 [com.example.personalassistant.feature.profile.data.local.UserProfileEntity]
+                    //   （`initialBalance: Long`，单位：分）
+                    // - 收入 / 支出 / 净转入来自 [AccountBalanceSum]（三个字段都是 Long，单位：分）
+                    // 目标 [AccountBalance] 的四个字段也全是 Long（分）。
+                    // 两边同单位 → 直接赋值。
+                    // ⚠️ 以前这里套了一层 `yuanToCents(...)`：既套错了类型（Long 喂给 Double 参数），
+                    // 又会让余额凭空 ×100（3000 分 → 30 万分）。
                     initialBalance = account.initialBalance,
-                    income = sum?.income ?: 0.0,
-                    expense = sum?.expense ?: 0.0,
-                    transferNet = sum?.transferNet ?: 0.0,
+                    income = sum?.income ?: 0L,
+                    expense = sum?.expense ?: 0L,
+                    transferNet = sum?.transferNet ?: 0L,
                 )
             }
     }

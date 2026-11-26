@@ -2,6 +2,10 @@ package com.example.personalassistant.feature.finance.presentation.budget
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.utils.AmountParseResult
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.money.yuanToCents
+import com.example.personalassistant.core.utils.AmountParser
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
@@ -193,9 +197,9 @@ class BudgetViewModel @Inject constructor(
             CategoryBudgetRow(
                 categoryId = category.id,
                 categoryName = category.name,
-                amountText = drafts[category.id] ?: p?.budgetAmount?.let { formatAmount(it) }.orEmpty(),
-                spentAmount = p?.spentAmount ?: 0.0,
-                budgetAmount = p?.budgetAmount,
+                amountText = drafts[category.id] ?: p?.budgetAmount?.let { formatAmount(centsToYuan(it)) }.orEmpty(),
+                spentAmount = centsToYuan(p?.spentAmount ?: 0L),
+                budgetAmount = p?.budgetAmount?.let { centsToYuan(it) },
             )
         }
     }.stateIn(
@@ -334,10 +338,10 @@ class BudgetViewModel @Inject constructor(
         when (intent) {
             is Intent.LoadFromPersisted -> _editing.value = if (intent.budget != null) {
                 UiState(
-                    totalAmountText = intent.budget.totalAmount.toString().trimEnd('0').trimEnd('.'),
+                    totalAmountText = centsToYuan(intent.budget.totalAmount).toString().trimEnd('0').trimEnd('.'),
                     isAutoRefresh = intent.budget.isAutoRefresh,
                     carryOverEnabled = intent.budget.carryOverEnabled,
-                    warningThresholdText = formatThreshold(intent.budget.warningThreshold),
+                    warningThresholdText = formatThreshold(centsToYuan(intent.budget.warningThreshold)),
                 )
             } else {
                 UiState.empty()
@@ -350,14 +354,21 @@ class BudgetViewModel @Inject constructor(
 
             is Intent.Save -> {
                 val s = _editing.value
-                val amount = s.totalAmountText.toDoubleOrNull()
-                if (amount == null) {
-                    // B 修复：非法金额给 Warning，不再 silently return
-                    _feedback.value = Feedback.Warning("金额格式不对，请输入有效数字")
-                    return
+                // 统一走 AmountParser：挡 NaN / Infinity / 超上限 / 负数，
+                // 失败时给**可见文案**（旧实现只判 null，负数总额度能一路落库）
+                val amount = when (val r = AmountParser.parseWithMessage(s.totalAmountText)) {
+                    is AmountParseResult.Ok -> r.value
+                    is AmountParseResult.Invalid -> {
+                        _feedback.value = Feedback.Warning(r.message)
+                        return
+                    }
                 }
                 // B 修复：空字符串 / 解析失败 ⇒ null（语义：未设置警告阈值）
-                val threshold = s.warningThresholdText.toDoubleOrNull()
+                // 阈值是比例不是金额，所以只挡非有限值，不套金额上限
+                val threshold = s.warningThresholdText.trim()
+                    .takeIf { it.isNotEmpty() }
+                    ?.toDoubleOrNull()
+                    ?.takeIf { it.isFinite() }
                 // C：save 透传当前选中的 yearMonth，而不是固定的当月
                 val ym = yearMonth.value
                 viewModelScope.launch {
@@ -374,10 +385,10 @@ class BudgetViewModel @Inject constructor(
                     runCatching {
                         setMonthlyBudget(
                             yearMonth = ym,
-                            totalAmount = amount,
+                            totalAmount = yuanToCents(amount),
                             isAutoRefresh = s.isAutoRefresh,
                             carryOverEnabled = s.carryOverEnabled,
-                            warningThreshold = threshold,
+                            warningThreshold = threshold?.let { yuanToCents(it) },
                         )
                     }.onSuccess {
                         _feedback.value = if (categoryError != null) {
@@ -411,11 +422,14 @@ class BudgetViewModel @Inject constructor(
             val amount = if (trimmed.isEmpty()) {
                 0.0
             } else {
-                trimmed.toDoubleOrNull() ?: return "「$text」不是有效数字"
+                // allowNegative = true：负数要单独给「分类预算不能是负数」这句文案，
+                // 不能和「不是有效数字」混在一起。Infinity / NaN 在这里被挡掉。
+                AmountParser.parse(trimmed, allowNegative = true)
+                    ?: return "「$text」不是有效数字"
             }
             if (amount < 0.0) return "分类预算不能是负数"
             try {
-                setCategoryBudget(categoryId, ym, amount)
+                setCategoryBudget(categoryId, ym, yuanToCents(amount))
             } catch (e: Exception) {
                 return "写入失败：${e.message ?: "未知错误"}"
             }
@@ -449,11 +463,13 @@ class BudgetViewModel @Inject constructor(
             )
         }
 
-        val canSave: Boolean get() {
-            val amount = totalAmountText.toDoubleOrNull() ?: return false
-            if (amount < 0.0) return false
-            return true
-        }
+        /**
+         * 能不能保存。
+         *
+         * 与 [Intent.Save] 的校验**必须用同一套判定** ——
+         * 以前这里判了负数、save 里没判，于是按钮能点、负数额度真的落库。
+         */
+        val canSave: Boolean get() = AmountParser.parse(totalAmountText) != null
     }
 
     /**

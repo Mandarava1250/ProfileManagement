@@ -131,7 +131,13 @@ class DailyAutoBackupWorker @AssistedInject constructor(
             val outputStream = resolver.openOutputStream(newFileUri)
                 ?: return BackupResult.Failure(BackupError.IO_ERROR, "无法打开备份文件输出流")
 
-            val result = outputStream.use { os -> exporter.export(payload, os, encryption) }
+            val result = try {
+                outputStream.use { os -> exporter.export(payload, os, encryption) }
+            } finally {
+                // Phase 31：口令用完立刻擦掉，别在内存里留到 GC。
+                // 导出器**不会**替我们擦（那是调用方的缓冲区，导出器无权改）。
+                (encryption as? BackupEncryption.Passphrase)?.wipe()
+            }
             if (result is BackupResult.Failure) {
                 // 导出失败时把已经建出来的空文件删掉 —— 留个 0 字节的 .zip 在目录里
                 // 会让用户以为「备份成功了但内容是空的」。

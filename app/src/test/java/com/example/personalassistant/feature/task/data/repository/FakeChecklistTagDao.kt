@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.task.data.local.TagDao
 import com.example.personalassistant.feature.task.data.local.TagEntity
 import com.example.personalassistant.feature.task.data.local.TagWithCount
@@ -46,8 +47,8 @@ class FakeChecklistTagDao : TagDao {
 
     /** 全局搜索：按显示名子串匹配（去掉调用方包好的 % 通配符） */
     override fun searchTags(keyword: String): Flow<List<TagEntity>> {
-        val needle = keyword.removePrefix("%").removeSuffix("%")
-        return tagsState.map { list -> list.filter { it.displayName.contains(needle, ignoreCase = false) } }
+        val needle = LikeEscape.contains(keyword)
+        return tagsState.map { list -> list.filter { LikeEscape.matches(needle, it.displayName) } }
     }
 
     override suspend fun getAllTags(): List<TagEntity> = tagsState.value

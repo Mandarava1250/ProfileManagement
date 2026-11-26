@@ -53,10 +53,12 @@ class TransferSheetContentTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-    private val target1 = TransferAccountOption(2L, "旅行账本", 300.0)
-    private val target2 = TransferAccountOption(3L, "储蓄卡", 5000.0)
+    // Phase 31 3.3：[TransferAccountOption.balance] 是**分**（Long）——
+    // 300.0 元 = 30000 分。UI 渲染时自己 centsToYuan 转回元。
+    private val target1 = TransferAccountOption(2L, "旅行账本", 30000L)
+    private val target2 = TransferAccountOption(3L, "储蓄卡", 500000L)
 
-    /** 现算金额文案，避免与 NumberFormat 的千分位规则脱节 */
+    /** 现算金额文案，避免与 NumberFormat 的千分位规则脱节（入参是**元**） */
     private fun money(v: Double) = MoneyFormat.formatPlain(v)
 
     private fun setContent(
@@ -86,6 +88,7 @@ class TransferSheetContentTest {
     ) = TransferFormState(
         targets = targets,
         fromName = "默认账户",
+        // fromBalance 是**元**（UI 口径），不是分
         fromBalance = 1000.0,
         amountText = amountText,
         targetId = targetId,
@@ -188,18 +191,19 @@ class TransferSheetContentTest {
                 AccountBalance(
                     accountId = 1L,
                     accountName = "默认账户",
-                    initialBalance = 1000.0,
-                    income = 0.0,
-                    expense = 0.0,
-                    transferNet = 0.0,
+                    // Phase 31 3.3：领域模型 [AccountBalance] 的金额是**分**（Long）
+                    initialBalance = 100000L,
+                    income = 0L,
+                    expense = 0L,
+                    transferNet = 0L,
                 ),
                 AccountBalance(
                     accountId = 2L,
                     accountName = "旅行账本",
-                    initialBalance = 300.0,
-                    income = 0.0,
-                    expense = 0.0,
-                    transferNet = 0.0,
+                    initialBalance = 30000L,
+                    income = 0L,
+                    expense = 0L,
+                    transferNet = 0L,
                 ),
             ),
             currentAccountId = 1L,

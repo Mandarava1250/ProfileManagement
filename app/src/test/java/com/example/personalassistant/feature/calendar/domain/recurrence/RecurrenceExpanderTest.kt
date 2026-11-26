@@ -79,10 +79,8 @@ class RecurrenceExpanderTest {
         assertEquals(LocalDate.of(2026, 10, 16), result[3])
     }
 
-    // KNOWN LIMITATION: WEEKLY interval>1 + BYDAY has not been fully implemented yet.
-    // Currently returns every matching weekday in the range, ignoring interval.
-    // Full RFC 5545 would emit weekdays only in selected weeks (week 0, interval, 2*interval, ...).
-    // TODO: implement week-selection logic for interval-aware BYDAY.
+    // Phase 31：WEEKLY interval>1 + BYDAY 的语义**已实现**（见文件末尾的专项用例）：
+    // 锚点所在周 = 第 0 周，每 interval 周命中一次，BYDAY 列的是该周期内的星期几。
 
     // ===== MONTHLY =====
 
@@ -119,8 +117,8 @@ class RecurrenceExpanderTest {
         assertEquals(4, result.size)
     }
 
-    // KNOWN LIMITATION: MONTHLY interval>1 + BYMONTHDAY has not been fully implemented yet.
-    // See WEEKLY interval>1 + BYDAY note above.
+    // Phase 31：MONTHLY interval>1 + BYMONTHDAY 的语义**已实现**（见文件末尾的专项用例）：
+    // 每 interval 个月命中一次，BYMONTHDAY 列的是该月内的号数。
 
     // ===== YEARLY =====
 
@@ -249,5 +247,312 @@ class RecurrenceExpanderTest {
         val result = RecurrenceExpander.expand(start, rule, LocalDate.of(2027, 1, 1))
         // 安全上限 366，应该不会无限增长
         assertTrue(result.size <= 366)
+    }
+
+    // ===== Phase 31：INTERVAL 语义（WEEKLY + BYDAY / MONTHLY + BYMONTHDAY） =====
+
+    @Test
+    fun `weekly interval 2 with BYDAY only hits every other week`() {
+        // 锚点 2026-09-07（周一），wkst=MONDAY → 第 0 周 = 9/7~9/13
+        // INTERVAL=2 → 只有第 0、2、4… 周命中（以前是每一个周一 / 周三都命中）
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            interval = 2,
+            byDay = setOf(WeekDay.MONDAY, WeekDay.WEDNESDAY),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 9, 7),
+            rule,
+            LocalDate.of(2026, 10, 19),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 9, 7),
+                LocalDate.of(2026, 9, 9),
+                LocalDate.of(2026, 9, 21),
+                LocalDate.of(2026, 9, 23),
+                LocalDate.of(2026, 10, 5),
+                LocalDate.of(2026, 10, 7),
+                LocalDate.of(2026, 10, 19),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `monthly interval 2 with BYMONTHDAY hits every other month`() {
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.MONTHLY,
+            interval = 2,
+            byMonthDay = setOf(15),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 1, 15),
+            rule,
+            LocalDate.of(2026, 7, 31),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 1, 15),
+                LocalDate.of(2026, 3, 15),
+                LocalDate.of(2026, 5, 15),
+                LocalDate.of(2026, 7, 15),
+            ),
+            result,
+        )
+    }
+
+    // ===== Phase 31：月末漂移 =====
+
+    @Test
+    fun `monthly on the 31st skips months without a 31st`() {
+        // 以前 1/31 → 2/28 → 3/28 越漂越远，之后再也回不到 31 号
+        val rule = RecurrenceRule(freq = RecurrenceFreq.MONTHLY)
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 1, 31),
+            rule,
+            LocalDate.of(2026, 7, 31),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 1, 31),
+                LocalDate.of(2026, 3, 31),
+                LocalDate.of(2026, 5, 31),
+                LocalDate.of(2026, 7, 31),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `yearly on Feb 29 skips non-leap years`() {
+        val rule = RecurrenceRule(freq = RecurrenceFreq.YEARLY)
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2024, 2, 29),
+            rule,
+            LocalDate.of(2028, 12, 31),
+        )
+        assertEquals(
+            listOf(LocalDate.of(2024, 2, 29), LocalDate.of(2028, 2, 29)),
+            result,
+        )
+    }
+
+    // ===== Phase 31：BYSETPOS 的候选集范围 =====
+
+    @Test
+    fun `yearly BYSETPOS picks the last Friday of the year`() {
+        // 以前候选集固定在「月内」取 → 每年冒出 12 个「当月最后一个周五」
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.YEARLY,
+            byDay = setOf(WeekDay.FRIDAY),
+            bySetPos = setOf(-1),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 1, 1),
+            rule,
+            LocalDate.of(2028, 12, 31),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 12, 25),
+                LocalDate.of(2027, 12, 31),
+                LocalDate.of(2028, 12, 29),
+            ),
+            result,
+        )
+    }
+
+    // ===== Phase 31：BYDAY 序号前缀 =====
+
+    @Test
+    fun `monthly BYDAY ordinal 1 is the first Monday of the month`() {
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.MONTHLY,
+            byDay = setOf(WeekDay.MONDAY),
+            byDayOrdinals = mapOf(WeekDay.MONDAY to 1),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 9, 1),
+            rule,
+            LocalDate.of(2026, 12, 31),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 9, 7),
+                LocalDate.of(2026, 10, 5),
+                LocalDate.of(2026, 11, 2),
+                LocalDate.of(2026, 12, 7),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `monthly BYDAY ordinal -1 is the last Friday of the month`() {
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.MONTHLY,
+            byDay = setOf(WeekDay.FRIDAY),
+            byDayOrdinals = mapOf(WeekDay.FRIDAY to -1),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 9, 1),
+            rule,
+            LocalDate.of(2026, 12, 31),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 9, 25),
+                LocalDate.of(2026, 10, 30),
+                LocalDate.of(2026, 11, 27),
+                LocalDate.of(2026, 12, 25),
+            ),
+            result,
+        )
+    }
+
+    // ===== Phase 31：EXDATE =====
+
+    @Test
+    fun `exDates remove the excluded occurrence`() {
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            // ⚠️ COUNT=3 是这条用例的**关键**，别把它删了。
+            //
+            // recurrence set = 9/7、9/14、9/21（COUNT=3 就这么多），EXDATE 再从这 3 次里
+            // 剔掉 9/14 → 实际只出现 2 次（RFC 5545：COUNT 作用于 recurrence set，
+            // EXDATE 在其后剔除）。所以期望值是 2 个，而不是 3 个。
+            //
+            // 反过来看：**没有 COUNT** 时规则会一直排到窗口末尾（9/28），
+            // 那样结果就该是 3 个 —— 见下面那条 `exDates remove the excluded occurrence without COUNT`。
+            count = 3,
+            byDay = setOf(WeekDay.MONDAY),
+            exDates = setOf(LocalDate.of(2026, 9, 14)),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 9, 7),
+            rule,
+            LocalDate.of(2026, 9, 28),
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 21)),
+            result,
+        )
+    }
+
+    @Test
+    fun `exDates remove the excluded occurrence without COUNT`() {
+        // 没有 COUNT：窗口内的每个周一都是 occurrence，被排除的那天照样消失。
+        // 这里排除 9/28（窗口最后一天）—— 它不该出现在结果里。
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            byDay = setOf(WeekDay.MONDAY),
+            exDates = setOf(LocalDate.of(2026, 9, 28)),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 9, 7),
+            rule,
+            LocalDate.of(2026, 9, 28),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 9, 7),
+                LocalDate.of(2026, 9, 14),
+                LocalDate.of(2026, 9, 21),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `exDate does not give back a COUNT slot`() {
+        // COUNT=3 的 set 是 9/7、9/14、9/21；排除 9/7 后只剩 2 次 ——
+        // 排除**不会**让第 4 次（9/28）补进来（COUNT 作用于 set，EXDATE 在其后剔除）
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            count = 3,
+            byDay = setOf(WeekDay.MONDAY),
+            exDates = setOf(LocalDate.of(2026, 9, 7)),
+        )
+        val result = RecurrenceExpander.expand(
+            LocalDate.of(2026, 9, 7),
+            rule,
+            LocalDate.of(2026, 9, 28),
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 9, 14), LocalDate.of(2026, 9, 21)),
+            result,
+        )
+    }
+
+    // ===== Phase 31：窗口展开（查询层用） =====
+
+    @Test
+    fun `expandInRange returns only occurrences inside the window`() {
+        // 锚点在两年前 —— 窗口之前的 occurrence 不收集（但照样计入 COUNT）
+        val rule = RecurrenceRule.daily()
+        val result = RecurrenceExpander.expandInRange(
+            anchor = LocalDate.of(2024, 1, 1),
+            rule = rule,
+            rangeStart = LocalDate.of(2026, 9, 7),
+            rangeEnd = LocalDate.of(2026, 9, 9),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 9, 7),
+                LocalDate.of(2026, 9, 8),
+                LocalDate.of(2026, 9, 9),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `expandInRange drops excluded occurrences inside the window`() {
+        // 窗口里的 9/8 被排除 → 不出现在结果里；
+        // 窗口外的 2024/1/2 也被排除，但那天本来就不会被收集，所以看不出差别
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.DAILY,
+            exDates = setOf(
+                LocalDate.of(2026, 9, 8),
+                LocalDate.of(2024, 1, 2),
+            ),
+        )
+        val result = RecurrenceExpander.expandInRange(
+            anchor = LocalDate.of(2024, 1, 1),
+            rule = rule,
+            rangeStart = LocalDate.of(2026, 9, 7),
+            rangeEnd = LocalDate.of(2026, 9, 9),
+        )
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 9, 7),
+                LocalDate.of(2026, 9, 9),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `expandInRange counts occurrences before the window against COUNT`() {
+        // COUNT=3 的 set 是 9/7、9/14、9/21；窗口从 9/14 开始 → 只收集到 9/14、9/21。
+        // 9/7 在窗口之前：它**只计数不收集**，但照样占了 COUNT 的一个名额 ——
+        // 所以第 4 次（9/28）不会出现（哪怕 9/7 正好是被排除的那天）。
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            count = 3,
+            byDay = setOf(WeekDay.MONDAY),
+            exDates = setOf(LocalDate.of(2026, 9, 7)),
+        )
+        val result = RecurrenceExpander.expandInRange(
+            anchor = LocalDate.of(2026, 9, 7),
+            rule = rule,
+            rangeStart = LocalDate.of(2026, 9, 14),
+            rangeEnd = LocalDate.of(2026, 9, 28),
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 9, 14), LocalDate.of(2026, 9, 21)),
+            result,
+        )
     }
 }

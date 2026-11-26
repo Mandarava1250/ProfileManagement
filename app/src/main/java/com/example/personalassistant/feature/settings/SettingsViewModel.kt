@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.backup.crypto.BackupEncryption
 import com.example.personalassistant.core.backup.crypto.BackupEncryptionMode
 import com.example.personalassistant.core.backup.crypto.BackupPassphraseStore
 import com.example.personalassistant.core.backup.di.BackupWorkerScheduler
@@ -345,15 +346,32 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * 占位同步：调 [HolidaySyncGateway] 触发（Stub 实现只 toast「网络同步暂未启用」）。
+     * 触发节假日数据同步。
      *
-     * Phase 8 Sub-step 8 范围:UI 入口已通,网络实现在未来 sub-step 接入。
+     * ## Phase 31：不再谎报成功
+     *
+     * 修复前的实现（`StubHolidaySyncGateway` 恒返回 `true`）会让这里
+     * 显示「节假日数据已同步（$year）」——但**一个字节都没同步**。
+     * 用户看到成功提示却发现新一年的假期数据没出现，只能怀疑 App 坏了。
+     *
+     * 现在 [StubHolidaySyncGateway] 如实返回 `false`。
+     * 这里据此显示「网络同步暂未启用（当前仅含预置数据）」——
+     * 这是一个**准确**的描述：预置数据是真的有，只是没有联网拉取新数据。
+     *
+     * 未来接上真网络实现后，`sync` 返回 `true` 会自动走「已同步」分支，
+     * 文案不需要再改。
      */
     fun triggerHolidaySync() {
         val year = _syncPromptYear.value ?: return
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { holidayRepository.syncHolidaysForYear(year) }
-            _statusMessage.value = if (ok) "节假日数据已同步（$year）" else "同步失败,稍后重试"
+            _statusMessage.value = if (ok) {
+                "节假日数据已同步（$year）"
+            } else {
+                // 如实告知：不是「失败」，而是「这个能力还没接上」。
+                // 用户能据此判断：预置数据仍可用，不必反复点。
+                "网络同步暂未启用，当前仅有预置数据"
+            }
             _syncPromptYear.value = null
         }
     }
@@ -470,7 +488,13 @@ class SettingsViewModel @Inject constructor(
             // Phase 30 P7.1：按当前加密设置导出。
             // ⚠️ 拿不到密钥时 exporter 会直接失败（不会退化成明文备份）。
             val encryption = passphraseStore.currentEncryption()
-            val result = withContext(Dispatchers.IO) { exporter.export(payload, outputStream, encryption) }
+            val result = try {
+                withContext(Dispatchers.IO) { exporter.export(payload, outputStream, encryption) }
+            } finally {
+                // Phase 31：口令用完立刻擦掉，别在内存里留到 GC。
+                // 导出器**不会**替我们擦（那是调用方的缓冲区，导出器无权改）。
+                (encryption as? BackupEncryption.Passphrase)?.wipe()
+            }
             when (result) {
                 is BackupResult.Success -> {
                     repository.setLastBackupAt(System.currentTimeMillis())

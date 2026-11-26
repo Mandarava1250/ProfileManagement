@@ -72,8 +72,8 @@ class GetMonthlyReportUseCase @Inject constructor(
                     MonthlyReport(
                         yearMonth = yearMonth,
                         budget = budgetEntity?.toDomain(),
-                        totalExpense = expense ?: 0.0,
-                        totalIncome = income ?: 0.0,
+                        totalExpense = expense ?: 0L,
+                        totalIncome = income ?: 0L,
                         expenseByCategory = byCategory.map { it.toDomain() },
                         monthExpenseTrend = trend.map { it.toDomain() },
                     )

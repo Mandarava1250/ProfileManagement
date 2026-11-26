@@ -120,6 +120,93 @@ object WeeksRule {
         }
     }
 
+    /**
+     * 两份周次规则的**公共周次**（Phase 31 2.5）
+     *
+     * 冲突检测的**必要条件**：两份规则必须有公共周次才可能撞上。
+     * 「1-8 周」和「9-16 周」一次都没同时上过 → 公共周次为空 → 不算冲突。
+     *
+     * ## 语义
+     *
+     * | a | b | 公共周次 |
+     * |---|---|---|
+     * | 全学期 | 全学期 | 全学期（无界） |
+     * | 全学期 | `1-8` | `1-8` |
+     * | `1-8` | `1-8,10-16` | `1-8` |
+     * | `1-8` | `9-16` | 空（不冲突） |
+     * | `1,3,5` | `3-7` | `3,5` |
+     *
+     * ⚠️ 解析口径与 [appliesToWeek] / [decode] **完全一致**：
+     * 解析不了的片段整段丢弃（不抛异常），空 / null 规则 = 全学期。
+     *
+     * @param a 第一份规则串；null / 空串 = 全学期
+     * @param b 第二份规则串；null / 空串 = 全学期
+     */
+    fun overlap(a: String?, b: String?): WeeksOverlap {
+        val aIsAll = a.isNullOrBlank()
+        val bIsAll = b.isNullOrBlank()
+        // 两边都是全学期 → 交集是全学期（无界）
+        if (aIsAll && bIsAll) return WeeksOverlap(wholeSemester = true)
+        // 一边全学期 → 交集就是另一边
+        if (aIsAll) return WeeksOverlap(segments = segmentsOf(b))
+        if (bIsAll) return WeeksOverlap(segments = segmentsOf(a))
+        val aSegments = segmentsOf(a)
+        val bSegments = segmentsOf(b)
+        val intersections = aSegments.flatMap { x ->
+            bSegments.mapNotNull { y -> intersect(x, y) }
+        }
+        return WeeksOverlap(segments = mergeSegments(intersections))
+    }
+
+    /**
+     * 把规则串拆成若干段**连续周**（升序）
+     *
+     * 与 [appliesToWeek] 同样的容错：解析不了的片段整段丢弃。
+     * 空 / null 规则 → 空列表（调用方要先判「是不是全学期」）。
+     */
+    private fun segmentsOf(rule: String?): List<IntRange> {
+        if (rule.isNullOrBlank()) return emptyList()
+        val segments = mutableListOf<IntRange>()
+        rule.split(',').forEach { rawPart ->
+            val token = rawPart.trim()
+            if (token.isEmpty()) return@forEach
+            if (token.contains('-')) {
+                val bounds = token.split('-')
+                val from = bounds.getOrNull(0)?.trim()?.toIntOrNull() ?: return@forEach
+                val to = bounds.getOrNull(1)?.trim()?.toIntOrNull() ?: return@forEach
+                if (to >= from) segments += from..to
+            } else {
+                token.toIntOrNull()?.let { if (it > 0) segments += it..it }
+            }
+        }
+        return segments.sortedBy { it.first }
+    }
+
+    /** 两段周次的交集（无交集 → null） */
+    private fun intersect(x: IntRange, y: IntRange): IntRange? {
+        val from = maxOf(x.first, y.first)
+        val to = minOf(x.last, y.last)
+        return if (from <= to) from..to else null
+    }
+
+    /** 把若干段合并成**互不重叠且不相邻**的段（1-3 与 4-6 → 1-6） */
+    private fun mergeSegments(ranges: List<IntRange>): List<IntRange> {
+        if (ranges.isEmpty()) return emptyList()
+        val sorted = ranges.sortedBy { it.first }
+        val merged = mutableListOf<IntRange>()
+        var current = sorted.first()
+        for (range in sorted.drop(1)) {
+            if (range.first <= current.last + 1) {
+                current = current.first..maxOf(current.last, range.last)
+            } else {
+                merged += current
+                current = range
+            }
+        }
+        merged += current
+        return merged
+    }
+
     /** 全部周次（1..maxWeek）—— 对应弹窗里的「全选」 */
     fun all(maxWeek: Int): Set<Int> = (1..maxWeek.coerceAtLeast(0)).toSet()
 

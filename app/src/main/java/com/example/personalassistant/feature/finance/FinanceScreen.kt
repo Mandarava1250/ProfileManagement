@@ -54,6 +54,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.share.CsvExportPayload
 import com.example.personalassistant.core.share.ShareChoiceDialog
 import com.example.personalassistant.core.share.ShareLauncher
@@ -623,9 +624,11 @@ private fun FinanceContent(
         item(key = "daily-pool") {
             DailyPoolCard(
                 result = todayRemaining,
-                monthBudget = uiState.monthBudget?.totalAmount,
+                // 月度预算是领域层的整数「分」，DailyPoolCard 是 UI 组件（约定用「元」）
+                // → 在边界上换算，组件内部所有金额都还是同一个单位。
+                monthBudget = uiState.monthBudget?.totalAmount?.let { centsToYuan(it) },
                 monthExpense = uiState.monthExpense,
-                warningThreshold = uiState.monthBudget?.warningThreshold ?: 0.0,
+                warningThreshold = centsToYuan(uiState.monthBudget?.warningThreshold ?: 0L),
                 onToggleMode = onToggleRemainingMode,
             )
         }

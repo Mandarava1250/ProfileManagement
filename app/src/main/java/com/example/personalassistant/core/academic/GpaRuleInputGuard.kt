@@ -39,14 +39,31 @@ object GpaRuleInputGuard {
     /**
      * 解析「≥分数」输入
      *
+     * - 小数输入（`89.5`）按数值解析后**截断**为 89
      * - 非数字字符直接丢掉（数字键盘也挡不住粘贴）
      * - 最多 3 位（百分制分数用不了更多）
      * - 夹到 [MIN_SCORE_RANGE]
      *
+     * ## 为什么小数要先按数值解析
+     *
+     * 旧实现是「过滤掉所有非数字字符」：`"89.5"` → `"895"` → 夹到上限 → **100**。
+     * 用户写的是 89.5 分，系统悄悄记成 100 分 —— 静默改写用户输入，
+     * 而且 100 分在百分制里是满分，直接影响绩点。
+     *
+     * 所以先试「整个串是不是一个合法数字」：是就按数值截断；
+     * 不是（粘贴进来的杂字符）才退回「过滤数字」的兜底。
+     *
      * @return 合法下限；输入为空（用户正在清空）时返回 null
      */
     fun parseMinScore(text: String): Int? {
-        val digits = text.filter { it.isDigit() }.take(3)
+        val trimmed = text.trim()
+        val numeric = trimmed.toDoubleOrNull()
+        if (numeric != null) {
+            if (!numeric.isFinite()) return null
+            return numeric.toInt().coerceIn(MIN_SCORE_RANGE)
+        }
+        // 兜底：粘贴进来的杂字符（如 "9a0"）沿用「过滤数字」的行为
+        val digits = trimmed.filter { it.isDigit() }.take(3)
         if (digits.isEmpty()) return null
         return digits.toIntOrNull()?.coerceIn(MIN_SCORE_RANGE)
     }
@@ -56,29 +73,40 @@ object GpaRuleInputGuard {
      *
      * 绩点必须 ≥ 0（负绩点没有意义）。
      *
-     * @return 合法绩点；输入为空、无法解析、或为负时返回 null
+     * ## 为什么必须显式挡 `isFinite()`
+     *
+     * Kotlin 的 `toDoubleOrNull()` **接受** `"NaN"` / `"Infinity"` / `"-Infinity"`
+     * 并返回对应的浮点值（而不是 null）—— 它底层是 `Double.parseDouble`。
+     * 于是 `"Infinity".toDoubleOrNull()` 得到 `Infinity`，
+     * 而 `Infinity >= 0.0` 成立 → 一个无限大的绩点会被**放行**，
+     * 落进 GPA 计算后污染整个学期的平均绩点。
+     *
+     * @return 合法绩点；输入为空、无法解析、为负、或非有限值时返回 null
      */
     fun parseGradePoint(text: String): Double? =
-        text.toDoubleOrNull()?.takeIf { it >= 0.0 }
+        text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
 
     /**
      * 解析「最高绩点」输入
      *
      * 必须 > 0 —— [GpaRule] 的 `require(scaleMax > 0.0)` 挡的就是 0 和负数。
+     * 同 [parseGradePoint]：`Infinity` 必须在这里挡掉。
      *
-     * @return 合法最高绩点；输入为空、无法解析、或 ≤ 0 时返回 null
+     * @return 合法最高绩点；输入为空、无法解析、≤ 0 或非有限值时返回 null
      */
     fun parseScaleMax(text: String): Double? =
-        text.toDoubleOrNull()?.takeIf { it > 0.0 }
+        text.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
     /**
      * 解析「最低绩点」输入
      *
      * 必须落在 [0, scaleMax] —— [GpaRule] 的 `require(scaleMin in 0.0..scaleMax)` 挡的就是它。
+     * 同 [parseGradePoint]：`Infinity` 必须在这里挡掉（`coerceIn` 对 Infinity 不报错，
+     * 会把它夹到 scaleMax，看起来"正常"—— 但输入本身是非法的）。
      *
      * @param scaleMax 当前最高绩点（上限）
-     * @return 合法最低绩点；输入为空或无法解析时返回 null
+     * @return 合法最低绩点；输入为空、无法解析或非有限值时返回 null
      */
     fun parseScaleMin(text: String, scaleMax: Double): Double? =
-        text.toDoubleOrNull()?.coerceIn(0.0, scaleMax)
+        text.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, scaleMax)
 }

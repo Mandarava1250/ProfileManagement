@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.example.personalassistant.core.backup.di.AttachmentCleanupScheduler
+import com.example.personalassistant.core.holiday.data.HolidayPresetSyncer
 import com.example.personalassistant.core.utils.CrashLogger
 import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.feature.finance.domain.usecase.RefreshDailyPoolUseCase
@@ -43,6 +44,15 @@ class PersonalAssistantApp : Application(), Configuration.Provider {
     @Inject lateinit var attachmentCleanupScheduler: AttachmentCleanupScheduler
 
     /**
+     * Phase 31：节假日预置数据的幂等同步。
+     *
+     * 修复前预置数据只在数据库**首次创建**时 seed 一次，
+     * 已装用户升级后拿不到修正后的数据（比如 2026 春节块错位一天、少两天）。
+     * 每次启动同步一次，保证库里的数据始终跟当前版本的预置数据一致。
+     */
+    @Inject lateinit var holidayPresetSyncer: HolidayPresetSyncer
+
+    /**
      * 应用级 IO scope，用于 onCreate 的后台触发。
      * SupervisorJob 让单个协程失败不影响整个 App 启动。
      */
@@ -55,6 +65,7 @@ class PersonalAssistantApp : Application(), Configuration.Provider {
         CrashLogger.install(this)
         createNotificationChannels()
         bootstrapFinance()
+        syncHolidayPresets()
 
         // Phase 9 9b B1：调度附件清理周期任务（24h 周期，KEEP 策略）。
         // 同步调用：内部只构造 Constraints + PeriodicWorkRequest + enqueueUniquePeriodicWork，
@@ -75,6 +86,24 @@ class PersonalAssistantApp : Application(), Configuration.Provider {
             } catch (e: Exception) {
                 // 不阻断 App 启动；下次 Worker 触发或用户进 Finance tab 时再试
                 Log.w(TAG, "bootstrapFinance failed: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * Phase 31：同步节假日预置数据（幂等）。
+     *
+     * 放在 App 启动而不是 DatabaseCallback.onCreate ——
+     * 后者只在数据库**首次创建**时触发，已装用户拿不到修正后的数据。
+     */
+    private fun syncHolidayPresets() {
+        appScope.launch {
+            try {
+                val count = holidayPresetSyncer.sync()
+                Log.i(TAG, "🗓️ App.onCreate: holiday presets synced ($count rows)")
+            } catch (e: Exception) {
+                // 不阻断 App 启动：节假日数据缺失只是「不避让」，比崩溃好得多
+                Log.w(TAG, "syncHolidayPresets failed: ${e.message}", e)
             }
         }
     }

@@ -23,6 +23,11 @@ import java.io.File
  * 1. **绝对路径 → 相对路径**（导出侧）
  * 2. **相对路径 → 绝对路径**（导入侧）与**新老备份分流**
  * 3. **路径穿越防护**（备份是外部输入）
+ *
+ * ## Phase 31 3.3：流水金额是**分**
+ *
+ * [TransactionEntity.amount] 是整数「分」列 —— fixture 里的 `1200L` 就是 12.0 元。
+ * 这一层测的是路径，金额只是个陪跑的 payload，**但类型必须对**，否则编译不过。
  */
 class BackupFilePathsTest {
 
@@ -138,7 +143,7 @@ class BackupFilePathsTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -152,7 +157,10 @@ class BackupFilePathsTest {
         assertEquals("files/attachments/a.jpg", relative.transactions.single().attachmentUri)
         assertEquals("files/avatars/b.jpg", relative.userProfiles.single().avatarUri)
         // 其它字段一个都不许动
-        assertEquals(12.0, relative.transactions.single().amount, 0.0001)
+        // Phase 31 3.3：金额是整数**分**（Long）—— Long 没有「带 delta」的重载，直接比。
+        // 期望值用 1200L（= 12.00 元），与上面构造时写进去的 amount 同值：
+        // 这条断言守的是「路径换算不许顺手改金额」，不是金额的换算规则。
+        assertEquals(1200L, relative.transactions.single().amount)
         assertEquals("伙伴", relative.userProfiles.single().name)
     }
 
@@ -165,7 +173,7 @@ class BackupFilePathsTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -195,7 +203,7 @@ class BackupFilePathsTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -219,7 +227,7 @@ class BackupFilePathsTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -242,7 +250,7 @@ class BackupFilePathsTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,
@@ -267,7 +275,7 @@ class BackupFilePathsTest {
             transactions = listOf(
                 TransactionEntity(
                     id = 1L,
-                    amount = 12.0,
+                    amount = 1200L,
                     type = 0,
                     categoryId = 1L,
                     date = 1_700_000_000_000L,

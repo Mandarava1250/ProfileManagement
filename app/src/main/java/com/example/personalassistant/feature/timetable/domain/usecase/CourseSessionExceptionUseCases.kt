@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.timetable.domain.usecase
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionExceptionType
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
+import com.example.personalassistant.feature.timetable.domain.util.toLocalStartOfDayMillis
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 
@@ -51,6 +52,19 @@ class ObserveCourseSessionExceptionsUseCase @Inject constructor(
  * 「改期」而没有目标日期，语义上等于「那天不上」——
  * 与其抛异常让整个页面崩掉，不如按停课处理。
  * 这个降级写在用例里，调用方不必自己判断。
+ *
+ * ## ⚠️ 写入前**必须**把日期归一化（Phase 31 3.1）
+ *
+ * [CourseSessionExceptionApplier] 判断「这天被停课了吗」用的是**毫秒全等**
+ * （`it.date == toStartOfDayMillis(date)`）。
+ *
+ * 所以本用例是**唯一的写入路径**，归一化就放在这里 —— 收口在这一处，
+ * 以后不管谁调、传进来的是带时刻的毫秒还是纯日期，写出去的都是
+ * 「本地时区当天 00:00」。
+ *
+ * 为什么不放在调用方（UI / VM）归一化：那样每个调用方都得记得这件事，
+ * 漏一个就是「例外写进去了但课表毫无变化」的静默 bug —— 不报错、不崩溃，
+ * 用户完全无从察觉。本用例是唯一入口，在这里归一化才是**一次做对**。
  */
 class RecordCourseSessionExceptionUseCase @Inject constructor(
     private val repository: TimetableRepository,
@@ -70,13 +84,17 @@ class RecordCourseSessionExceptionUseCase @Inject constructor(
             } else {
                 type
             }
+        // 归一化：先折到「本地日期」，再折到「本地当天 00:00」。
+        // 对已经是 00:00 的值是幂等的，所以多折一次不会出错。
+        val normalizedDate = toLocalStartOfDayMillis(date)
+        val normalizedMovedToDate = movedToDate?.let { toLocalStartOfDayMillis(it) }
         return repository.upsertCourseSessionException(
             CourseSessionException(
                 courseId = courseId,
-                date = date,
+                date = normalizedDate,
                 type = effectiveType,
                 // 降级成停课时，把改期字段一并丢掉 —— 留着会让渲染层以为「既停课又改期」
-                movedToDate = if (effectiveType == CourseSessionExceptionType.MOVED) movedToDate else null,
+                movedToDate = if (effectiveType == CourseSessionExceptionType.MOVED) normalizedMovedToDate else null,
                 movedStartTime = if (effectiveType == CourseSessionExceptionType.MOVED) movedStartTime else null,
                 movedEndTime = if (effectiveType == CourseSessionExceptionType.MOVED) movedEndTime else null,
                 note = note,

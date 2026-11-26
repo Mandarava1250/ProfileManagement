@@ -32,7 +32,7 @@ class BackupFormatVersionTest {
     }
 
     @Test
-    fun `FORMAT_VERSION 应为 6`() {
+    fun `FORMAT_VERSION 应为 7`() {
         // Phase 16（v15）：备份格式升 v2 —— 表集合变了（新增 task_lists、
         // 废弃 sub_tasks / sub_task_tag_cross_ref），旧备份需要区分处理。
         // Phase 28 P2：**升到 v3** —— courses 表的 dayOfWeek/startTime/endTime
@@ -45,8 +45,12 @@ class BackupFormatVersionTest {
         // Phase 30 P7.2：**升到 v6** —— attachmentUri / avatarUri 两列的**语义变了**
         // （从「本机绝对路径」改成「相对备份根目录的路径」），
         // 老备份里存的还是来源设备的绝对路径，导入端必须能分辨（绝对 → 原样保留）。
-        // 未来如果升 v7，本测试提醒修改。
-        assertEquals(6, BackupFormatVersion.FORMAT_VERSION)
+        // Phase 31 3.2：**升到 v7** —— events.rrule 多了 EXDATE 段（重复事件的排除日期），
+        // 老备份里没有这一段，解出来是空集 = 行为与改造前完全一致。
+        //
+        // Phase 31 3.3：**再升到 v8** —— 记账金额的单位从「元」变成「分」，
+        // 备份 JSON 的金额键也跟着改名（amount → amountCents 等）。
+        assertEquals(8, BackupFormatVersion.FORMAT_VERSION)
     }
 
     @Test

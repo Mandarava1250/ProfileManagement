@@ -42,9 +42,11 @@ import com.example.personalassistant.feature.settings.theme.ThemePreferences
 /**
  * Phase 13：「我的」分组的长期设置
  *
- * 收纳四样跟「我自己」有关的设置：
+ * 收纳五样跟「我自己」有关的设置：
  * - **主题**：外观（浅色 / 深色 / 跟随系统 + 动态配色）
  * - **GPA 规则**：学校定制换算表（入口跳已有独立页）
+ * - **通知权限**（Phase 32）：状态展示 + 「去开启」跳系统通知设置页
+ * - **精确闹钟**（Phase 2.7）：状态展示 + 「去开启」跳系统精确闹钟授权页
  * - **数据备份**：导出 / 恢复 / 自动备份
  * - **危险操作**：清除全部数据
  */
@@ -307,6 +309,12 @@ fun ProfileSection(
                 }
             }
         }
+
+        // ===== 通知权限（Phase 32）=====
+        NotificationPermissionSection()
+
+        // ===== 精确闹钟（Phase 2.7）=====
+        ExactAlarmPermissionSection()
 
         // ===== 危险操作：清除全部数据 =====
         Card(

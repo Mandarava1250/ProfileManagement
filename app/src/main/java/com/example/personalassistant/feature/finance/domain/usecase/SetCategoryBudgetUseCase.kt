@@ -23,9 +23,9 @@ class SetCategoryBudgetUseCase @Inject constructor(
      * @param amount 预算额度；0 表示清除该分类的预算
      * @throws IllegalArgumentException 额度为负数时抛出
      */
-    suspend operator fun invoke(categoryId: Long, yearMonth: String, amount: Double) {
-        require(amount >= 0.0) { "分类预算不能为负数：$amount" }
-        if (amount == 0.0) {
+    suspend operator fun invoke(categoryId: Long, yearMonth: String, amount: Long) {
+        require(amount >= 0L) { "分类预算不能为负数：$amount" }
+        if (amount == 0L) {
             financeRepository.clearCategoryBudget(categoryId, yearMonth)
         } else {
             financeRepository.setCategoryBudget(categoryId, yearMonth, amount)

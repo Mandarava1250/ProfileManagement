@@ -1,31 +1,41 @@
 package com.example.personalassistant.core.notification
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.app.ActivityCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
+import kotlin.coroutines.resume
 
 /**
- * 通知权限引导 Composable —— Phase 8 末尾补完。
+ * 通知权限引导 Composable —— Phase 8 末尾补完，Phase 32 重做。
  *
  * 使用方式（在 MainActivity 根节点包裹业务 UI）：
  * ```kotlin
@@ -34,11 +44,22 @@ import javax.inject.Inject
  * }
  * ```
  *
- * 行为：
- * 1. 应用启动时（[LaunchedEffect] Unit）读取 [PermissionRepository.notificationPermissionAsked]
- * 2. 若已询问过 → 跳过弹窗，直接渲染 [content]
- * 3. 若未询问过且未授权 → 弹系统权限对话框
- * 4. 收到结果（不论 granted / denied）→ 写回"已询问过"，避免下次再弹
+ * ## 行为（按 [NotificationPermissionState] 分支）
+ *
+ * | 状态 | 行为 |
+ * |---|---|
+ * | [NotificationPermissionState.GRANTED] | 什么都不做 |
+ * | [NotificationPermissionState.NOT_ASKED] | 弹一次系统权限对话框 |
+ * | [NotificationPermissionState.DENIED] | 展示引导横幅（「去开启」跳系统通知设置页），**不再自动弹窗** |
+ * | [NotificationPermissionState.PERMANENTLY_DENIED] | 同上 —— 系统已禁止弹框，只能去设置页 |
+ *
+ * ## 相比旧版改了什么
+ *
+ * 1. **不再「启动时静默跳一次设置页」**。旧版只在用户拒绝的**那一刻**跳一次应用详情页，
+ *    之后就再也没有入口了。现在改成常驻的**可见横幅** + 「去开启」按钮，
+ *    而且跳的是**系统通知设置页**（`ACTION_APP_NOTIFICATION_SETTINGS`），不是应用详情页。
+ * 2. **状态是显式的 4 态**（[NotificationPermissionState]），推导逻辑是纯函数、可单测。
+ * 3. **横幅会在用户改完设置回来后自动消失** —— 每次 `ON_RESUME` 重新读一次权限状态。
  *
  * 注：不需要拦截 [content] 的渲染。Dialog 弹起时底层 UI 仍可见，符合 Android 规范。
  *
@@ -57,20 +78,25 @@ fun NotificationPermissionGate(
     val view = LocalView.current
     val bridge = remember { ActivityResultBridge() }
 
+    val state = rememberNotificationPermissionState(
+        permissionRepository = permissionRepository,
+        requester = requester,
+    )
+
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         bridge.set(granted)
     }
 
-    LaunchedEffect(Unit) {
-        val alreadyAsked = permissionRepository.notificationPermissionAsked.first()
-        if (alreadyAsked) return@LaunchedEffect
-        if (requester.isGranted()) {
-            // 已授权（可能用户在系统设置里改过）→ 标记已询问，避免每次启动都走逻辑
-            permissionRepository.setNotificationPermissionAsked(true)
-            return@LaunchedEffect
-        }
+    // 一次性系统权限请求：**只有「从没问过」时才弹**。
+    // 已经拒绝过的（DENIED / PERMANENTLY_DENIED）不再自动打扰用户 ——
+    // 改由下面的横幅引导去系统设置页。
+    var requested by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        if (requested) return@LaunchedEffect
+        if (state != NotificationPermissionState.NOT_ASKED) return@LaunchedEffect
+        requested = true
         // 先让业务 UI 出首帧，再触发系统弹窗（见类注释 ★）
         awaitFirstDraw(view)
         launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -82,28 +108,56 @@ fun NotificationPermissionGate(
         }
         // 无论结果如何，都标记"已询问"，避免重复弹窗打扰用户
         permissionRepository.setNotificationPermissionAsked(true)
-        // 用户拒绝：跳系统设置页（用 shouldShowRequestPermissionRationale 进一步判定）
-        if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val activity = context as? android.app.Activity
-            if (activity != null) {
-                // rationale=true → 用户明确拒绝了（应该教育用户）；rationale=false → 首次询问或"不再询问"
-                // 只有 rationale=false 且已拒绝时，跳系统设置才合理
-                val rationale = ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                )
-                if (!rationale) {
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                }
-            }
-        }
     }
 
-    content()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (state == NotificationPermissionState.DENIED ||
+            state == NotificationPermissionState.PERMANENTLY_DENIED
+        ) {
+            NotificationPermissionBanner(
+                state = state,
+                onOpenSettings = { NotificationPermissionHelper.openNotificationSettings(context) },
+            )
+        }
+        content()
+    }
+}
+
+/**
+ * 通知权限的引导横幅（提示条 + 「去开启」按钮）。
+ *
+ * 只有在「已拒绝」或「被系统禁止」时才出现 —— 已授权的用户不该看到它。
+ */
+@Composable
+private fun NotificationPermissionBanner(
+    state: NotificationPermissionState,
+    onOpenSettings: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("通知未开启", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = if (state == NotificationPermissionState.PERMANENTLY_DENIED) {
+                        "系统已禁止本应用发送通知，请到系统设置里手动开启。"
+                    } else {
+                        "任务、课程、日程的提醒将无法送达，请到系统设置里开启。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(onClick = onOpenSettings) { Text("去开启") }
+        }
+    }
 }
 
 /**
@@ -143,6 +197,9 @@ private suspend fun awaitFirstDraw(
             observer.addOnDrawListener(listener)
             cont.invokeOnCancellation {
                 view.post {
+                    // 注意：这里必须显式传 [listener]。
+                    // `invokeOnCancellation` 的 lambda receiver 是 CoroutineScope，
+                    // 在里面写 `this` 拿到的是作用域而不是监听器 —— 类型对不上，编译就红。
                     if (observer.isAlive) observer.removeOnDrawListener(listener)
                 }
             }

@@ -54,7 +54,7 @@ data class CategoryExpenseRow(
     val categoryId: Long,
     /** 流水日期（毫秒） */
     val date: Long,
-    val amount: Double,
+    val amount: Long,
 )
 
 @Dao
@@ -133,8 +133,8 @@ interface FinanceDao {
         SELECT t.* FROM transactions t
         LEFT JOIN categories c ON t.categoryId = c.id AND t.accountId = c.accountId
         WHERE t.accountId = :accountId
-           AND (t.note LIKE '%' || :keyword || '%'
-             OR c.name LIKE '%' || :keyword || '%')
+           AND (t.note LIKE :keyword ESCAPE '\'
+             OR c.name LIKE :keyword ESCAPE '\')
         ORDER BY t.date DESC
         """
     )
@@ -171,7 +171,7 @@ interface FinanceDao {
     @Query(
         """
         SELECT * FROM categories
-        WHERE accountId = :accountId AND name LIKE :keyword
+        WHERE accountId = :accountId AND name LIKE :keyword ESCAPE '\'
         ORDER BY sortOrder ASC, id ASC
         """
     )
@@ -360,6 +360,38 @@ interface FinanceDao {
     suspend fun countRecurringExpensesByCategory(accountId: Long, categoryId: Long): Int
 
     /**
+     * Phase 31：把挂在源分类上的**固定支出**改指目标分类（合并分类时用）。
+     *
+     * ## 为什么需要它
+     *
+     * `recurring_expenses.categoryId` 的外键是 `ON DELETE RESTRICT` ——
+     * 源分类上还挂着固定支出时，合并事务最后那步 `deleteCategory(source)`
+     * 会撞外键 → 整个 `withTransaction` 回滚 → 用户只看到
+     * 「合并失败：<SQLite 错误码>」，完全看不懂发生了什么。
+     *
+     * 对照 [countRecurringExpensesByCategory]：普通**删除**分类的路径有这道守卫，
+     * 说明「固定支出会挡住分类删除」是已知的设计约束；
+     * 只是**合并**路径（功能只写到一半）漏了迁移固定支出这一步。
+     *
+     * 语义：固定支出跟着分类走 —— 合并的动机是「这两个分类其实是同一类」，
+     * 那固定支出属于哪一类，就该挂到合并后的目标分类上。
+     *
+     * @return 实际改指的条数
+     */
+    @Query(
+        """
+        UPDATE recurring_expenses
+        SET categoryId = :targetId
+        WHERE accountId = :accountId AND categoryId = :sourceId
+        """
+    )
+    suspend fun repointRecurringExpensesToCategory(
+        accountId: Long,
+        sourceId: Long,
+        targetId: Long,
+    ): Int
+
+    /**
      * 生成固定支出流水（**事务**）：读水位线 → 写流水 → 推进水位线
      *
      * ## 为什么必须是一个事务
@@ -438,7 +470,7 @@ interface FinanceDao {
         WHERE accountId = :accountId AND date = :date
         """
     )
-    suspend fun deductFromPool(accountId: Long, date: Long, amount: Double, now: Long)
+    suspend fun deductFromPool(accountId: Long, date: Long, amount: Long, now: Long)
 
     /** 原子增加（收入补入零钱池）；同样必须带 accountId */
     @Query(
@@ -450,7 +482,7 @@ interface FinanceDao {
         WHERE accountId = :accountId AND date = :date
         """
     )
-    suspend fun addIncomeToPool(accountId: Long, date: Long, amount: Double, now: Long)
+    suspend fun addIncomeToPool(accountId: Long, date: Long, amount: Long, now: Long)
 
     /**
      * 批次 C：更新已存在当日零钱池的「额度」三件套
@@ -484,9 +516,9 @@ interface FinanceDao {
     suspend fun updateDailyPoolBudget(
         accountId: Long,
         date: Long,
-        dailyBudget: Double,
-        remainingAmount: Double,
-        carryOver: Double,
+        dailyBudget: Long,
+        remainingAmount: Long,
+        carryOver: Long,
         now: Long,
     )
 
@@ -608,16 +640,16 @@ interface FinanceDao {
             // 免得「从没设过预算的账户」凭空多出一个 ¥0.00 的零钱池）
             val existing = getCoinPool(accountId)
             return CoinPoolSettleOutcome(
-                balance = existing?.balance ?: 0.0,
+                balance = existing?.balance ?: 0L,
                 settledDays = 0,
-                settledAmount = 0.0,
+                settledAmount = 0L,
                 lastSettledDate = existing?.lastSettledDate ?: 0L,
             )
         }
 
-        var balance = getCoinPool(accountId)?.balance ?: 0.0
+        var balance = getCoinPool(accountId)?.balance ?: 0L
         var settledDays = 0
-        var settledAmount = 0.0
+        var settledAmount = 0L
         // 水位线推进到最后一天（不管那天有没有真的结算）
         val watermark = plans.last().date
 
@@ -820,7 +852,7 @@ interface FinanceDao {
         WHERE accountId = :accountId AND type = 0 AND date >= :monthStart AND date < :monthEnd
         """
     )
-    suspend fun getMonthlyExpense(accountId: Long, monthStart: Long, monthEnd: Long): Double?
+    suspend fun getMonthlyExpense(accountId: Long, monthStart: Long, monthEnd: Long): Long?
 
     @Query(
         """
@@ -828,7 +860,7 @@ interface FinanceDao {
         WHERE accountId = :accountId AND type = 1 AND date >= :monthStart AND date < :monthEnd
         """
     )
-    suspend fun getMonthlyIncome(accountId: Long, monthStart: Long, monthEnd: Long): Double?
+    suspend fun getMonthlyIncome(accountId: Long, monthStart: Long, monthEnd: Long): Long?
 
     @Query(
         """
@@ -840,7 +872,7 @@ interface FinanceDao {
         accountId: Long,
         monthStart: Long,
         monthEnd: Long,
-    ): Flow<Double?>
+    ): Flow<Long?>
 
     @Query(
         """
@@ -852,7 +884,7 @@ interface FinanceDao {
         accountId: Long,
         monthStart: Long,
         monthEnd: Long,
-    ): Flow<Double?>
+    ): Flow<Long?>
 
     /**
      * 按分类汇总（饼图 / Top 分类用）
@@ -889,7 +921,9 @@ interface FinanceDao {
      */
     @Query(
         """
-        SELECT date / 86400000 as dayBucket, SUM(amount) as total
+        SELECT
+          CAST(strftime('%s', date(date / 1000, 'unixepoch', 'localtime')) AS INTEGER) / 86400 AS dayBucket,
+          SUM(amount) as total
         FROM transactions
         WHERE accountId = :accountId AND type = 0 AND date >= :start AND date < :end
         GROUP BY dayBucket
@@ -984,9 +1018,9 @@ interface FinanceDao {
             up.`id` AS accountId,
             up.`name` AS accountName,
             mb.`totalAmount` AS budgetAmount,
-            IFNULL(tx.expense, 0.0) AS expense,
-            IFNULL(tx.transferIn, 0.0) AS transferIn,
-            IFNULL(tx.transferOut, 0.0) AS transferOut,
+            IFNULL(tx.expense, 0) AS expense,
+            IFNULL(tx.transferIn, 0) AS transferIn,
+            IFNULL(tx.transferOut, 0) AS transferOut,
             up.`initialBalance` AS initialBalance
         FROM `user_profiles` up
         LEFT JOIN `monthly_budgets` mb
@@ -1026,10 +1060,10 @@ interface FinanceDao {
     @Query(
         """
         SELECT
-            IFNULL(SUM(CASE WHEN type = 0 THEN amount ELSE 0 END), 0.0) AS expense,
-            IFNULL(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0.0) AS income,
-            IFNULL(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0.0) AS transferOut,
-            IFNULL(SUM(CASE WHEN type = 3 THEN amount ELSE 0 END), 0.0) AS transferIn
+            IFNULL(SUM(CASE WHEN type = 0 THEN amount ELSE 0 END), 0) AS expense,
+            IFNULL(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0) AS income,
+            IFNULL(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0) AS transferOut,
+            IFNULL(SUM(CASE WHEN type = 3 THEN amount ELSE 0 END), 0) AS transferIn
         FROM transactions
         WHERE date >= :monthStart AND date < :monthEnd
         """
@@ -1126,7 +1160,7 @@ interface FinanceDao {
         WHERE accountId = :accountId
         """
     )
-    suspend fun getBalanceFlowNet(accountId: Long): Double?
+    suspend fun getBalanceFlowNet(accountId: Long): Long?
 
     /**
      * 转账写入（Phase 5 核心事务）：两行必须一起成功。
@@ -1176,7 +1210,7 @@ interface FinanceDao {
     suspend fun recordExpense(
         tx: TransactionEntity,
         poolDate: Long,
-        amount: Double,
+        amount: Long,
         now: Long = System.currentTimeMillis()
     ): Long {
         val txId = insertTransaction(tx)
@@ -1186,8 +1220,8 @@ interface FinanceDao {
                 DailyPoolEntity(
                     accountId = tx.accountId,
                     date = poolDate,
-                    dailyBudget = 0.0,
-                    remainingAmount = 0.0,
+                    dailyBudget = 0L,
+                    remainingAmount = 0L,
                     lastUpdated = now
                 )
             )
@@ -1200,7 +1234,7 @@ interface FinanceDao {
     suspend fun recordIncome(
         tx: TransactionEntity,
         poolDate: Long,
-        amount: Double,
+        amount: Long,
         now: Long = System.currentTimeMillis()
     ): Long {
         val txId = insertTransaction(tx)
@@ -1209,8 +1243,8 @@ interface FinanceDao {
                 DailyPoolEntity(
                     accountId = tx.accountId,
                     date = poolDate,
-                    dailyBudget = 0.0,
-                    remainingAmount = 0.0,
+                    dailyBudget = 0L,
+                    remainingAmount = 0L,
                     lastUpdated = now
                 )
             )
@@ -1300,14 +1334,14 @@ interface FinanceDao {
 /** 按日汇总 */
 data class DayBucketSum(
     val dayBucket: Long,
-    val total: Double
+    val total: Long
 )
 
 /** 按月汇总 */
 data class MonthlySummary(
     val monthBucket: Long,
-    val expense: Double,
-    val income: Double
+    val expense: Long,
+    val income: Long
 )
 
 /**

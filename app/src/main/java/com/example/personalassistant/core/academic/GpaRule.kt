@@ -20,6 +20,7 @@ data class GradeMapping(
 ) {
     init {
         require(minScore in 0..100) { "minScore 必须在 0..100，实际 $minScore" }
+        require(gradePoint.isFinite()) { "gradePoint 必须是有限值，实际 $gradePoint" }
         require(gradePoint >= 0.0) { "gradePoint 不能为负，实际 $gradePoint" }
     }
 }
@@ -57,9 +58,39 @@ data class GpaRule(
     val gradingScale: List<GradeMapping> = DEFAULT_GRADING_SCALE,
 ) {
     init {
-        require(scaleMax > 0.0) { "scaleMax 必须 > 0" }
-        require(scaleMin in 0.0..scaleMax) { "scaleMin 必须在 [0, scaleMax]=$scaleMax，实际 $scaleMin" }
+        require(scaleMax.isFinite() && scaleMax > 0.0) {
+            "scaleMax 必须 > 0 且为有限值，实际 $scaleMax"
+        }
+        require(scaleMin.isFinite() && scaleMin in 0.0..scaleMax) {
+            "scaleMin 必须是 [0, scaleMax]=$scaleMax 内的有限值，实际 $scaleMin"
+        }
+        // 分数段里的绩点不能超过**本规则的满分绩点** ——
+        // 否则 4.0 制的规则里混进一个 4.5 的档，GPA 算出来会超过 scaleMax，
+        // 而 [isGradePointInRange] 又会说它非法，自相矛盾。
+        //
+        // ⚠️ 天花板取 `max(scaleMax, 默认表上限)`：
+        // 默认表是 4.0 制配套的，与 scaleMax **独立** ——
+        // `GpaRule(scaleMax = 3.5)`（沿用 4.0 制的分数段）是既有测试明确要求的合法构造，
+        // 拿 scaleMax 直接当天花板会把它误判成非法。
+        // 用户**自定义**的表则仍受 scaleMax 约束（4.5 配 4.0 制会被挡下）。
+        val gradePointCeiling = maxOf(scaleMax, DEFAULT_GRADING_SCALE.maxOf { it.gradePoint })
+        require(gradingScale.all { it.gradePoint <= gradePointCeiling }) {
+            "gradingScale 里的绩点不能超过 $gradePointCeiling"
+        }
     }
+
+    /**
+     * **实际生效**的分数段表。
+     *
+     * KDoc 一直写着「空时按 [DEFAULT_GRADING_SCALE] 兜底」，但代码里从来没兑现过 ——
+     * 显式传 `gradingScale = emptyList()` 的构造会得到一张空表，
+     * 于是 [scoreToGradePoint] 永远匹配不到任何一段，**所有分数都退回 [scaleMin]**：
+     * 用户的成绩看起来全是 0 绩点，而且没有任何报错。
+     *
+     * 现在真正兜底：空表按默认 4.0 制走。
+     */
+    val effectiveGradingScale: List<GradeMapping>
+        get() = gradingScale.ifEmpty { DEFAULT_GRADING_SCALE }
 
     /**
      * 把百分制分数翻成绩点
@@ -68,7 +99,7 @@ data class GpaRule(
      * 没有匹配（score 低于最低档）时返回 [scaleMin]。
      */
     fun scoreToGradePoint(score: Int): Double {
-        val sorted = gradingScale.sortedByDescending { it.minScore }
+        val sorted = effectiveGradingScale.sortedByDescending { it.minScore }
         return sorted.firstOrNull { score >= it.minScore }?.gradePoint ?: scaleMin
     }
 
@@ -93,7 +124,7 @@ data class GpaRule(
      * 做得更精确。
      */
     fun scoreToGradePoint(score: Double): Double {
-        val sorted = gradingScale.sortedByDescending { it.minScore }
+        val sorted = effectiveGradingScale.sortedByDescending { it.minScore }
         return sorted.firstOrNull { score >= it.minScore }?.gradePoint ?: scaleMin
     }
 
@@ -104,7 +135,7 @@ data class GpaRule(
      * 找不到对应段返回 `null`。
      */
     fun gradePointToMinScore(gradePoint: Double): Int? =
-        gradingScale.filter { it.gradePoint == gradePoint }.maxByOrNull { it.minScore }?.minScore
+        effectiveGradingScale.filter { it.gradePoint == gradePoint }.maxByOrNull { it.minScore }?.minScore
 
     /**
      * 绩点是否在当前规则允许的区间内

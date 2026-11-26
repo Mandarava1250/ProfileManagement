@@ -1,5 +1,6 @@
 package com.example.personalassistant.core.backup.serializer
 
+import androidx.room.withTransaction
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
@@ -55,46 +56,63 @@ class BackupSerializer @Inject constructor(
      * 全量快照：从 Room 拉出 24 张表全部数据
      *
      * 全部是**跨账户全量**：备份语义 = 导出所有账户的所有数据（含账户清单本身）。
+     *
+     * ## Phase 2.8：整个快照跑在**一个事务**里
+     *
+     * 以前是 24 次彼此独立的 DAO 查询 —— 两次查询之间完全可能有并发写入：
+     * 用户在导出备份的同时记了一笔账，那笔账就会落在「课程表查完之后、成绩表查之前」，
+     * 于是备份里出现**撕裂**的数据：
+     *
+     * - `courses` 有 3 条、`course_records` 只有 2 条（第 3 条成绩是刚写进去的）
+     * - `transactions` 里有这笔、`daily_pools` 里没有对应的池子
+     *
+     * 这种备份恢复之后是**静默丢数据**的：校验全过（每张表各自的 checksum 都是对的），
+     * 但父子表对不上 —— 用户只会发现「我的记录少了几条」，且完全不知道发生了什么。
+     *
+     * 修法：把 24 次查询包进**同一个事务**（[withTransaction]）。
+     * 事务期间别的写事务拿不到写锁 → 24 次查询看到的是**同一个**一致性快照。
      */
     suspend fun snapshot(): BackupResult<BackupPayload> = try {
-        val payload = BackupPayload(
-            userProfiles = userProfileDao.getAll(),
-            semesters = semesterDao.getAll(),
-            courses = courseDao.getAllCourses(),
-            // Phase 28 P2：课时表 —— 备份不带它，导入后课程就变成「没有课时」
-            courseSessions = database.courseSessionDao().getAll(),
-            // Phase 30：成绩记录 —— 备份不带它，导入后成绩历史就整个清零
-            courseRecords = database.courseRecordDao().getAll(),
-            // Phase 30 P6：课时例外 —— 备份不带它，导入后调课 / 请假记录就整个清零
-            courseSessionExceptions = database.courseSessionExceptionDao().getAll(),
-            tags = tagDao.getAllTags(),
-            // Phase 16：清单表 —— tasks.listId 的父表
-            taskLists = database.taskListDao().getAllTaskLists(),
-            tasks = taskDao.getAllTasks(),
-            taskTagCrossRefs = taskTagDao.getAllCrossRefs(),
-            events = eventDao.getAllEvents(),
-            // Phase 16：日历事件分类 —— events.categoryId 的父表
-            eventCategories = database.eventCategoryDao().getAll(),
-            categories = financeDao.getAllCategories(),
-            // Phase 30 记账改造：分类预算 —— 备份不带它，导入后分类额度就整个清零
-            categoryBudgets = database.categoryBudgetDao().getAllCategoryBudgets(),
-            // Phase 30 记账改造：固定支出 —— 备份不带它，导入后固定支出的登记就整个清零
-            recurringExpenses = financeDao.getAllRecurringExpenses(),
-            monthlyBudgets = financeDao.getAllMonthlyBudgets(),
-            dailyPools = financeDao.getAllDailyPools(),
-            transactions = financeDao.getAllTransactions(),
-            holidays = holidayDao.getAll(),
-            // Phase 16：「我」档案 —— 一账户一行
-            studentProfile = database.studentProfileDao().getAllStudentProfiles(),
-            // Phase 23：习惯本体 —— habit_checkins 的父表
-            habits = database.habitDao().getAll(),
-            // Phase 23：习惯打卡记录
-            habitCheckIns = database.habitCheckInDao().getAll(),
-            // 批次 C：零钱池
-            coinPools = financeDao.getAllCoinPools(),
-            // 批次 D：零钱池日切结算流水
-            coinPoolSettlements = financeDao.getAllCoinPoolSettlements(),
-        )
+        val payload = database.withTransaction {
+            BackupPayload(
+                userProfiles = userProfileDao.getAll(),
+                semesters = semesterDao.getAll(),
+                courses = courseDao.getAllCourses(),
+                // Phase 28 P2：课时表 —— 备份不带它，导入后课程就变成「没有课时」
+                courseSessions = database.courseSessionDao().getAll(),
+                // Phase 30：成绩记录 —— 备份不带它，导入后成绩历史就整个清零
+                courseRecords = database.courseRecordDao().getAll(),
+                // Phase 30 P6：课时例外 —— 备份不带它，导入后调课 / 请假记录就整个清零
+                courseSessionExceptions = database.courseSessionExceptionDao().getAll(),
+                tags = tagDao.getAllTags(),
+                // Phase 16：清单表 —— tasks.listId 的父表
+                taskLists = database.taskListDao().getAllTaskLists(),
+                tasks = taskDao.getAllTasks(),
+                taskTagCrossRefs = taskTagDao.getAllCrossRefs(),
+                events = eventDao.getAllEvents(),
+                // Phase 16：日历事件分类 —— events.categoryId 的父表
+                eventCategories = database.eventCategoryDao().getAll(),
+                categories = financeDao.getAllCategories(),
+                // Phase 30 记账改造：分类预算 —— 备份不带它，导入后分类额度就整个清零
+                categoryBudgets = database.categoryBudgetDao().getAllCategoryBudgets(),
+                // Phase 30 记账改造：固定支出 —— 备份不带它，导入后固定支出的登记就整个清零
+                recurringExpenses = financeDao.getAllRecurringExpenses(),
+                monthlyBudgets = financeDao.getAllMonthlyBudgets(),
+                dailyPools = financeDao.getAllDailyPools(),
+                transactions = financeDao.getAllTransactions(),
+                holidays = holidayDao.getAll(),
+                // Phase 16：「我」档案 —— 一账户一行
+                studentProfile = database.studentProfileDao().getAllStudentProfiles(),
+                // Phase 23：习惯本体 —— habit_checkins 的父表
+                habits = database.habitDao().getAll(),
+                // Phase 23：习惯打卡记录
+                habitCheckIns = database.habitCheckInDao().getAll(),
+                // 批次 C：零钱池
+                coinPools = financeDao.getAllCoinPools(),
+                // 批次 D：零钱池日切结算流水
+                coinPoolSettlements = financeDao.getAllCoinPoolSettlements(),
+            )
+        }
         BackupResult.Success(payload)
     } catch (t: Throwable) {
         BackupResult.Failure(

@@ -213,7 +213,7 @@ private fun BudgetStrip(
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                 )
                 Text(
-                    text = pool?.let { com.example.personalassistant.feature.finance.presentation.util.MoneyFormat.format(it.remainingAmount) } ?: "—",
+                    text = pool?.let { com.example.personalassistant.feature.finance.presentation.util.MoneyFormat.format(com.example.personalassistant.core.money.centsToYuan(it.remainingAmount)) } ?: "—",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,

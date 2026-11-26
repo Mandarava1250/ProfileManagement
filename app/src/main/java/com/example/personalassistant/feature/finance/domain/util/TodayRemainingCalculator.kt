@@ -20,12 +20,20 @@ import java.time.ZoneId
  * - 它要吃 `MonthCutoffPolicy`（账期口径），那是 domain 的概念；
  * - 它是纯计算 → JVM 单测毫秒级验证，不需要 Robolectric。
  *
+ * ## 单位：整数「分」
+ *
+ * Phase 31 3.3 之后记账金额全程是整数「分」→ 本计算器的**入参与返回值都是分**，
+ * 不是元。领域层内部不许再出现浮点金额：`0.1 + 0.2` 那种误差落到预算上会变成
+ * 「今天还能花 33.333333333333336 元」这种没法对账的数字。
+ *
  * ## 两种口径
  *
  * | 模式 | 结果 |
  * |---|---|
  * | [TodayRemainingMode.FIXED] | 本月可用余额 − 本月已支出 |
  * | [TodayRemainingMode.AUTO] | (本月可用余额 − 本月已支出) ÷ 账期剩余天数（含今天，最少 1 天） |
+ *
+ * AUTO 是**整数除法**：余数直接截断到分（少给 1 分总比多给 1 分安全）。
  *
  * ## 边界
  *
@@ -41,21 +49,23 @@ object TodayRemainingCalculator {
      * 今日剩余 = 本月剩余额度（可负）
      *
      * @param mode 显示口径
-     * @param monthBudgetTotal 本月可用余额（`monthly_budgets.totalAmount`）；null = 未设预算
-     * @param monthExpense 本月已支出（账期口径的 SUM）；null 按 0 处理
+     * @param monthBudgetTotal 本月可用余额（`monthly_budgets.totalAmount`，单位：分）；null = 未设预算
+     * @param monthExpense 本月已支出（账期口径的 SUM，单位：分）；null 按 0 处理
      * @param remainingDays 账期剩余天数（含今天）；小于 1 时按 1 处理
-     * @return null = 未设预算；否则为今日剩余金额（可能为负）
+     * @return null = 未设预算；否则为今日剩余金额（单位：分，可能为负）
      */
     fun compute(
         mode: TodayRemainingMode,
-        monthBudgetTotal: Double?,
-        monthExpense: Double?,
+        monthBudgetTotal: Long?,
+        monthExpense: Long?,
         remainingDays: Int,
-    ): Double? {
+    ): Long? {
         val total = monthBudgetTotal ?: return null
-        val remaining = total - (monthExpense ?: 0.0)
+        // 全程整数分：减法、除法都在「分」上做，中间不经过任何浮点量
+        val remaining = total - (monthExpense ?: 0L)
         return when (mode) {
             TodayRemainingMode.FIXED -> remaining
+            // 整数除法：余数截断到分（少给 1 分总比多给 1 分安全）
             TodayRemainingMode.AUTO -> remaining / remainingDays.coerceAtLeast(1)
         }
     }
@@ -72,12 +82,12 @@ object TodayRemainingCalculator {
      */
     fun compute(
         mode: TodayRemainingMode,
-        monthBudgetTotal: Double?,
-        monthExpense: Double?,
+        monthBudgetTotal: Long?,
+        monthExpense: Long?,
         today: LocalDate,
         policy: MonthCutoffPolicy,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): Double? = compute(
+    ): Long? = compute(
         mode = mode,
         monthBudgetTotal = monthBudgetTotal,
         monthExpense = monthExpense,
@@ -89,9 +99,11 @@ object TodayRemainingCalculator {
      *
      * 单独暴露是因为卡片副标题要展示它（无论当前是哪种口径），
      * 而且 FIXED 模式本身就是它。
+     *
+     * 单位与 [compute] 一致：**分**。
      */
-    fun monthRemaining(monthBudgetTotal: Double?, monthExpense: Double?): Double? {
+    fun monthRemaining(monthBudgetTotal: Long?, monthExpense: Long?): Long? {
         val total = monthBudgetTotal ?: return null
-        return total - (monthExpense ?: 0.0)
+        return total - (monthExpense ?: 0L)
     }
 }

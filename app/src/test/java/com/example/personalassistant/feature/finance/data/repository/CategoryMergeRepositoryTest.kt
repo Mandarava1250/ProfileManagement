@@ -23,6 +23,12 @@ import org.junit.Test
  * 用 [FakeFinanceRepository]（内存版仓库）。Fake 的合并实现与真库
  * `FinanceDao.mergeCategoryAtomically` 同语义：先算新状态、最后一次性写。
  * 真库的 Room 事务回滚由 androidTest（`CategoryMergeDaoTest`）用真 FK 违约验证。
+ *
+ * ## 金额单位（Phase 31 3.3）
+ *
+ * seed 入口（`seedTransaction` / `seedCategoryBudget`）收**元**（Fake 内部转分），
+ * 而读回来的领域模型（[com.example.personalassistant.feature.finance.domain.model.CategoryBudget.amount]）
+ * 是**分**（Long）—— 所以断言写分：600.0 元 → 60000L。
  */
 class CategoryMergeRepositoryTest {
 
@@ -77,7 +83,7 @@ class CategoryMergeRepositoryTest {
         val budgets = repo.observeCategoryBudgets("2026-09").first()
         assertEquals("同月只应剩一行（源的被吸收）", 1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
-        assertEquals("额度应累加", 600.0, budgets.single().amount, 0.0001)
+        assertEquals("额度应累加", 60000L, budgets.single().amount)
     }
 
     @Test
@@ -91,7 +97,7 @@ class CategoryMergeRepositoryTest {
         val budgets = repo.observeCategoryBudgets("2026-09").first()
         assertEquals("预算行应转移到目标", 1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
-        assertEquals("额度不变", 100.0, budgets.single().amount, 0.0001)
+        assertEquals("额度不变", 10000L, budgets.single().amount)
     }
 
     @Test
@@ -105,7 +111,7 @@ class CategoryMergeRepositoryTest {
         val budgets = repo.observeCategoryBudgets("2026-09").first()
         assertEquals(1, budgets.size)
         assertEquals(target, budgets.single().categoryId)
-        assertEquals("额度不该变", 500.0, budgets.single().amount, 0.0001)
+        assertEquals("额度不该变", 50000L, budgets.single().amount)
     }
 
     @Test

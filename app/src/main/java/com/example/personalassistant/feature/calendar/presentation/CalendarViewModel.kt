@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.calendar.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.lunar.LunarCalendar
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.calendar.domain.model.CalendarConflictEntry
 import com.example.personalassistant.feature.calendar.domain.model.CalendarDayCell
@@ -232,7 +233,9 @@ class CalendarViewModel @Inject constructor(
         TodayOverview(
             monthBudget = budget,
             dailyPool = pool,
-            monthSpent = sums?.expense,
+            // 领域层（GlobalMonthlySums）是整数「分」，TodayOverview 是 UI 状态（约定用「元」）
+            // → 在边界上换算。sums 为 null 时保持 null（「拿不到」和「花光 0」不是一回事）。
+            monthSpent = sums?.expense?.let { centsToYuan(it) },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -562,6 +565,20 @@ class CalendarViewModel @Inject constructor(
     }
 
     /**
+     * Phase 31：重复规则变化（EditEventSheet 里的频率 / 间隔 / BYDAY / 结束方式）
+     *
+     * - [rule] = null → 不重复
+     * - 非 null → 提交时 toRfcString() 写入 DB 的 `events.rrule`
+     *
+     * 只修改 [editingState] 的 recurrence，不持久化（等 saveEvent 才落库）
+     */
+    fun onRecurrenceChange(rule: com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule?) {
+        _editingState.value?.let { current ->
+            _editingState.value = current.copy(recurrence = rule)
+        }
+    }
+
+    /**
      * Phase 8 Sub-step 9：打开分类管理 Dialog
      */
     fun openCategoryManager() {
@@ -672,7 +689,8 @@ class CalendarViewModel @Inject constructor(
         if (canSchedule) {
             scheduleEventReminder(event)
         } else if (isUpdate && event.id > 0L) {
-            cancelEventReminder(event.id)
+            // Phase 31：重复事件的 occurrence 闹钟也要一起取消（只取消基础那把不够）
+            cancelEventReminder(event)
         }
     }
 
@@ -694,7 +712,16 @@ class CalendarViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 deleteEventUseCase(current.originalId)
-                cancelEventReminder(current.originalId)
+                // Phase 31：重复事件的 occurrence 闹钟也要一起取消
+                // （把表单状态还原成 Event —— 它带重复规则，才算得出 occurrence）
+                val event = runCatching {
+                    current.toEvent(createdAt = 0L, updatedAt = 0L)
+                }.getOrNull()
+                if (event != null) {
+                    cancelEventReminder(event)
+                } else {
+                    cancelEventReminder(current.originalId)
+                }
                 _editingState.value = null
                 _editorError.value = null
             } catch (e: IllegalArgumentException) {

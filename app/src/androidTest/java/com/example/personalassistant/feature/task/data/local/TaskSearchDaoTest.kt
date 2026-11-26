@@ -109,4 +109,46 @@ class TaskSearchDaoTest {
         assertEquals(1, rows.size)
         assertTrue(rows.first().matchedTagNames!!.contains("Work"))
     }
+
+    // ===== Phase 31：搜索不再过滤子任务 =====
+
+    /**
+     * Phase 31：子任务也该搜得到。
+     *
+     * 以前搜索带 `parentTaskId IS NULL` —— 用户在父任务下写了「买牛奶」，
+     * 搜「牛奶」却什么都搜不出来。
+     */
+    @Test
+    fun `子任务也能被搜到`() = runTest {
+        db.taskListDao().insert(
+            TaskListEntity(id = 1L, nameNormalized = "inbox", displayName = "收集箱", isSystem = true),
+        )
+        val parentId = taskDao.insert(TaskEntity(title = "买菜"))
+        taskDao.insert(TaskEntity(title = "买牛奶", parentTaskId = parentId))
+
+        val rows = taskDao.searchTasks("%牛奶%").first()
+
+        assertEquals(1, rows.size)
+        assertEquals("买牛奶", rows.first().task.title)
+    }
+
+    /**
+     * ⚠️ 反过来这条更关键：**列表**仍然只显示顶层项。
+     *
+     * 搜索放开子任务 ≠ 列表也放开 —— Phase 16 刻意让子项不作为顶层项显示，
+     * 这条钉住它，防止「搜索改了查询」顺手把列表也改了。
+     */
+    @Test
+    fun `列表仍然只显示顶层项`() = runTest {
+        db.taskListDao().insert(
+            TaskListEntity(id = 1L, nameNormalized = "inbox", displayName = "收集箱", isSystem = true),
+        )
+        val parentId = taskDao.insert(TaskEntity(title = "买菜"))
+        taskDao.insert(TaskEntity(title = "买牛奶", parentTaskId = parentId))
+
+        val topLevel = taskDao.observeAll().first()
+
+        assertEquals("子项不该作为顶层项显示", 1, topLevel.size)
+        assertEquals("买菜", topLevel.first().title)
+    }
 }

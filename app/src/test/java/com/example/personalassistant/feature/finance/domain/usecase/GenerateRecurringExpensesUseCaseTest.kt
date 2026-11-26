@@ -18,6 +18,12 @@ import java.time.ZoneId
  * 所以这里测的是**行为**（同一账期月只有一笔、流水落在哪个账户），
  * 而不是「内部怎么算」—— 内部算法归
  * [com.example.personalassistant.feature.finance.domain.util.RecurringExpenseScheduleTest]。
+ *
+ * ## 金额单位（Phase 31 3.3）
+ *
+ * seed 入口（`seedRecurringExpense`）收**元**（Fake 内部转分），
+ * 而直接构造的领域模型 [RecurringExpense] 与读回来的 [com.example.personalassistant.feature.finance.domain.model.Transaction]
+ * 都是**分**（Long）—— 所以这两处写分：2500.0 元 → 250000L。
  */
 class GenerateRecurringExpensesUseCaseTest {
 
@@ -266,7 +272,7 @@ class GenerateRecurringExpensesUseCaseTest {
 
         assertEquals(1, useCase(millis(LocalDate.of(2026, 11, 5))))
         val firstTx = repository.observeAllTransactions().first().single()
-        assertEquals(2000.0, firstTx.amount, 0.0001)
+        assertEquals(200000L, firstTx.amount)
 
         // 改成 2500（保留 id）
         repository.upsertRecurringExpense(
@@ -274,7 +280,7 @@ class GenerateRecurringExpensesUseCaseTest {
                 id = expenseId,
                 categoryId = 1L,
                 name = "房租",
-                amount = 2500.0,
+                amount = 250000L,
                 dayOfMonth = 1,
                 enabled = true,
             ),
@@ -284,7 +290,7 @@ class GenerateRecurringExpensesUseCaseTest {
         assertEquals(0, useCase(millis(LocalDate.of(2026, 11, 20))))
         val txs = repository.observeAllTransactions().first()
         assertEquals(1, txs.size)
-        assertEquals("当月已生成的流水金额不能变", 2000.0, txs.single().amount, 0.0001)
+        assertEquals("当月已生成的流水金额不能变", 200000L, txs.single().amount)
 
         // 下个账期：用新金额
         assertEquals(1, useCase(millis(LocalDate.of(2026, 12, 5))))
@@ -292,9 +298,8 @@ class GenerateRecurringExpensesUseCaseTest {
         assertEquals(2, all.size)
         assertEquals(
             "下月用新金额 2500",
-            2500.0,
+            250000L,
             all.last { it.date > firstTx.date }.amount,
-            0.0001,
         )
     }
 
@@ -315,7 +320,7 @@ class GenerateRecurringExpensesUseCaseTest {
                 id = expenseId,
                 categoryId = 1L,
                 name = "房租",
-                amount = 2500.0,
+                amount = 250000L,
                 dayOfMonth = 1,
                 enabled = true,
             ),

@@ -2,7 +2,6 @@ package com.example.personalassistant.core.database
 
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.example.personalassistant.core.holiday.model.PresetHolidays
 import com.example.personalassistant.feature.calendar.data.seed.DefaultEventCategories
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
 import com.example.personalassistant.feature.finance.data.seed.DefaultCategories
@@ -56,7 +55,6 @@ class DatabaseCallback @Inject constructor() : RoomDatabase.Callback() {
             seedDefaultAccount()
             seedDefaultCategories()
             seedEventCategories()
-            seedHolidays()
         }
     }
 
@@ -108,16 +106,16 @@ class DatabaseCallback @Inject constructor() : RoomDatabase.Callback() {
     }
 
     /**
-     * Phase 8 Sub-step 7：节假日预置数据 seed。
+     * Phase 31：节假日预置数据的 seed **已移出**。
      *
-     * - [PresetHolidays.PRESETS] 含 2025 + 2026 两年完整节假日（农历 + 公历 + 调休）
-     * - HolidayDao 用 OnConflictStrategy.IGNORE，已有数据会被跳过，迁移场景安全
-     * - 首次安装时 holidays 表为空 → 全部插入
+     * 原来在 `onCreate` 里 seed 一次 —— 但 `onCreate` 只在数据库**首次创建**时触发，
+     * 已装用户升级后拿不到修正后的数据（2026 春节块错位、少两天、
+     * 多个放假区间缺一半、9/27 被错标成补班日……）。
+     *
+     * 现在改由 [com.example.personalassistant.core.holiday.data.HolidayPresetSyncer]
+     * 在 App 启动时做**整年替换**（删掉该年再重插），
+     * 既能补缺失的，也能清掉多出来的错条目。
      */
-    private suspend fun seedHolidays() {
-        val db = database ?: return
-        db.holidayDao().insertAll(PresetHolidays.PRESETS)
-    }
 }
 
 /**

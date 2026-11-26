@@ -5,7 +5,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Phase 8 Sub-step 5（plan 8c.2）：附件孤儿文件清理逻辑
+ * Phase 8 Sub-step 5（plan 8c.2）：附件 / 头像孤儿文件清理逻辑
  *
  * ## 背景
  * Phase 2（[com.example.personalassistant.core.storage.AttachmentStore]）把用户选的图片
@@ -32,11 +32,23 @@ import javax.inject.Singleton
  *   指向的是**来源设备**的目录，本机自然没有那个文件；③ 落盘失败。
  *   这三种都不该靠「删」来「修」—— 库里那行数据是用户的，删了才是真丢数据。
  *
+ * ## Phase 2.8：头像目录也参与清理
+ *
+ * 头像住在 `filesDir/avatars/`，引用写在 `user_profiles.avatarUri`。
+ * 以前这里只扫附件目录、只查 `transactions.attachmentUri` —— 头像目录里
+ * 那些**已经没人引用**的头像文件会一直躺在盘上吃空间。
+ *
+ * 一旦把头像目录纳入扫描，**引用集合就必须同时包含 `user_profiles.avatarUri`**：
+ * 少了这一项，头像文件会被当成「没人要」删掉，而 `user_profiles` 里那一行
+ * 还指着它 → 用户资料里的头像 404。
+ *
  * ## 策略
- * 拉全库 transactions.attachmentUri 全集（[referencedUrisProvider]），
- * 与 `attachmentDir` 下的文件名做双向差集：
+ * 每个目录配**自己那份**引用集合，与该目录下的文件名做双向差集：
  * - 文件名（URI 末段）**不在** referenced 集合里 → 孤儿文件（[findOrphans]）
  * - 文件名**在** referenced 集合里、但磁盘上找不到 → 缺失文件（[findMissingFiles]）
+ *
+ * ⚠️ 附件与头像是两个目录、两份引用集合，**不能混**：
+ * 把头像的引用混进附件的集合，会让 [findMissingFiles] 把每个头像都报成「附件缺失」。
  *
  * ## 测试友好
  * 三个依赖（dir / referenced / deleter）都通过构造参数注入，**纯 JVM 单测即可**：
@@ -55,7 +67,53 @@ class AttachmentCleanupLogic @Inject constructor(
     private val attachmentDir: File,
     private val referencedUrisProvider: suspend () -> List<String>,
     private val fileDeleter: suspend (String) -> Unit,
+    /**
+     * Phase 2.8：头像目录。`null` = 不参与清理（保持只扫附件目录的旧行为）。
+     */
+    private val avatarsDir: File? = null,
+    /**
+     * Phase 2.8：头像引用集合（`user_profiles.avatarUri`）。
+     */
+    private val referencedAvatarUrisProvider: suspend () -> List<String> = { emptyList() },
+    /**
+     * Phase 2.8：头像文件删除器。
+     */
+    private val avatarFileDeleter: suspend (String) -> Unit = { },
 ) {
+
+    /**
+     * 一个待清理的目录：磁盘目录 + **这个目录自己那份**引用集合 + 删除器。
+     *
+     * 为什么按目录分组：附件与头像是两个目录、两份引用集合。
+     * 混在一起就会互相误判（见类注释）。
+     */
+    private class Scope(
+        val dir: File,
+        val referencedNames: Set<String>,
+        val deleter: suspend (String) -> Unit,
+    )
+
+    /**
+     * 当前参与清理的所有目录。
+     *
+     * 头像目录为 `null` 时只返回附件那一个 scope —— 行为与 Phase 2.8 之前完全一致。
+     */
+    private suspend fun scopes(): List<Scope> {
+        val scopes = mutableListOf(
+            Scope(
+                dir = attachmentDir,
+                referencedNames = referencedFileNames(referencedUrisProvider()),
+                deleter = fileDeleter,
+            ),
+        )
+        val avatars = avatarsDir ?: return scopes
+        scopes += Scope(
+            dir = avatars,
+            referencedNames = referencedFileNames(referencedAvatarUrisProvider()),
+            deleter = avatarFileDeleter,
+        )
+        return scopes
+    }
 
     /**
      * **孤儿文件**：磁盘上有、数据库里没有引用 → 可以删。
@@ -65,19 +123,16 @@ class AttachmentCleanupLogic @Inject constructor(
      * @return 孤儿文件名（不含路径）列表
      */
     suspend fun findOrphans(): List<String> {
-        if (!attachmentDir.exists()) return emptyList()
-
-        // 取全库引用集合（转为文件名末段，因为 transactions 存的是 file:// URI 末段）
-        val referencedFileNames = referencedFileNames()
-
-        // 列磁盘目录下的所有文件
-        val onDisk = attachmentDir.listFiles().orEmpty()
-            .filter { it.isFile }
-
-        // 差集：磁盘上有、库里没引用
-        return onDisk
-            .filter { it.name !in referencedFileNames }
-            .map { it.name }
+        val orphans = mutableListOf<String>()
+        for (scope in scopes()) {
+            if (!scope.dir.exists()) continue
+            // 列磁盘目录下的所有文件
+            val onDisk = scope.dir.listFiles().orEmpty()
+                .filter { it.isFile }
+            // 差集：磁盘上有、库里没引用
+            onDisk.filter { it.name !in scope.referencedNames }.forEach { orphans += it.name }
+        }
+        return orphans.distinct()
     }
 
     /**
@@ -90,38 +145,42 @@ class AttachmentCleanupLogic @Inject constructor(
      * @return 缺失的文件名（不含路径）列表
      */
     suspend fun findMissingFiles(): List<String> {
-        if (!attachmentDir.exists()) return referencedFileNames().toList().sorted()
-
-        return referencedFileNames()
-            .filter { name -> !File(attachmentDir, name).isFile }
-            .sorted()
+        val missing = mutableListOf<String>()
+        for (scope in scopes()) {
+            if (!scope.dir.exists()) {
+                // 目录都不存在 → 引用指向的文件自然也不存在 → 全是缺失
+                missing += scope.referencedNames
+            } else {
+                scope.referencedNames
+                    .filter { name -> !File(scope.dir, name).isFile }
+                    .forEach { missing += it }
+            }
+        }
+        return missing.distinct().sorted()
     }
 
     /**
-     * 两类缺失一起看 —— 上层要一次拿到全景时用这个。
-     */
-    suspend fun inspect(): AttachmentCleanupReport = AttachmentCleanupReport(
-        orphanFiles = findOrphans(),
-        missingFiles = findMissingFiles(),
-    )
-
-    /**
-     * 列出孤儿 + 删除，返回删除成功的数量。
+     * 列出孤儿 + 删除，返回处理掉的孤儿数量。
      *
      * 只删孤儿文件；缺失文件（悬空引用）不动 —— 见 [findMissingFiles]。
      */
     suspend fun cleanup(): Int {
-        val orphans = findOrphans()
-        orphans.forEach { fileName ->
-            fileDeleter(fileName)
+        var processed = 0
+        for (scope in scopes()) {
+            if (!scope.dir.exists()) continue
+            val onDisk = scope.dir.listFiles().orEmpty()
+                .filter { it.isFile }
+            onDisk.filter { it.name !in scope.referencedNames }.forEach { file ->
+                scope.deleter(file.name)
+                processed++
+            }
         }
-        return orphans.size
+        return processed
     }
 
     /** 全库引用到的文件名集合（URI 末段） */
-    private suspend fun referencedFileNames(): Set<String> =
-        referencedUrisProvider()
-            .mapNotNull { uriString -> extractFileName(uriString) }
+    private fun referencedFileNames(uris: List<String>): Set<String> =
+        uris.mapNotNull { uriString -> extractFileName(uriString) }
             .toSet()
 
     /**
@@ -138,7 +197,7 @@ class AttachmentCleanupLogic @Inject constructor(
 }
 
 /**
- * 附件文件与数据库记录的**两类不一致**。
+ * 附件 / 头像文件与数据库记录的**两类不一致**。
  *
  * @param orphanFiles 磁盘上有、库里没引用 → 可删
  * @param missingFiles 库里引用了、磁盘没文件 → 悬空引用，不可删

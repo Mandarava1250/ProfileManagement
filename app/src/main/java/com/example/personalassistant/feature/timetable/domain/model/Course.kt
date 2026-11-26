@@ -136,13 +136,26 @@ data class Course(
      * - 没有课时记录的一方 → 用主时段镜像兜底出一个单课时（见 [effectiveSessions]）
      * - id 相同（编辑同一门课）→ 不算冲突
      * - 学期不同 → 不算冲突（跨学期的冲突由 Repository 层按「未归学期 = 撞所有学期」的口径处理）
+     * - **周次没有公共部分 → 不算冲突**（Phase 31 2.5）
+     *   「1-8 周」和「9-16 周」一次都没同时上过 → 不算冲突。
+     *   两边都是「全学期」→ 公共周次 = 全学期 → 算冲突（保持改造前的行为）。
      */
     fun conflictsWith(other: Course): Boolean {
         if (id != 0L && id == other.id) return false
         if (semester != other.semester) return false
         val mine = effectiveSessions
         val theirs = other.effectiveSessions
-        return mine.any { a -> theirs.any { b -> a.overlaps(b) } }
+        return mine.any { a ->
+            theirs.any { b ->
+                a.overlaps(b) &&
+                    // 周次必须也有公共部分 —— 判定口径跟
+                    // [com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher] 一致
+                    WeeksRule.overlap(
+                        a.resolvedWeeks(this.weeks),
+                        b.resolvedWeeks(other.weeks),
+                    ).isConflicting
+            }
+        }
     }
 
     /** **主时段**时长（分钟）—— 按主时段镜像算，不是所有课时之和 */

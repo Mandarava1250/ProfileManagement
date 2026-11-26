@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.feature.profile.data.local.AccountIds
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -65,9 +66,18 @@ data class CoinPoolEntity(
     @ColumnInfo(name = "accountId", defaultValue = "1")
     val accountId: Long = AccountIds.DEFAULT_ACCOUNT_ID,
 
-    /** 当前余额（可负 = 累计欠账；= 历次结算额之累加） */
+    /**
+     * 当前余额（**单位：分**；可负 = 累计欠账；= 历次结算额之累加）—— Phase 31 3.3。
+     *
+     * 余额是「历次结算额累加」出来的，浮点累加的误差会**逐日累积** ——
+     * 改成整数分后累加精确。
+     *
+     * Room 列名保持 `balance`，备份 JSON 键改成 `balanceCents`，
+     * 理由见 [TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "balance")
-    val balance: Double,
+    @SerialName("balanceCents")
+    val balance: Long = 0L,
 
     /** 备注（可空）。批次 D 起**预留**：用户已无手动入口，系统结算也不写它 */
     @ColumnInfo(name = "note")

@@ -1,7 +1,9 @@
 package com.example.personalassistant.feature.timetable.presentation.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,13 +70,16 @@ import java.time.LocalDate
  *
  * @param selectedDay 当前选中的星期（1..7）
  * @param weekStart 本周周一，用于日期条上的日期数字
+ * @param onSlotAction 长按课块触发的**例外操作**（Phase 31 3.1：停课 / 改期 / 取消例外）
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TimetableTimelineView(
     slotsByDay: Map<Int, List<Slot>>,
     selectedDay: Int,
     onSelectDay: (Int) -> Unit,
     onCourseClick: (Course) -> Unit,
+    onSlotAction: (Slot, CourseSlotAction) -> Unit,
     modifier: Modifier = Modifier,
     weekStart: LocalDate = currentWeekStart(),
     /**
@@ -177,6 +185,7 @@ fun TimetableTimelineView(
                 TimelineCourseRow(
                     slot = slot,
                     onClick = { onCourseClick(slot.course) },
+                    onSlotAction = onSlotAction,
                 )
             }
             if (nowIndex == slots.size) {
@@ -192,10 +201,12 @@ fun TimetableTimelineView(
  * 时刻取的是**课时**的起止时间（不是课程的主时段镜像）——
  * 同一门课同一天的两个课时在时间线上是两行，时刻各不相同。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TimelineCourseRow(
     slot: Slot,
     onClick: () -> Unit,
+    onSlotAction: (Slot, CourseSlotAction) -> Unit,
 ) {
     val course = slot.course
     val session = slot.session
@@ -209,116 +220,148 @@ private fun TimelineCourseRow(
     } else {
         courseColor
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
-        verticalAlignment = Alignment.Top,
-    ) {
-        // 44dp 时刻列
-        Column(
-            modifier = Modifier.width(44.dp),
-        ) {
-            Text(
-                text = DateUtils.formatMinutesOfDay(session.startTime),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (suspended) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-            )
-            Text(
-                text = DateUtils.formatMinutesOfDay(session.endTime),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(AppSpacing.sm))
-
-        // 3dp 分类色竖条 + 内容
+    // Phase 31 3.1：长按 → 停课 / 改期菜单
+    //
+    // 每一行是 LazyColumn 里的独立 item，remember 的作用域天然按行隔离 ——
+    // 不会出现「菜单开到别的行上」的问题。
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                // 单击 = 进课程编辑页；长按 = 例外菜单（Phase 31 3.1）
+                .combinedClickable(
+                    onClick = { onClick() },
+                    onLongClickLabel = "停课或改期",
+                    onLongClick = { menuOpen = true },
+                )
+                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
             verticalAlignment = Alignment.Top,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .background(barColor),
-            )
-            Spacer(Modifier.width(AppSpacing.sm))
-            Column(modifier = Modifier.weight(1f)) {
+            // 44dp 时刻列
+            Column(
+                modifier = Modifier.width(44.dp),
+            ) {
                 Text(
-                    text = course.name,
-                    style = MaterialTheme.typography.bodyLarge,
+                    text = DateUtils.formatMinutesOfDay(session.startTime),
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (suspended) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                    // 停课 → 划线
-                    textDecoration = if (suspended) TextDecoration.LineThrough else null,
+                    maxLines = 1,
                 )
-                // Phase 30 P6.3：例外标注（「已停课」/「已改期至 11/6」/「已改期」）
-                val label = slot.statusLabel()
-                if (label != null) {
+                Text(
+                    text = DateUtils.formatMinutesOfDay(session.endTime),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(AppSpacing.sm))
+
+            // 3dp 分类色竖条 + 内容
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(barColor),
+                )
+                Spacer(Modifier.width(AppSpacing.sm))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
+                        text = course.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (suspended) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        // 停课 → 划线
+                        textDecoration = if (suspended) TextDecoration.LineThrough else null,
                     )
-                }
-                // Phase 28 P10：地点 / 教师用**这个课时**的值（没有就回落课程级）
-                val sessionLocation = session.resolvedLocation(course.location)
-                val sessionTeacher = session.resolvedTeacher(course.teacher)
-                if (sessionLocation.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocationOn,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(AppSpacing.xxs))
+                    // Phase 30 P6.3：例外标注（「已停课」/「已改期至 11/6」/「已改期」）
+                    val label = slot.statusLabel()
+                    if (label != null) {
                         Text(
-                            text = sessionLocation,
+                            text = label,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
-                }
-                if (sessionTeacher.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(AppSpacing.xxs))
-                        Text(
-                            text = sessionTeacher,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    // Phase 28 P10：地点 / 教师用**这个课时**的值（没有就回落课程级）
+                    val sessionLocation = session.resolvedLocation(course.location)
+                    val sessionTeacher = session.resolvedTeacher(course.teacher)
+                    if (sessionLocation.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(AppSpacing.xxs))
+                            Text(
+                                text = sessionLocation,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (sessionTeacher.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(AppSpacing.xxs))
+                            Text(
+                                text = sessionTeacher,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
         }
+        // Phase 31 3.1：停课 / 改期菜单
+        //
+        // 菜单挂在**这一行**上（Popup 独立窗口）—— 不会被 LazyColumn 裁掉。
+        CourseSlotExceptionMenu(
+            expanded = menuOpen,
+            slot = slot,
+            onDismiss = { menuOpen = false },
+            onSuspend = {
+                menuOpen = false
+                onSlotAction(slot, CourseSlotAction.SUSPEND)
+            },
+            onMove = {
+                menuOpen = false
+                onSlotAction(slot, CourseSlotAction.MOVE)
+            },
+            onCancel = {
+                menuOpen = false
+                onSlotAction(slot, CourseSlotAction.CANCEL)
+            },
+        )
     }
 }
 

@@ -138,6 +138,7 @@ fun CourseSession.toEntity(): CourseSessionEntity = CourseSessionEntity(
 )
 
 fun SemesterEntity.toDomain(): Semester = Semester(
+    id = id,
     name = name,
     startDate = startDate,
     endDate = endDate,
@@ -145,6 +146,7 @@ fun SemesterEntity.toDomain(): Semester = Semester(
     createdAt = createdAt,
 )
 fun Semester.toEntity(): SemesterEntity = SemesterEntity(
+    id = id,
     name = name,
     startDate = startDate,
     endDate = endDate,

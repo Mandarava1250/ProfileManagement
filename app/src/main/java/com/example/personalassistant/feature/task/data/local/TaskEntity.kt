@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -164,9 +165,19 @@ data class TaskEntity(
     @ColumnInfo(name = "parentTaskId")
     val parentTaskId: Long? = null,
 
-    /** 金额（经济程度）。null = 无金额。原清单项独有，合并后任务也能有。 */
+    /**
+     * 金额（**单位：分**；null = 无金额）—— Phase 31 3.3。
+     *
+     * 原清单项独有，合并后任务也能有。这列会参与「一键记账」，
+     * 记账金额已经是整数分，这里也必须是整数分 —— 否则从清单记一笔账
+     * 会把 12.34 元写成 12 分。
+     *
+     * Room 列名保持 `amount`，备份 JSON 键改成 `amountCents`，
+     * 理由见 [com.example.personalassistant.feature.finance.data.local.TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "amount")
-    val amount: Double? = null,
+    @SerialName("amountCents")
+    val amount: Long? = null,
 
     /** 时间段起点（绝对毫秒时间戳）。与 [endAt] 同时有值 = 在日历里是一个时段块。 */
     @ColumnInfo(name = "startAt")

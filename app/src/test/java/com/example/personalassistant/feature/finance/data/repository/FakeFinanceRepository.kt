@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.finance.data.repository
 
+import com.example.personalassistant.core.money.yuanToCents
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.finance.domain.model.AccountBalanceSum
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
 import com.example.personalassistant.feature.finance.domain.model.Category
@@ -38,6 +40,25 @@ import java.time.ZoneId
  * ## 约定
  * - 所有 suspend 写操作同步更新内存 + 触发 flow 重新发射
  * - id 自增（nextId 从 1 开始）
+ *
+ * ## 金额单位（Phase 31 3.3）
+ *
+ * 这个 Fake 有**两层**金额口径，各自对应真实的边界：
+ *
+ * 1. **实现 [FinanceRepository] 的方法 = 整数「分」**
+ *    领域层已经全面 Long 化（`Transaction.amount` / `CategoryBudget.amount` …），
+ *    Fake 是领域层的替身，签名必须与接口**逐字一致** —— 否则 override 根本不成立。
+ *    Fake 内部存的一律是分。
+ *
+ * 2. **Fake 自带的 seed 辅助方法 = 「元」**
+ *    seed 是**测试作者**的入口，对应真实世界里的「用户输入一个金额」。
+ *    整个既有测试套件（记账 / 任务 / 日历 / 全局搜索，20+ 个文件）都是用元写金额的
+ *    （`seedTransaction(type, 12.0, …)`、`seedDailyPool(dailyBudget = 100.0)`），
+ *    改签名会让这批调用点全部要改 —— 而那些文件不在本次改动范围内。
+ *    所以这里保留「元」，在 seed 内部用 [yuanToCents] 一次性转成分。
+ *
+ * 换句话说：**元 ↔ 分的转换收口在 seed 边界**，和真实现里
+ * 「UI 输入元 → UseCase 转分」是同一层意思。
  */
 class FakeFinanceRepository : FinanceRepository {
 
@@ -108,7 +129,7 @@ class FakeFinanceRepository : FinanceRepository {
 
     override suspend fun addTransaction(
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
@@ -160,12 +181,12 @@ class FakeFinanceRepository : FinanceRepository {
      */
     override suspend fun transfer(
         toAccountId: Long,
-        amount: Double,
+        amount: Long,
         note: String?,
         date: Long,
         allowNegativeBalance: Boolean,
     ): Long {
-        if (amount <= 0.0) {
+        if (amount <= 0L) {
             throw TransferNotAllowedException(
                 TransferNotAllowedException.Reason.INVALID_AMOUNT,
                 "转账金额必须大于 0",
@@ -229,7 +250,7 @@ class FakeFinanceRepository : FinanceRepository {
     override suspend fun updateTransaction(
         id: Long,
         type: TransactionType,
-        amount: Double,
+        amount: Long,
         categoryId: Long,
         note: String?,
         date: Long,
@@ -264,8 +285,12 @@ class FakeFinanceRepository : FinanceRepository {
     override fun searchTransactions(keyword: String): Flow<List<Transaction>> =
         transactionsState.map { list ->
             if (keyword.isBlank()) list
-            else list.filter { tx ->
-                tx.note?.contains(keyword, ignoreCase = true) == true
+            else {
+                // 与真 DAO 同语义：已转义 + 已包装的模式串
+                val needle = LikeEscape.contains(keyword)
+                list.filter { tx ->
+                    LikeEscape.matches(needle, tx.note ?: "")
+                }
             }
         }
 
@@ -292,8 +317,8 @@ class FakeFinanceRepository : FinanceRepository {
     /** 全局搜索：按分类名子串匹配（去掉调用方包好的 % 通配符） */
     override fun searchCategories(keyword: String): Flow<List<Category>> =
         categoriesState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
-            list.filter { it.name.contains(needle, ignoreCase = true) }
+            val needle = LikeEscape.contains(keyword)
+            list.filter { LikeEscape.matches(needle, it.name) }
         }
 
     /** Fake 是单账本内存模型，不区分账户 —— 指定账户的版本直接转发。 */
@@ -500,13 +525,13 @@ class FakeFinanceRepository : FinanceRepository {
 
     override suspend fun setMonthlyBudget(
         yearMonth: String,
-        totalAmount: Double,
+        totalAmount: Long,
         isAutoRefresh: Boolean,
         carryOverEnabled: Boolean,
-        warningThreshold: Double?,
+        warningThreshold: Long?,
     ): Long {
-        // null 落 0.0（与 Impl 一致；详见 SetMonthlyBudgetUseCase.invoke 的 nullable 重载）
-        val stored = warningThreshold ?: 0.0
+        // null 落 0 分（与 Impl 一致；详见 SetMonthlyBudgetUseCase.invoke 的 nullable 重载）
+        val stored = warningThreshold ?: 0L
         val list = budgetsState.value
         val existing = list.firstOrNull { it.yearMonth == yearMonth }
         val now = System.currentTimeMillis()
@@ -543,13 +568,20 @@ class FakeFinanceRepository : FinanceRepository {
         categoryBudgetsState.map { list -> list.filter { it.yearMonth == yearMonth } }
 
     /**
-     * 按分类的支出合计（**只算支出**）
+     * 按分类的支出合计（**只算支出**），单位：**分**
      *
      * ⚠️ Fake 用**自然月**区间（真库按记账账期，见 `FinanceRepositoryImpl`）。
      * 默认截止日 = 1 号时两者一致；只有测试专门改了截止日才会差 ——
      * 而那种测试本来就不走 Fake（走真库的 RepositoryImpl）。
+     *
+     * ## 为什么这里不用换算
+     *
+     * 累加的源是 [Transaction.amount] —— **领域模型已经是「分」**（Phase 31 3.3），
+     * 不是 Entity、也不是「元」。所以 `sumOf` 直接就是分，不需要 [yuanToCents]。
+     * 真要是哪天源变回「元」，这里必须显式转 —— 分与元差 100 倍，
+     * 而这种错误在断言里往往看不出来（12 元会变成 12 分，量级差 100 倍）。
      */
-    override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Double>> =
+    override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Long>> =
         transactionsState.map { list ->
             list.asSequence()
                 .filter { it.type == TransactionType.EXPENSE }
@@ -561,7 +593,7 @@ class FakeFinanceRepository : FinanceRepository {
     override suspend fun setCategoryBudget(
         categoryId: Long,
         yearMonth: String,
-        amount: Double,
+        amount: Long,
     ): Long {
         val list = categoryBudgetsState.value
         val existing = list.firstOrNull { it.categoryId == categoryId && it.yearMonth == yearMonth }
@@ -590,12 +622,12 @@ class FakeFinanceRepository : FinanceRepository {
         }
     }
 
-    /** 造一条分类预算（测试直接塞行用） */
+    /** 造一条分类预算（测试直接塞行用）；金额单位：**元**（见类注释的「两层口径」） */
     suspend fun seedCategoryBudget(
         categoryId: Long,
         yearMonth: String,
         amount: Double,
-    ): Long = setCategoryBudget(categoryId, yearMonth, amount)
+    ): Long = setCategoryBudget(categoryId, yearMonth, yuanToCents(amount))
 
     // ===== Daily Pool =====
 
@@ -615,8 +647,8 @@ class FakeFinanceRepository : FinanceRepository {
             dailyPoolsState.value = dailyPoolsState.value + DailyPool(
                 id = id,
                 date = dayStart,
-                dailyBudget = 0.0,
-                remainingAmount = 0.0,
+                dailyBudget = 0L,
+                remainingAmount = 0L,
                 lastUpdated = System.currentTimeMillis(),
             )
         }
@@ -628,6 +660,8 @@ class FakeFinanceRepository : FinanceRepository {
      * 真库里这行是 `refreshDailyPool` / `recordExpense` 写的；
      * Fake 里 `refreshDailyPool` 只建今天那一行、额度恒为 0，测不出结算额，
      * 所以给测试一个直接塞行的口子。
+     *
+     * 金额入参单位是**元**（见类注释的「两层口径」），落进 [DailyPool] 前转成分。
      */
     fun seedDailyPool(
         date: Long,
@@ -636,14 +670,17 @@ class FakeFinanceRepository : FinanceRepository {
         totalSpentToday: Double = 0.0,
     ) {
         val id = nextPoolId++
+        val budget = yuanToCents(dailyBudget)
+        val income = yuanToCents(totalIncomeToday)
+        val spent = yuanToCents(totalSpentToday)
         dailyPoolsState.value = dailyPoolsState.value + DailyPool(
             id = id,
             date = date,
-            dailyBudget = dailyBudget,
-            remainingAmount = dailyBudget + totalIncomeToday - totalSpentToday,
-            totalSpentToday = totalSpentToday,
-            totalIncomeToday = totalIncomeToday,
-            carryOver = 0.0,
+            dailyBudget = budget,
+            remainingAmount = budget + income - spent,
+            totalSpentToday = spent,
+            totalIncomeToday = income,
+            carryOver = 0L,
             lastUpdated = System.currentTimeMillis(),
         )
     }
@@ -665,21 +702,21 @@ class FakeFinanceRepository : FinanceRepository {
         val zone = ZoneId.systemDefault()
         val dayStart = settledDate.atStartOfDay(zone).toInstant().toEpochMilli()
         val existing = coinPoolsState.value.firstOrNull()
-        val balance = existing?.balance ?: 0.0
+        val balance = existing?.balance ?: 0L
 
         // 幂等：水位线已经到这一天 → 不再重复累加
         if ((existing?.lastSettledDate ?: 0L) >= dayStart) {
             return CoinPoolSettlement(
                 settledDate = dayStart,
                 settledDays = 0,
-                settledAmount = 0.0,
+                settledAmount = 0L,
                 balance = balance,
             )
         }
 
         val row = dailyPoolsState.value.firstOrNull { it.date == dayStart }
         val amount = if (row == null) {
-            0.0
+            0L
         } else {
             CoinPoolSettlementCalculator.settleAmount(
                 dailyBudget = row.dailyBudget,
@@ -813,6 +850,8 @@ class FakeFinanceRepository : FinanceRepository {
      *
      * ⚠️ Phase 5：本方法**不能**传转账类型。转账必须成对写入，
      * 单传一行会让下游测试跑在一个真库永远不会出现的数据形状上。
+     *
+     * 金额入参单位是**元**（见类注释的「两层口径」），落库前转成分。
      */
     suspend fun seedTransaction(
         type: TransactionType,
@@ -824,7 +863,7 @@ class FakeFinanceRepository : FinanceRepository {
         require(!type.isTransfer) {
             "seedTransaction 不支持转账类型：请改用 transfer()，它会成对写入"
         }
-        return addTransaction(type, amount, categoryId, note, date, attachmentUri = null)
+        return addTransaction(type, yuanToCents(amount), categoryId, note, date, attachmentUri = null)
     }
 
     // ===== Phase 30 记账改造：固定支出 =====
@@ -915,6 +954,8 @@ class FakeFinanceRepository : FinanceRepository {
      *
      * 走 [upsertRecurringExpense] 等价路径，但允许指定 accountId ——
      * 真实现里账户由「当前账户」决定，而跨账户场景需要一个非当前账户的登记。
+     *
+     * 金额入参单位是**元**（见类注释的「两层口径」），落进 [RecurringExpense] 前转成分。
      */
     suspend fun seedRecurringExpense(
         accountId: Long,
@@ -932,7 +973,7 @@ class FakeFinanceRepository : FinanceRepository {
             accountId = accountId,
             categoryId = categoryId,
             name = name,
-            amount = amount,
+            amount = yuanToCents(amount),
             dayOfMonth = dayOfMonth,
             enabled = enabled,
             lastGeneratedYearMonth = lastGeneratedYearMonth,
@@ -956,12 +997,15 @@ class FakeFinanceRepository : FinanceRepository {
  *
  * 单独记一份的原因：[Transaction] 领域模型**不带 accountId**，
  * 跨账户断言（「A 的固定支出不在 B 生成」）需要知道每笔流水属于哪个账户。
+ *
+ * 金额单位：**分**（Phase 31 3.3）—— 它记的就是那笔生成的流水的金额，
+ * 而流水的金额已经是分。
  */
 data class GeneratedRecurringTransaction(
     val expenseId: Long,
     val accountId: Long,
     val cycleYearMonth: String,
     val dueDate: LocalDate,
-    val amount: Double,
+    val amount: Long,
     val transactionId: Long,
 )

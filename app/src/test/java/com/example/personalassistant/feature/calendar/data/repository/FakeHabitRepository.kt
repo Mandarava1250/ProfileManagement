@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.habit.domain.model.Habit
 import com.example.personalassistant.feature.habit.domain.model.HabitCheckIn
 import com.example.personalassistant.feature.habit.domain.repository.HabitRepository
@@ -81,7 +82,7 @@ class FakeHabitRepository : HabitRepository {
     /** 全局搜索：按习惯名子串匹配（去掉调用方包好的 % 通配符） */
     override fun searchHabits(keyword: String): Flow<List<Habit>> =
         habitsState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
-            list.filter { it.name.contains(needle, ignoreCase = false) }
+            val needle = LikeEscape.contains(keyword)
+            list.filter { LikeEscape.matches(needle, it.name) }
         }
 }

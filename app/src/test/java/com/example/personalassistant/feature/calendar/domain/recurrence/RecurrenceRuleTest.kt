@@ -305,4 +305,129 @@ class RecurrenceRuleTest {
         assertEquals(setOf(3, 9), rule.byMonth)
         assertEquals(setOf(WeekDay.FRIDAY), rule.byDay)
     }
+
+    // ===== Phase 31：BYDAY 序号前缀（"1MO" / "-1FR"） =====
+
+    @Test
+    fun `parse BYDAY with ordinal prefix keeps the ordinal`() {
+        // 以前序号被静默丢弃 → 「每月第一个周一」退化成「所有周一」
+        val rule = RecurrenceRule.fromRfcString("FREQ=MONTHLY;BYDAY=1MO")
+        assertNotNull(rule)
+        assertEquals(setOf(WeekDay.MONDAY), rule!!.byDay)
+        assertEquals(mapOf(WeekDay.MONDAY to 1), rule.byDayOrdinals)
+    }
+
+    @Test
+    fun `parse BYDAY with negative ordinal keeps the ordinal`() {
+        val rule = RecurrenceRule.fromRfcString("FREQ=MONTHLY;BYDAY=-1FR")
+        assertNotNull(rule)
+        assertEquals(setOf(WeekDay.FRIDAY), rule!!.byDay)
+        assertEquals(mapOf(WeekDay.FRIDAY to -1), rule.byDayOrdinals)
+    }
+
+    @Test
+    fun `serialize BYDAY with ordinal writes the prefix`() {
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.MONTHLY,
+            byDay = setOf(WeekDay.MONDAY),
+            byDayOrdinals = mapOf(WeekDay.MONDAY to 1),
+        )
+        assertTrue(rule.toRfcString().contains("BYDAY=1MO"))
+    }
+
+    @Test
+    fun `round-trip BYDAY with ordinal`() {
+        val original = RecurrenceRule(
+            freq = RecurrenceFreq.MONTHLY,
+            byDay = setOf(WeekDay.FRIDAY),
+            byDayOrdinals = mapOf(WeekDay.FRIDAY to -1),
+        )
+        assertEquals(original, RecurrenceRule.fromRfcString(original.toRfcString()))
+    }
+
+    @Test
+    fun `plain BYDAY has no ordinal`() {
+        val rule = RecurrenceRule.fromRfcString("FREQ=WEEKLY;BYDAY=MO,WE")
+        assertNotNull(rule)
+        assertTrue(rule!!.byDayOrdinals.isEmpty())
+    }
+
+    // ===== Phase 31：EXDATE（排除日） =====
+
+    @Test
+    fun `parse EXDATE into exDates`() {
+        val rule = RecurrenceRule.fromRfcString("FREQ=WEEKLY;BYDAY=MO;EXDATE=20260907,20260914")
+        assertNotNull(rule)
+        assertEquals(
+            setOf(LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 14)),
+            rule!!.exDates,
+        )
+    }
+
+    @Test
+    fun `serialize EXDATE writes sorted dates`() {
+        val rule = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            exDates = setOf(LocalDate.of(2026, 9, 14), LocalDate.of(2026, 9, 7)),
+        )
+        assertTrue(rule.toRfcString().contains("EXDATE=20260907,20260914"))
+    }
+
+    @Test
+    fun `old rrule without EXDATE decodes to empty exDates`() {
+        // 「旧备份可解」：老备份里的 rrule 字符串没有 EXDATE 段 → 解出来是空集
+        val rule = RecurrenceRule.fromRfcString("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE")
+        assertNotNull(rule)
+        assertTrue(rule!!.exDates.isEmpty())
+    }
+
+    @Test
+    fun `round-trip with exDates`() {
+        val original = RecurrenceRule(
+            freq = RecurrenceFreq.DAILY,
+            exDates = setOf(LocalDate.of(2026, 9, 7)),
+        )
+        assertEquals(original, RecurrenceRule.fromRfcString(original.toRfcString()))
+    }
+
+    @Test
+    fun `round-trip keeps exDates alongside other parts`() {
+        // EXDATE 段是**附加**在 RRULE 后面的，不该影响其它字段的解析
+        val original = RecurrenceRule(
+            freq = RecurrenceFreq.WEEKLY,
+            interval = 2,
+            count = 5,
+            byDay = setOf(WeekDay.MONDAY, WeekDay.WEDNESDAY),
+            byDayOrdinals = mapOf(WeekDay.MONDAY to 1),
+            exDates = setOf(LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 21)),
+        )
+        val restored = RecurrenceRule.fromRfcString(original.toRfcString())
+        assertNotNull(restored)
+        assertEquals(original, restored)
+        assertEquals(
+            setOf(LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 21)),
+            restored!!.exDates,
+        )
+    }
+
+    @Test
+    fun `EXDATE segment does not break the other segments`() {
+        // 回归：EXDATE 段接在最后，不该影响前面那些段的解析
+        val rule = RecurrenceRule.fromRfcString(
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;EXDATE=20260907,20260921",
+        )
+        assertNotNull(rule)
+        assertEquals(RecurrenceFreq.WEEKLY, rule!!.freq)
+        assertEquals(2, rule.interval)
+        assertEquals(setOf(WeekDay.MONDAY, WeekDay.WEDNESDAY), rule.byDay)
+        assertEquals(
+            setOf(LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 21)),
+            rule.exDates,
+        )
+    }
+
+    @Test
+    fun `default exDates is empty`() {
+        assertTrue(RecurrenceRule.daily().exDates.isEmpty())
+    }
 }

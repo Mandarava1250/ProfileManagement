@@ -1,5 +1,6 @@
 package com.example.personalassistant.core.backup.exporter
 
+import android.util.Log
 import com.example.personalassistant.core.backup.crypto.BackupContainer
 import com.example.personalassistant.core.backup.crypto.BackupCrypto
 import com.example.personalassistant.core.backup.crypto.BackupEncryption
@@ -10,9 +11,11 @@ import com.example.personalassistant.core.backup.files.BackupFileStore
 import com.example.personalassistant.core.backup.model.BackupChecksums
 import com.example.personalassistant.core.backup.model.BackupError
 import com.example.personalassistant.core.backup.model.BackupFormatVersion
+import com.example.personalassistant.core.backup.model.BackupLimits
 import com.example.personalassistant.core.backup.model.BackupManifest
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
+import com.example.personalassistant.core.backup.model.BackupTooLargeException
 import com.example.personalassistant.core.holiday.model.HolidayEntity
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
@@ -99,6 +102,15 @@ class BackupExporter @Inject constructor(
                     val zipBytes = writeZipToBytes(payload, encrypted = true, algorithm = ALGORITHM_PASSPHRASE)
                     val container = BackupContainer.wrap(zipBytes, salt, BackupCrypto.KDF_ITERATIONS, nonce, key)
                     outputStream.use { it.write(container) }
+                    // Phase 31：**这里不擦** `encryption.passphrase`。
+                    //
+                    // 它是**调用方**的缓冲区 —— 调用方可能还要复用
+                    // （导出完拿同一份口令去解密校验，测试里就是这个用法）。
+                    // 越界改别人的缓冲区会让调用方的后续操作静默失效。
+                    //
+                    // 擦除口令是**持有者**的责任：导出结束后显式调
+                    // `BackupEncryption.Passphrase.wipe()`（见 SettingsViewModel /
+                    // DailyAutoBackupWorker）。
                 }
 
                 is BackupEncryption.DeviceKey -> {
@@ -115,6 +127,14 @@ class BackupExporter @Inject constructor(
                 }
             }
             BackupResult.Success(Unit)
+        } catch (e: BackupTooLargeException) {
+            // Phase 2.8：体积超限要**单独**报，不能混进「导出失败」——
+            // 用户看到「文件太大」才知道该去删几张大图；
+            // 看到「导出失败」只会以为是 App 的问题，然后反复重试。
+            BackupResult.Failure(
+                error = BackupError.BACKUP_TOO_LARGE,
+                message = e.message ?: "备份内容过大，无法导出",
+            )
         } catch (t: Throwable) {
             BackupResult.Failure(
                 error = BackupError.EXPORT_FAILED,
@@ -154,7 +174,11 @@ class BackupExporter @Inject constructor(
     ) {
         // Phase 30 P7.2：先把绝对路径换算成备份里的相对路径
         val relPayload = BackupFilePayloadMapper.toRelative(payload)
-        ZipOutputStream(outputStream).use { zipOut ->
+        // Phase 2.8：用带预算闸门的流 —— 写超了当场炸，不给 OOM 机会。
+        BudgetedZipOutputStream(
+            outputStream,
+            BackupLimits.MAX_EXPORT_UNCOMPRESSED_BYTES,
+        ).use { zipOut ->
             val checksums = mutableMapOf<String, String>()
 
             // Phase 3：账户表最先写（记账 4 表的 accountId 指向它）
@@ -242,8 +266,37 @@ class BackupExporter @Inject constructor(
             targets.putIfAbsent(rel, uri)
         }
 
+        // Phase 2.8：files/ 区段的累计字节数（附件 + 头像）
+        var filesSectionBytes = 0L
+
         targets.forEach { (relPath, absoluteUri) ->
+            // Phase 2.8：单个附件 / 头像超限 → **跳过这个文件**，其余数据照常导出。
+            //
+            // 为什么不是整体失败：一张 20 MB 的图不该让用户「三年的流水也导不出来」。
+            // 为什么不是静默跳过：JSON 里那条记录的路径照旧换算成相对路径，
+            // 导入后它指向一个不存在的文件 —— 导入侧会把它报成「缺失文件」，
+            // 不会静默丢数据。这里再记一条日志，方便排查。
+            //
+            // ⚠️ 必须**先看大小再读**：`File.length()` 只是 stat，
+            // 而 `readBytes()` 会把整个文件塞进内存 ——
+            // 一个 500 MB 的附件如果先读进来再判断，OOM 早就发生了。
+            val size = BackupFileStore.sizeOf(absoluteUri)
+            if (size != null && size > BackupLimits.MAX_ATTACHMENT_BYTES) {
+                Log.w(
+                    TAG,
+                    "附件超过单文件上限（${BackupLimits.describeBytes(BackupLimits.MAX_ATTACHMENT_BYTES)}），" +
+                        "已从备份中跳过：$relPath（$size 字节）",
+                )
+                return@forEach
+            }
             val bytes = BackupFileStore.readBytes(absoluteUri) ?: return@forEach
+            filesSectionBytes += bytes.size
+            if (filesSectionBytes > BackupLimits.MAX_FILES_SECTION_BYTES) {
+                throw BackupTooLargeException(
+                    "附件 / 头像区段过大（上限 " +
+                        "${BackupLimits.describeBytes(BackupLimits.MAX_FILES_SECTION_BYTES)}），无法导出",
+                )
+            }
             zipOut.putNextEntry(ZipEntry(relPath))
             zipOut.write(bytes)
             zipOut.closeEntry()
@@ -426,6 +479,17 @@ class BackupExporter @Inject constructor(
         jsonBytes: ByteArray,
         checksums: MutableMap<String, String>,
     ) {
+        // Phase 2.8：单表 JSON 超限 → 整体导出失败。
+        //
+        // 为什么附件超限可以「跳过」，表却不行：跳一张表 = 静默丢一整张表的数据
+        // （而且 checksum 会对不上，备份变成一份坏的备份）。
+        // 这里失败反而更诚实 —— 用户知道「你的数据太大了，导不出来」。
+        // 上限与导入侧一致（[BackupLimits.MAX_ENTRY_BYTES]），保证「导得出就导得回」。
+        if (jsonBytes.size > BackupLimits.MAX_ENTRY_BYTES) {
+            throw BackupTooLargeException(
+                "表 $tableName 过大（上限 ${BackupLimits.describeBytes(BackupLimits.MAX_ENTRY_BYTES)}），无法导出",
+            )
+        }
         zipOut.putNextEntry(ZipEntry("${BackupFormatVersion.DIR_DATA}/$tableName.json"))
         zipOut.write(jsonBytes)
         zipOut.closeEntry()
@@ -443,5 +507,53 @@ class BackupExporter @Inject constructor(
 
         /** manifest 里记的加密算法描述：免口令模式（Keystore 设备密钥） */
         const val ALGORITHM_DEVICE_KEY: String = "AES-256-GCM/KeystoreKey"
+
+        /** 日志 tag */
+        private const val TAG: String = "BackupExporter"
+    }
+
+    /**
+     * 写进 ZIP 的**未压缩**字节计数器 + 预算闸门。
+     *
+     * ## 为什么统计「未压缩」而不是压缩后的体积
+     *
+     * zip bomb 的杀伤力在**解压后** —— 一个 1 MB 的 ZIP 能展开成 1 GB。
+     * 压缩后的体积已经被 [BackupLimits.MAX_FILE_BYTES]（导入侧）卡住了，
+     * 这里要卡的是解压后的量。
+     *
+     * ## 为什么把闸门塞进流里
+     *
+     * 24 张表 + N 个附件是 24+N 次写入，每写一处都判一次预算太啰嗦；
+     * 塞进流里就是「写超了自动炸」，一处判断覆盖全部条目。
+     *
+     * ## 计数口径
+     *
+     * 覆盖 [write]（未压缩的**输入**字节），压缩后的输出由 [DeflaterOutputStream]
+     * 直接写进底层流 —— 不经过这里，所以不会被重复计数。
+     */
+    private class BudgetedZipOutputStream(
+        out: OutputStream,
+        private val limit: Long,
+    ) : ZipOutputStream(out) {
+
+        /** 已经写进 ZIP 的未压缩字节数 */
+        var uncompressedBytes: Long = 0L
+            private set
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            uncompressedBytes += len
+            if (uncompressedBytes > limit) throw tooLarge()
+            super.write(b, off, len)
+        }
+
+        override fun write(b: Int) {
+            uncompressedBytes += 1
+            if (uncompressedBytes > limit) throw tooLarge()
+            super.write(b)
+        }
+
+        private fun tooLarge() = BackupTooLargeException(
+            "备份内容过大（上限 ${BackupLimits.describeBytes(limit)}），无法导出",
+        )
     }
 }

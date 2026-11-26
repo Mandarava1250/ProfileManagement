@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.globalsearch.data.repository
 
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.calendar.data.repository.FakeCalendarRepository
 import com.example.personalassistant.feature.calendar.data.repository.FakeEventCategoryRepository
 import com.example.personalassistant.feature.calendar.data.repository.FakeHabitRepository
@@ -112,7 +113,8 @@ class GlobalSearchRepositoryTest {
         )
         financeRepo.addTransaction(
             type = TransactionType.EXPENSE,
-            amount = 10.0,
+            // 仓库层的金额单位是**分**（Phase 31 3.3）—— 这里写清楚「10 元」
+            amount = yuanToCents(10.0),
             categoryId = categoryId,
             note = "买同花种子",
             date = 1_700_000_000_000L,

@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.task.data.local.DailyCompletionRow
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.Task
@@ -115,11 +116,11 @@ class FakeTaskRepository : TaskRepository {
      */
     override fun searchTasks(keyword: String): Flow<List<Task>> =
         tasksState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
+            val needle = LikeEscape.contains(keyword)
             list.filter { task ->
-                task.title.contains(needle, ignoreCase = false) ||
-                    (task.description?.contains(needle, ignoreCase = false) == true) ||
-                    (task.category?.contains(needle, ignoreCase = false) == true)
+                LikeEscape.matches(needle, task.title) ||
+                    (LikeEscape.matches(needle, task.description ?: "") == true) ||
+                    (LikeEscape.matches(needle, task.category ?: "") == true)
             }
         }
 

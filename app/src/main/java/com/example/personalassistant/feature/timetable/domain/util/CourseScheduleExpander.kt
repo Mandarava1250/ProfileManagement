@@ -4,7 +4,6 @@ import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
-import com.example.personalassistant.feature.timetable.domain.model.CourseSessionExceptionType
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import java.time.LocalDate
 
@@ -75,45 +74,26 @@ object CourseScheduleExpander {
                 if (date > semesterEnd) continue
 
                 // 判定全部委托给 P6.3 的唯一真源（例外 + 周次规则）
-                for (item in CourseDaySessions.resolve(course, date, week, exceptions)) {
+                //
+                // ⚠️ Phase 31 2.5：把**学期开始日**传进去 ——
+                // 改期课次要按**原周**的周次规则判定（例外本身即对那一周的偏离），
+                // 换算原周需要学期开始日。
+                for (item in CourseDaySessions.resolve(course, date, week, exceptions, semesterStart)) {
                     lessons += ScheduledLesson(
                         date = date,
                         session = item.session,
                         startMinute = item.startTime,
                         endMinute = item.endTime,
-                        // 挪过来的那节：原定日期在**例外记录**里，不在这一天
-                        originalDate = if (item.movedIn) {
-                            movedOriginalDate(course, date, exceptions) ?: date
-                        } else {
-                            date
-                        },
+                        // 挪过来的那节：原定日期在**例外记录**里，不在这一天。
+                        //
+                        // ⚠️ Phase 31 2.5：直接取解析结果里带的 [ResolvedCourseSession.sourceDate] ——
+                        // 改之前是「按目标日期反查第一条改期例外」，
+                        // 同一天挪来多节时会**张冠李戴**（幂等键撞车 → 课次互相覆盖）。
+                        originalDate = item.sourceDate ?: date,
                     )
                 }
             }
         }
         return lessons.sortedWith(compareBy({ it.date }, { it.startMinute }))
     }
-
-    /**
-     * 「挪到 [targetDate] 的那一节」原本是哪一天
-     *
-     * 挪来的课在目标日期上是「多出来的一节」，[CourseDaySessions] 只告诉我们它是从别处挪来的，
-     * 没告诉我们是从哪天挪来的 —— 那个信息在**例外记录**里（`date` = 原定日期）。
-     *
-     * 口径跟 [CourseSessionExceptionApplier] 一致：取**第一条**挪到这一天的改期例外。
-     */
-    private fun movedOriginalDate(
-        course: Course,
-        targetDate: LocalDate,
-        exceptions: List<CourseSessionException>,
-    ): LocalDate? =
-        exceptions
-            .firstOrNull {
-                it.courseId == course.id &&
-                    it.type == CourseSessionExceptionType.MOVED &&
-                    it.movedToDate != null &&
-                    SemesterDateResolver.toLocalDate(it.movedToDate) == targetDate
-            }
-            ?.date
-            ?.let { SemesterDateResolver.toLocalDate(it) }
 }

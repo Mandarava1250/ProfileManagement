@@ -73,24 +73,27 @@ class FinanceDaoTest {
         val food = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
         val traffic = dao.insertCategory(category(ACCOUNT_ID, "交通", 1))
 
-        dao.insertTransaction(tx(food, 100.0, type = 0, date = DAY_1))
-        dao.insertTransaction(tx(food, 50.0, type = 0, date = DAY_2))
-        dao.insertTransaction(tx(traffic, 30.0, type = 0, date = DAY_2))
+        dao.insertTransaction(tx(food, 10000L, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(food, 5000L, type = 0, date = DAY_2))
+        dao.insertTransaction(tx(traffic, 3000L, type = 0, date = DAY_2))
         // 收入：不该进支出汇总
-        dao.insertTransaction(tx(food, 999.0, type = 1, date = DAY_2))
+        dao.insertTransaction(tx(food, 99900L, type = 1, date = DAY_2))
         // 落在区间**之外**的支出：不该进本期
-        dao.insertTransaction(tx(food, 70.0, type = 0, date = OUTSIDE))
+        dao.insertTransaction(tx(food, 7000L, type = 0, date = OUTSIDE))
 
         val byCategory = dao.getExpenseByCategory(ACCOUNT_ID, START, END).first()
-        val monthlyTotal = dao.observeMonthlyExpense(ACCOUNT_ID, START, END).first() ?: 0.0
+        val monthlyTotal = dao.observeMonthlyExpense(ACCOUNT_ID, START, END).first() ?: 0L
 
+        // Phase 31 3.3：DAO 聚合出来的都是**分**。
+        // [CategorySum.total] 现在也是 `Long`（投影类与 `transactions.amount` 的
+        // 整数分列一一对应），所以两边**都是整数分**，直接比整数即可 ——
+        // 以前这里是「Double 装分」，比的时候得挂一个 delta 容忍 1ulp 误差。
         assertEquals(
             "「Top 分类加起来」必须等于「本月总支出」",
             monthlyTotal,
             byCategory.sumOf { it.total },
-            0.0001,
         )
-        assertEquals(180.0, monthlyTotal, 0.0001)
+        assertEquals(18000L, monthlyTotal)
     }
 
     // ===== 区间右端排他 =====
@@ -99,37 +102,39 @@ class FinanceDaoTest {
     fun categoryRangeEndIsExclusive(): Unit = runBlocking {
         val food = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
         // 恰好落在 end 上的那一笔 —— 属于**下一期**，不该被本期计入
-        dao.insertTransaction(tx(food, 100.0, type = 0, date = DAY_1))
-        dao.insertTransaction(tx(food, 70.0, type = 0, date = END))
+        dao.insertTransaction(tx(food, 10000L, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(food, 7000L, type = 0, date = END))
 
         val inRange = dao.getExpenseByCategory(ACCOUNT_ID, START, END).first()
-        assertEquals("end 那一笔不该被计入", 100.0, inRange.sumOf { it.total }, 0.0001)
+        // CategorySum.total 是整数分（Long）→ 10000 分 = 100 元
+        assertEquals("end 那一笔不该被计入", 10000L, inRange.sumOf { it.total })
 
         // 区间往后挪一天，那笔就该进来了 —— 证明它不是被丢掉，而是归到了下一期
         val nextPeriod = dao.getExpenseByCategory(ACCOUNT_ID, END, END + DAY_MS).first()
-        assertEquals(70.0, nextPeriod.sumOf { it.total }, 0.0001)
+        assertEquals(7000L, nextPeriod.sumOf { it.total })
     }
 
     @Test
     fun trendRangeEndIsExclusive(): Unit = runBlocking {
         val food = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
-        dao.insertTransaction(tx(food, 100.0, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(food, 10000L, type = 0, date = DAY_1))
         // 恰好落在 end 上的那一笔
-        dao.insertTransaction(tx(food, 70.0, type = 0, date = END))
+        dao.insertTransaction(tx(food, 7000L, type = 0, date = END))
 
         val trend = dao.getExpenseTrend(ACCOUNT_ID, START, END).first()
         assertEquals("end 那一笔不该进趋势", 1, trend.size)
-        assertEquals(100.0, trend.single().total, 0.0001)
+        // DayBucketSum.total 已经是 Long（分）→ 100 元 = 10000 分
+        assertEquals(10000L, trend.single().total)
     }
 
     @Test
     fun monthlyExpenseRangeEndIsExclusive(): Unit = runBlocking {
         val food = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
-        dao.insertTransaction(tx(food, 100.0, type = 0, date = DAY_1))
-        dao.insertTransaction(tx(food, 70.0, type = 0, date = END))
+        dao.insertTransaction(tx(food, 10000L, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(food, 7000L, type = 0, date = END))
 
-        val total = dao.observeMonthlyExpense(ACCOUNT_ID, START, END).first() ?: 0.0
-        assertEquals(100.0, total, 0.0001)
+        val total = dao.observeMonthlyExpense(ACCOUNT_ID, START, END).first() ?: 0L
+        assertEquals(10000L, total)
     }
 
     // ===== 账户隔离 =====
@@ -138,15 +143,16 @@ class FinanceDaoTest {
     fun otherAccountsAreExcluded(): Unit = runBlocking {
         val mine = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
         val theirs = dao.insertCategory(category(OTHER_ACCOUNT_ID, "餐饮", 0))
-        dao.insertTransaction(tx(mine, 100.0, type = 0, date = DAY_1))
-        dao.insertTransaction(tx(theirs, 500.0, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(mine, 10000L, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(theirs, 50000L, type = 0, date = DAY_1))
 
         val sums = dao.getExpenseByCategory(ACCOUNT_ID, START, END).first()
         assertEquals(1, sums.size)
-        assertEquals(100.0, sums.single().total, 0.0001)
+        // CategorySum.total 是整数分（Long）→ 10000 分 = 100 元
+        assertEquals(10000L, sums.single().total)
 
-        val total = dao.observeMonthlyExpense(ACCOUNT_ID, START, END).first() ?: 0.0
-        assertEquals(100.0, total, 0.0001)
+        val total = dao.observeMonthlyExpense(ACCOUNT_ID, START, END).first() ?: 0L
+        assertEquals(10000L, total)
     }
 
     // ===== 只算支出 =====
@@ -154,11 +160,11 @@ class FinanceDaoTest {
     @Test
     fun incomeIsNotCountedAsExpense(): Unit = runBlocking {
         val food = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
-        dao.insertTransaction(tx(food, 100.0, type = 0, date = DAY_1))
-        dao.insertTransaction(tx(food, 999.0, type = 1, date = DAY_1))
+        dao.insertTransaction(tx(food, 10000L, type = 0, date = DAY_1))
+        dao.insertTransaction(tx(food, 99900L, type = 1, date = DAY_1))
 
         val sums = dao.getExpenseByCategory(ACCOUNT_ID, START, END).first()
-        assertEquals(100.0, sums.sumOf { it.total }, 0.0001)
+        assertEquals(10000L, sums.sumOf { it.total })
         assertTrue("支出汇总里不该出现收入分类的影子", sums.all { it.total > 0 })
     }
 
@@ -174,7 +180,8 @@ class FinanceDaoTest {
         sortOrder = sortOrder,
     )
 
-    private fun tx(categoryId: Long, amount: Double, type: Int, date: Long) = TransactionEntity(
+    // Phase 31 3.3：Entity 金额存**分**（Long）—— 100.0 元 = 10000 分。
+    private fun tx(categoryId: Long, amount: Long, type: Int, date: Long) = TransactionEntity(
         accountId = ACCOUNT_ID,
         amount = amount,
         type = type,

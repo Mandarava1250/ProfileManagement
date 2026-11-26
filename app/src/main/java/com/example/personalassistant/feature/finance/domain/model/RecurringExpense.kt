@@ -17,7 +17,7 @@ data class RecurringExpense(
     val accountId: Long = AccountIds.DEFAULT_ACCOUNT_ID,
     val categoryId: Long,
     val name: String,
-    val amount: Double,
+    val amount: Long,
     val dayOfMonth: Int,
     val enabled: Boolean = true,
     val lastGeneratedYearMonth: String? = null,

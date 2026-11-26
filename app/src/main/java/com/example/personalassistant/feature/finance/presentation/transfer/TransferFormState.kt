@@ -89,7 +89,7 @@ data class TransferFormState(
                     .filter { it.accountId != currentAccountId }
                     .map { TransferAccountOption(it.accountId, it.accountName, it.balance) },
                 fromName = from?.accountName,
-                fromBalance = from?.balance,
+                fromBalance = from?.balance?.let { it / 100.0 },
                 amountText = amountText,
                 note = note,
                 targetId = targetId,

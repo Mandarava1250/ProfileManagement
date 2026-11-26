@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.calendar.domain.repository.EventCategoryRepository
 import kotlinx.coroutines.flow.Flow
@@ -57,8 +58,8 @@ class FakeEventCategoryRepository : EventCategoryRepository {
     /** 全局搜索：按分类名子串匹配（去掉调用方包好的 % 通配符） */
     override fun searchEventCategories(keyword: String): Flow<List<EventCategory>> =
         state.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
-            list.filter { it.name.contains(needle, ignoreCase = false) }
+            val needle = LikeEscape.contains(keyword)
+            list.filter { LikeEscape.matches(needle, it.name) }
         }
 
     // ===== 测试辅助 helpers =====

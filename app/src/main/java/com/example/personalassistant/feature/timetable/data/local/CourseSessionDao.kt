@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -27,6 +28,23 @@ interface CourseSessionDao {
     /** 批量插入课时（REPLACE，与 [insert] 一致） */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(sessions: List<CourseSessionEntity>)
+
+    /**
+     * Phase 31：按主键**更新**一个课时（不删行）。
+     *
+     * ## 为什么不能用 [insertAll] 做覆盖
+     *
+     * `insertAll` 是 REPLACE 语义 = SQLite「删旧行 + 插新行」。
+     * 而 `course_sessions.courseId → courses.id` 是 `ON DELETE CASCADE`，
+     * `course_records` / `course_session_exceptions` 又挂在课时/课程下面。
+     *
+     * 所以备份合并时用 REPLACE 覆盖一个课时 →
+     * **该课对应的成绩记录被级联删除**（用户会发现「导入后成绩全没了」）。
+     *
+     * `UPDATE` 不删行 → 不会触发任何 CASCADE。
+     */
+    @Update
+    suspend fun update(session: CourseSessionEntity)
 
     // ===== 删除 =====
 

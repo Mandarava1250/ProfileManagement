@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.feature.profile.data.local.AccountIds
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -42,25 +43,37 @@ data class DailyPoolEntity(
     @ColumnInfo(name = "date")
     val date: Long,
 
-    /** 当日预算 */
+    /**
+     * 当日预算（**单位：分**）—— Phase 31 3.3。
+     *
+     * Room 列名保持 `dailyBudget`，备份 JSON 键改成 `dailyBudgetCents`，
+     * 理由见 [TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "dailyBudget")
-    val dailyBudget: Double,
+    @SerialName("dailyBudgetCents")
+    val dailyBudget: Long = 0L,
 
-    /** 当前剩余金额（可为负数，表示超支）*/
+    /**
+     * 当前剩余金额（**单位：分**，可为负数 = 超支）—— Phase 31 3.3。
+     */
     @ColumnInfo(name = "remainingAmount")
-    val remainingAmount: Double,
+    @SerialName("remainingAmountCents")
+    val remainingAmount: Long = 0L,
 
-    /** 今日累计支出 */
+    /** 今日累计支出（**单位：分**）—— Phase 31 3.3 */
     @ColumnInfo(name = "totalSpentToday")
-    val totalSpentToday: Double = 0.0,
+    @SerialName("totalSpentTodayCents")
+    val totalSpentToday: Long = 0L,
 
-    /** 今日累计收入 */
+    /** 今日累计收入（**单位：分**）—— Phase 31 3.3 */
     @ColumnInfo(name = "totalIncomeToday")
-    val totalIncomeToday: Double = 0.0,
+    @SerialName("totalIncomeTodayCents")
+    val totalIncomeToday: Long = 0L,
 
-    /** 昨日结转金额 */
+    /** 昨日结转金额（**单位：分**）—— Phase 31 3.3 */
     @ColumnInfo(name = "carryOver")
-    val carryOver: Double = 0.0,
+    @SerialName("carryOverCents")
+    val carryOver: Long = 0L,
 
     /** 最后更新时间 */
     @ColumnInfo(name = "lastUpdated")

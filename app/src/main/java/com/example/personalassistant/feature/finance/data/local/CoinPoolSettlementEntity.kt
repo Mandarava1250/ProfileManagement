@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.feature.profile.data.local.AccountIds
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -63,9 +64,15 @@ data class CoinPoolSettlementEntity(
     @ColumnInfo(name = "date")
     val date: Long,
 
-    /** 当日结算额（可负 = 当天超支） */
+    /**
+     * 当日结算额（**单位：分**；可负 = 当天超支）—— Phase 31 3.3。
+     *
+     * Room 列名保持 `amount`，备份 JSON 键改成 `amountCents`，
+     * 理由见 [TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "amount")
-    val amount: Double,
+    @SerialName("amountCents")
+    val amount: Long = 0L,
 
     /** 这笔结算所属的账期标签（如 "2026-08"；账期可能跨自然月） */
     @ColumnInfo(name = "ym")
@@ -95,8 +102,10 @@ data class CoinPoolSettlementPlan(
  * @param lastSettledDate 结算后的水位线（已结算到的最后一天）
  */
 data class CoinPoolSettleOutcome(
-    val balance: Double,
+    /** 结算后的零钱池余额（**单位：分**） */
+    val balance: Long,
     val settledDays: Int,
-    val settledAmount: Double,
+    /** 本次累加进余额的金额（**单位：分**；可正可负） */
+    val settledAmount: Long,
     val lastSettledDate: Long,
 )

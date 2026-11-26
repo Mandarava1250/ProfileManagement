@@ -44,6 +44,16 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE date = :date ORDER BY isAllDay DESC, startTime ASC")
     fun observeByDate(date: Long): Flow<List<EventEntity>>
 
+    /**
+     * Phase 31：锚点早于 [before] 的**重复事件**
+     *
+     * 查询层要用它把重复事件展开成「虚拟 occurrence」：
+     * 锚点在上个月、但今天正好该发生的重复事件，在 `events` 表里
+     * 根本查不到（它的 date 还是上个月）—— 只能靠规则展开。
+     */
+    @Query("SELECT * FROM events WHERE rrule IS NOT NULL AND date < :before ORDER BY date ASC")
+    fun observeRecurringBefore(before: Long): Flow<List<EventEntity>>
+
     @Query("SELECT * FROM events WHERE date = :date ORDER BY isAllDay DESC, startTime ASC")
     suspend fun getByDate(date: Long): List<EventEntity>
 
@@ -74,6 +84,21 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE date >= :today AND date < :futureEnd ORDER BY date ASC, startTime ASC")
     fun observeUpcoming(today: Long, futureEnd: Long): Flow<List<EventEntity>>
 
+    /**
+     * Phase 31：所有**设了提醒**且**带时刻**的事件（重建事件提醒闹钟用）
+     *
+     * 全天事件（startTime 为 null）不排闹钟 —— 它没有「提前 N 分钟」的语义。
+     *
+     * 这里只做「有哪些」的筛选，**不筛时间**：
+     * 提醒时刻是 `startTime - reminder 分钟`，在 UseCase 里算更直白
+     * （跟 [com.example.personalassistant.feature.task.domain.usecase.RebuildTaskRemindersUseCase] 同款做法）。
+     */
+    @Query(
+        "SELECT * FROM events WHERE reminder IS NOT NULL AND startTime IS NOT NULL " +
+            "ORDER BY startTime ASC"
+    )
+    suspend fun getEventsWithReminders(): List<EventEntity>
+
     @Query("DELETE FROM events WHERE date < :date")
     suspend fun deleteBefore(date: Long)
 
@@ -87,9 +112,9 @@ interface EventDao {
     @Query(
         """
         SELECT * FROM events
-        WHERE title LIKE :keyword
-           OR note LIKE :keyword
-           OR category LIKE :keyword
+        WHERE title LIKE :keyword ESCAPE '\'
+           OR note LIKE :keyword ESCAPE '\'
+           OR category LIKE :keyword ESCAPE '\'
         ORDER BY date ASC, startTime ASC
         """
     )

@@ -61,7 +61,10 @@ import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.feature.timetable.presentation.CourseSlot
 import com.example.personalassistant.feature.timetable.presentation.TimetableViewModel
 import com.example.personalassistant.feature.timetable.presentation.TimetableViewType
+import com.example.personalassistant.feature.timetable.presentation.components.CourseSlotAction
 import com.example.personalassistant.feature.timetable.presentation.components.DayHeaderRow
+import com.example.personalassistant.feature.timetable.presentation.components.MoveSessionDialog
+import com.example.personalassistant.feature.timetable.presentation.components.MoveSessionTarget
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterCreateDialog
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterDropdownMenu
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterSelector
@@ -120,6 +123,12 @@ fun TimetableScreen(
     // Phase 30 P6.4：「生成日历事件」的模式选择框
     // （增量 = 跳过已存在的；覆盖 = 先删后建 —— 两种模式后果差很多，不能替用户默认）
     var showGenerateEventDialog by remember { mutableStateOf(false) }
+
+    // Phase 31 3.1：「改期到…」的目标（null = 没在改期）
+    //
+    // 为什么存**整份目标**而不是一个 courseId：
+    // 对话框要显示「原定日期 + 课程名」，这两个都得现取 —— 存下来省一次查。
+    var moveTarget by remember { mutableStateOf<MoveSessionTarget?>(null) }
 
     // 表头与网格共用的横向滚动状态
     val hScroll = rememberScrollState()
@@ -348,6 +357,39 @@ fun TimetableScreen(
             }
             val todayDayOfWeek = remember { LocalDate.now().dayOfWeek.value }
 
+            // Phase 31 3.1：长按课块 → 停课 / 改期 / 取消例外
+            //
+            // 网格与时间线共用这一个处理器 —— 两边的语义必须一致，
+            // 不然用户在网格看到的效果跟时间线里不一样会懵。
+            //
+            // 「锚在哪天」用 [CourseSlot.exceptionAnchorDate]：挪过来的那一节
+            // 锚在**原定日期**，不是它显示的那天 —— 记错那天就记到别的行上了。
+            val handleSlotAction: (CourseSlot, CourseSlotAction) -> Unit = { slot, action ->
+                val anchorDate = slot.exceptionAnchorDate ?: slot.date
+                when (action) {
+                    CourseSlotAction.SUSPEND -> {
+                        if (anchorDate != null) {
+                            viewModel.suspendSession(slot.course.id, anchorDate)
+                        }
+                    }
+                    CourseSlotAction.MOVE -> {
+                        if (anchorDate != null) {
+                            moveTarget = MoveSessionTarget(
+                                courseId = slot.course.id,
+                                courseName = slot.course.name,
+                                originalDate = anchorDate,
+                                originalStartMinute = slot.session.startTime,
+                                originalEndMinute = slot.session.endTime,
+                            )
+                        }
+                    }
+                    CourseSlotAction.CANCEL -> {
+                        // 取消的是**那条例外记录** —— 块上已经带着它的 id，直接删。
+                        slot.exceptionId?.let { viewModel.cancelException(it) }
+                    }
+                }
+            }
+
             when (viewType) {
                 TimetableViewType.TIMELINE -> {
                     TimetableTimelineView(
@@ -357,6 +399,7 @@ fun TimetableScreen(
                         onCourseClick = { course ->
                             navController.navigate(Screen.EditCourse.build(course.id))
                         },
+                        onSlotAction = handleSlotAction,
                         weekStart = currentWeekStart,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -381,6 +424,7 @@ fun TimetableScreen(
                             navController.navigate(Screen.EditCourse.build(course.id))
                         },
                         timeSlotSchedule = state.timeSlotSchedule,
+                        onSlotAction = handleSlotAction,
                         currentDayOfWeek = todayDayOfWeek,
                         hScrollState = hScroll,
                         modifier = Modifier.fillMaxWidth(),
@@ -395,6 +439,7 @@ fun TimetableScreen(
                         onCourseClick = { course ->
                             navController.navigate(Screen.EditCourse.build(course.id))
                         },
+                        onSlotAction = handleSlotAction,
                         weekStart = currentWeekStart,
                         showDateStrip = false,
                         modifier = Modifier.weight(1f),
@@ -430,6 +475,29 @@ fun TimetableScreen(
                 showGenerateEventDialog = false
                 viewModel.generateCalendarEvents(overwrite = true)
             },
+        )
+    }
+
+    // Phase 31 3.1：「改期到…」对话框
+    //
+    // 与其它对话框平级 —— 自己开窗口，不塞进 Scaffold 的内容区。
+    //
+    // 确认后写一条 MOVED 例外：`(courseId, 原定日期)` 是唯一键，
+    // 所以对已经存在的例外再改期是**替换**而不是新增 —— 用户改主意是常事。
+    moveTarget?.let { target ->
+        MoveSessionDialog(
+            target = target,
+            onConfirm = { movedToDate, startMinute, endMinute ->
+                viewModel.moveSession(
+                    courseId = target.courseId,
+                    date = target.originalDate,
+                    movedToDate = movedToDate,
+                    movedStartTime = startMinute,
+                    movedEndTime = endMinute,
+                )
+                moveTarget = null
+            },
+            onDismiss = { moveTarget = null },
         )
     }
 

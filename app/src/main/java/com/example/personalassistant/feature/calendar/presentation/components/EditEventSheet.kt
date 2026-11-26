@@ -41,13 +41,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.R
 import com.example.personalassistant.feature.calendar.presentation.EventEditState
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.calendar.domain.model.EventConflictInfo
+import com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceFreq
+import com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule
+import com.example.personalassistant.feature.calendar.domain.recurrence.WeekDay
 import com.example.personalassistant.core.utils.DateUtils
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -84,6 +90,13 @@ fun EditEventSheet(
     onManageCategories: () -> Unit = {},
     onNoteChange: (String) -> Unit,
     onReminderChange: (Int?) -> Unit,
+    /**
+     * Phase 31：重复规则变化（频率 / 间隔 / BYDAY / 结束方式）
+     *
+     * - null → 不重复
+     * - 非 null → 提交时 toRfcString() 写入 DB 的 `events.rrule`
+     */
+    onRecurrenceChange: (RecurrenceRule?) -> Unit = {},
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -220,6 +233,17 @@ fun EditEventSheet(
             ReminderRow(
                 reminderMinutes = state.reminderMinutes,
                 onChange = onReminderChange,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // ===== 重复规则（Phase 31）=====
+            RecurrenceSection(
+                rule = state.recurrence,
+                eventDate = remember(state.date, zone) {
+                    Instant.ofEpochMilli(state.date).atZone(zone).toLocalDate()
+                },
+                onChange = onRecurrenceChange,
             )
 
             Spacer(Modifier.height(20.dp))
@@ -461,3 +485,300 @@ private fun ReminderRow(
         }
     }
 }
+
+/**
+ * Phase 31：重复规则区块
+ *
+ * ## 结构
+ * - 频率：不重复 / 每天 / 每周 / 每月 / 每年
+ * - 间隔：每 N（天 / 周 / 月 / 年）
+ * - 重复的星期（只有「每周」才有）
+ * - 结束：永不 / 指定日期 / 重复次数
+ *
+ * ## 为什么默认规则「贴着事件本身」推
+ *
+ * - 「每周」默认选中**事件那天的星期几**（点周三的会想要每周三，不是每周一）
+ * - 「每月」默认用**事件那天的号数**（15 号的会想要每月 15 号）
+ * - 「每年」默认用**事件那天的月 + 号**
+ *
+ * ## 为什么结束方式只有三种
+ *
+ * RFC 5545 的 COUNT 与 UNTIL 互斥，UI 上只能二选一；
+ * 「永不」= 两个都不填。
+ */
+@Composable
+private fun RecurrenceSection(
+    rule: RecurrenceRule?,
+    eventDate: LocalDate,
+    onChange: (RecurrenceRule?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val freq = rule?.freq
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.calendar_repeat_title),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_none),
+                selected = freq == null,
+                onClick = { onChange(null) },
+            )
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_daily),
+                selected = freq == RecurrenceFreq.DAILY,
+                onClick = { onChange(rule.buildFor(RecurrenceFreq.DAILY, eventDate)) },
+            )
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_weekly),
+                selected = freq == RecurrenceFreq.WEEKLY,
+                onClick = { onChange(rule.buildFor(RecurrenceFreq.WEEKLY, eventDate)) },
+            )
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_monthly),
+                selected = freq == RecurrenceFreq.MONTHLY,
+                onClick = { onChange(rule.buildFor(RecurrenceFreq.MONTHLY, eventDate)) },
+            )
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_yearly),
+                selected = freq == RecurrenceFreq.YEARLY,
+                onClick = { onChange(rule.buildFor(RecurrenceFreq.YEARLY, eventDate)) },
+            )
+        }
+
+        if (rule == null) return@Column
+
+        // ===== 间隔 =====
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.calendar_repeat_interval),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(
+                onClick = { onChange(rule.copy(interval = (rule.interval - 1).coerceAtLeast(1))) },
+                enabled = rule.interval > 1,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            ) { Text("-") }
+            Text(
+                text = rule.interval.toString(),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            OutlinedButton(
+                onClick = {
+                    onChange(rule.copy(interval = (rule.interval + 1).coerceAtMost(MAX_INTERVAL)))
+                },
+                enabled = rule.interval < MAX_INTERVAL,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            ) { Text("+") }
+            Text(
+                text = stringResource(rule.freq.unitLabelRes()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // ===== 重复的星期（只有「每周」有）=====
+        if (rule.freq == RecurrenceFreq.WEEKLY) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.calendar_repeat_weekdays),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WeekDay.values().forEach { weekDay ->
+                    RecurrenceChip(
+                        label = stringResource(weekDay.labelRes()),
+                        selected = weekDay in rule.byDay,
+                        onClick = {
+                            val next = if (weekDay in rule.byDay) {
+                                rule.byDay - weekDay
+                            } else {
+                                rule.byDay + weekDay
+                            }
+                            // 一个星期都不选 = 每天都重复（等价于「不选 BYDAY」）
+                            onChange(rule.copy(byDay = next))
+                        },
+                    )
+                }
+            }
+        }
+
+        // ===== 结束方式 =====
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.calendar_repeat_end),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_end_never),
+                selected = rule.count == null && rule.until == null,
+                onClick = { onChange(rule.copy(count = null, until = null)) },
+            )
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_end_on),
+                selected = rule.until != null,
+                onClick = {
+                    val until = rule.until ?: eventDate.plusMonths(1)
+                    onChange(rule.copy(count = null, until = until))
+                },
+            )
+            RecurrenceChip(
+                label = stringResource(R.string.calendar_repeat_end_count),
+                selected = rule.count != null,
+                onClick = {
+                    val count = rule.count ?: DEFAULT_REPEAT_COUNT
+                    onChange(rule.copy(count = count, until = null))
+                },
+            )
+        }
+
+        if (rule.until != null) {
+            Spacer(Modifier.height(8.dp))
+            var untilText by remember(rule.until) { mutableStateOf(rule.until.toString()) }
+            OutlinedTextField(
+                value = untilText,
+                onValueChange = { text ->
+                    untilText = text
+                    val parsed = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
+                    if (parsed != null) onChange(rule.copy(count = null, until = parsed))
+                },
+                label = { Text(stringResource(R.string.calendar_repeat_until_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (rule.count != null) {
+            Spacer(Modifier.height(8.dp))
+            var countText by remember(rule.count) { mutableStateOf(rule.count.toString()) }
+            OutlinedTextField(
+                value = countText,
+                onValueChange = { text ->
+                    countText = text
+                    val parsed = text.trim().toIntOrNull()
+                    if (parsed != null && parsed >= 1) onChange(rule.copy(count = parsed, until = null))
+                },
+                label = { Text(stringResource(R.string.calendar_repeat_count_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** 重复规则用的 Chip（沿用分类 Chip 的视觉风格） */
+@Composable
+private fun RecurrenceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    CategoryChip(
+        label = label,
+        color = MaterialTheme.colorScheme.primary,
+        selected = selected,
+        onClick = onClick,
+    )
+}
+
+/**
+ * 换频率时构造新的规则
+ *
+ * - 保留原来的间隔 / 结束方式
+ * - BYDAY / BYMONTHDAY / BYMONTH 沿用原来的；没有就按**事件本身**推一个默认值
+ */
+private fun RecurrenceRule?.buildFor(freq: RecurrenceFreq, eventDate: LocalDate): RecurrenceRule {
+    val old = this
+    val interval = old?.interval ?: 1
+    val count = old?.count
+    val until = old?.until
+    return when (freq) {
+        RecurrenceFreq.DAILY -> RecurrenceRule(
+            freq = freq,
+            interval = interval,
+            count = count,
+            until = until,
+        )
+        RecurrenceFreq.WEEKLY -> RecurrenceRule(
+            freq = freq,
+            interval = interval,
+            count = count,
+            until = until,
+            byDay = old?.byDay?.takeIf { it.isNotEmpty() } ?: setOf(eventDate.toWeekDay()),
+        )
+        RecurrenceFreq.MONTHLY -> RecurrenceRule(
+            freq = freq,
+            interval = interval,
+            count = count,
+            until = until,
+            byMonthDay = old?.byMonthDay?.takeIf { it.isNotEmpty() } ?: setOf(eventDate.dayOfMonth),
+        )
+        RecurrenceFreq.YEARLY -> RecurrenceRule(
+            freq = freq,
+            interval = interval,
+            count = count,
+            until = until,
+            byMonth = old?.byMonth?.takeIf { it.isNotEmpty() } ?: setOf(eventDate.monthValue),
+            byMonthDay = old?.byMonthDay?.takeIf { it.isNotEmpty() } ?: setOf(eventDate.dayOfMonth),
+        )
+    }
+}
+
+/** 本地日历日 → 星期几 */
+private fun LocalDate.toWeekDay(): WeekDay = when (dayOfWeek) {
+    java.time.DayOfWeek.MONDAY -> WeekDay.MONDAY
+    java.time.DayOfWeek.TUESDAY -> WeekDay.TUESDAY
+    java.time.DayOfWeek.WEDNESDAY -> WeekDay.WEDNESDAY
+    java.time.DayOfWeek.THURSDAY -> WeekDay.THURSDAY
+    java.time.DayOfWeek.FRIDAY -> WeekDay.FRIDAY
+    java.time.DayOfWeek.SATURDAY -> WeekDay.SATURDAY
+    java.time.DayOfWeek.SUNDAY -> WeekDay.SUNDAY
+}
+
+/** 频率的单位文案（天 / 周 / 月 / 年） */
+private fun RecurrenceFreq.unitLabelRes(): Int = when (this) {
+    RecurrenceFreq.DAILY -> R.string.calendar_repeat_unit_day
+    RecurrenceFreq.WEEKLY -> R.string.calendar_repeat_unit_week
+    RecurrenceFreq.MONTHLY -> R.string.calendar_repeat_unit_month
+    RecurrenceFreq.YEARLY -> R.string.calendar_repeat_unit_year
+}
+
+/** 星期几的文案 */
+private fun WeekDay.labelRes(): Int = when (this) {
+    WeekDay.MONDAY -> R.string.calendar_repeat_weekday_1
+    WeekDay.TUESDAY -> R.string.calendar_repeat_weekday_2
+    WeekDay.WEDNESDAY -> R.string.calendar_repeat_weekday_3
+    WeekDay.THURSDAY -> R.string.calendar_repeat_weekday_4
+    WeekDay.FRIDAY -> R.string.calendar_repeat_weekday_5
+    WeekDay.SATURDAY -> R.string.calendar_repeat_weekday_6
+    WeekDay.SUNDAY -> R.string.calendar_repeat_weekday_7
+}
+
+/** 间隔上限（再大就没意义了） */
+private const val MAX_INTERVAL = 30
+
+/** 「重复次数」的默认值 */
+private const val DEFAULT_REPEAT_COUNT = 10

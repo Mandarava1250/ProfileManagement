@@ -79,6 +79,12 @@
         </provider>
 
         <!-- 开机重设 WorkManager 定时器 -->
+        <!--
+            Phase 31：补时区 / 系统时间变更。
+            闹钟是按 epoch 毫秒排的，用户换时区后闹钟仍按旧时刻触发 → 整体偏移几小时。
+            这两个 action 是**受保护广播**（只有系统能发），而系统持有
+            RECEIVE_BOOT_COMPLETED 权限，所以 receiver 上的 permission 属性不影响它们。
+        -->
         <receiver
             android:name=".service.reminder.BootReceiver"
             android:enabled="true"
@@ -87,6 +93,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
 

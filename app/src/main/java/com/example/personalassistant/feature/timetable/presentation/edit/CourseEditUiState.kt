@@ -225,10 +225,14 @@ data class CourseEditUiState(
  *
  * @param conflictingCourseNames 撞上的**已有课程名**（去重，按检测顺序）
  * @param internalOverlapCount 本课程**内部**课时重叠的对数
+ * @param conflictingWeeks 冲突发生的**周次**（Phase 31 2.5，已格式化成「1-8 周」这样的文字）
+ *
+ *   只在**有限**的公共周次时才有值 —— 「全学期」是默认情况，写出来没有信息量。
  */
 data class CourseTimeConflict(
     val conflictingCourseNames: List<String> = emptyList(),
     val internalOverlapCount: Int = 0,
+    val conflictingWeeks: List<String> = emptyList(),
 ) {
     /**
      * 冲突摘要（一行话）
@@ -241,6 +245,11 @@ data class CourseTimeConflict(
                 append("与已有课程")
                 append(conflictingCourseNames.joinToString("、") { "《$it》" })
                 append("时间冲突")
+                // Phase 31 2.5：告诉用户**撞在哪些周** ——
+                // 只说「时间冲突」的话，用户不知道该改时间还是该改周次。
+                if (conflictingWeeks.isNotEmpty()) {
+                    append("（${conflictingWeeks.joinToString("、")}）")
+                }
             }
             if (internalOverlapCount > 0) {
                 if (isNotEmpty()) append("；")

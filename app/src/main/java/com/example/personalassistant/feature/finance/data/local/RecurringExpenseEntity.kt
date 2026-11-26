@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.personalassistant.feature.profile.data.local.AccountIds
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -98,9 +99,15 @@ data class RecurringExpenseEntity(
     @ColumnInfo(name = "name")
     val name: String,
 
-    /** 每月金额 */
+    /**
+     * 每月金额（**单位：分**）—— Phase 31 3.3。
+     *
+     * Room 列名保持 `amount`，备份 JSON 键改成 `amountCents`，
+     * 理由见 [TransactionEntity.amount]。
+     */
     @ColumnInfo(name = "amount")
-    val amount: Double,
+    @SerialName("amountCents")
+    val amount: Long = 0L,
 
     /** 每月几号到期（1-31；超出当月天数取当月最后一天） */
     @ColumnInfo(name = "dayOfMonth")

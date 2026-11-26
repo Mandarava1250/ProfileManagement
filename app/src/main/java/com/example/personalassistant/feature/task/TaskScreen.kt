@@ -97,7 +97,19 @@ fun TaskScreen(
     val deleteNotice by checklistViewModel.deleteNotice.collectAsStateWithLifecycle()
     // Phase 18.6：多选（长按清单项进入）
     val selectedIds by checklistViewModel.selectedIds.collectAsStateWithLifecycle()
+    // Phase 31：写操作失败提示（以前被 runCatching 完全吞掉，界面上毫无反应）
+    val checklistError by checklistViewModel.error.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // 写失败了要说出来 —— 不然用户点了「添加」以为加上了，其实根本没写进库
+    //
+    // key 用 [ChecklistError] 整个对象（它带自增 id）：两条一模一样的错误消息
+    // 也能各弹一次（只拿文案做 key 会被 StateFlow 去重掉）。
+    LaunchedEffect(checklistError) {
+        val error = checklistError ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(error.message)
+        checklistViewModel.clearError()
+    }
 
     // 删了就弹一条 Snackbar，点「撤销」放回去；超时/关闭后这条记录作废
     LaunchedEffect(deleteNotice) {

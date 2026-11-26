@@ -18,18 +18,25 @@ import org.junit.Test
  */
 class TransferFormStateTest {
 
-    private fun balance(id: Long, name: String, amount: Double) = AccountBalance(
+    // Phase 31 3.3：领域模型 [AccountBalance] 的金额是**分**（Long），
+    // 所以这里写分：1000.0 元 → 100000L。
+    //
+    // ⚠️ 注意区分：[TransferFormState.fromBalance] 与 [TransferFormState.amount]
+    // 仍然是**元**（Double）—— 它们是 UI 层的输入/展示口径，
+    // ViewModel 在边界上做 centsToYuan / yuanToCents。所以下面断言里的
+    // 1000.0 / 12.5 这些仍然是元，**不要**跟着 ×100。
+    private fun balance(id: Long, name: String, amount: Long) = AccountBalance(
         accountId = id,
         accountName = name,
         initialBalance = amount,
-        income = 0.0,
-        expense = 0.0,
-        transferNet = 0.0,
+        income = 0L,
+        expense = 0L,
+        transferNet = 0L,
     )
 
     private val twoAccounts = listOf(
-        balance(1L, "默认账户", 1000.0),
-        balance(2L, "旅行账本", 300.0),
+        balance(1L, "默认账户", 100000L),
+        balance(2L, "旅行账本", 30000L),
     )
 
     // ===== 目标账户：自身排除 =====
@@ -57,7 +64,7 @@ class TransferFormStateTest {
     @Test
     fun `single account yields no target`() {
         val state = TransferFormState.from(
-            balances = listOf(balance(1L, "默认账户", 500.0)),
+            balances = listOf(balance(1L, "默认账户", 50000L)),
             currentAccountId = 1L,
         )
 
@@ -70,9 +77,9 @@ class TransferFormStateTest {
     fun `three accounts leave two targets`() {
         val state = TransferFormState.from(
             balances = listOf(
-                balance(1L, "A", 100.0),
-                balance(2L, "B", 200.0),
-                balance(3L, "C", 300.0),
+                balance(1L, "A", 10000L),
+                balance(2L, "B", 20000L),
+                balance(3L, "C", 30000L),
             ),
             currentAccountId = 2L,
         )
@@ -88,6 +95,7 @@ class TransferFormStateTest {
         val state = TransferFormState.from(twoAccounts, currentAccountId = 1L)
 
         assertEquals("默认账户", state.fromName)
+        // fromBalance 是**元**（UI 口径）：100000 分 → 1000.0 元
         assertEquals(1000.0, state.fromBalance!!, 0.0001)
     }
 

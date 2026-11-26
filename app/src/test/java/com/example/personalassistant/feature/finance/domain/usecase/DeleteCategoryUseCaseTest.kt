@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
@@ -49,7 +50,8 @@ class DeleteCategoryUseCaseTest {
         // 关联一笔交易
         repo.addTransaction(
             type = TransactionType.EXPENSE,
-            amount = 30.0,
+            // 仓库层的金额单位是**分**（Phase 31 3.3）—— 这里写清楚「30 元」
+            amount = yuanToCents(30.0),
             categoryId = id,
             note = null,
             date = 1000L,

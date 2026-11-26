@@ -16,14 +16,15 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
-import com.example.personalassistant.core.storage.AttachmentStore
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
+import com.example.personalassistant.feature.profile.data.local.UserProfileDao
 import com.example.personalassistant.core.backup.cleanup.AttachmentCleanupLogic
 
 /**
- * Phase 8 Sub-step 5（plan 8c.2）：附件孤儿清理 Hilt 绑定
+ * Phase 8 Sub-step 5（plan 8c.2）：附件 / 头像孤儿清理 Hilt 绑定
  *
- * - [AttachmentCleanupLogic]：3 个依赖（File + lambda + lambda）通过本模块用 @Provides 装出来
+ * - [AttachmentCleanupLogic]：目录 + 引用集合 + 删除器，通过本模块用 @Provides 装出来
+ *   （Phase 2.8 起是**两个**目录：附件 / 头像，各配各的引用集合）
  * - [AttachmentCleanupScheduler]：调度入口（仿 [BackupWorkerSchedulerImpl] 模式）
  *
  * 与 [BackupModule] 拆成两个文件是为了让模块不会膨胀：
@@ -40,20 +41,28 @@ object AttachmentCleanupModule {
     @Singleton
     fun provideAttachmentCleanupLogic(
         @ApplicationContext context: Context,
-        attachmentStore: AttachmentStore,
         financeDao: FinanceDao,
+        userProfileDao: UserProfileDao,
     ): AttachmentCleanupLogic {
-        // 反射拿 attachmentStore.attachmentDir —— 它是私有 getter。
-        // 与其 refactor AttachmentStore 暴露内部目录，不如直接在生产构造里再算一次
-        // （同一公式：filesDir + 子目录名）。
-        //
-        // Phase 30 P7.2：子目录名改用 [BackupFilePaths.SUBDIR_ATTACHMENTS] ——
-        // 备份里的附件路径也是按这个常量拼的，两边共用一份常量就不会脱钩。
-        val dir = File(context.filesDir, BackupFilePaths.SUBDIR_ATTACHMENTS)
+        // 两个目录：附件 / 头像。
+        // 子目录名与 [BackupFilePaths] 共用同一份常量 —— 两边各写一份字符串然后漂移，
+        // 就会出现「备份里带着头像，导入后头像 404」这种查不出来的怪事。
+        val attachmentsDir = File(context.filesDir, BackupFilePaths.SUBDIR_ATTACHMENTS)
+        val avatarsDir = File(context.filesDir, BackupFilePaths.SUBDIR_AVATARS)
         return AttachmentCleanupLogic(
-            attachmentDir = dir,
+            attachmentDir = attachmentsDir,
+            // 附件引用：transactions.attachmentUri
             referencedUrisProvider = { financeDao.allAttachmentUris() },
-            fileDeleter = { fileName -> File(dir, fileName).delete() },
+            fileDeleter = { fileName -> File(attachmentsDir, fileName).delete() },
+            // Phase 2.8：头像引用：user_profiles.avatarUri
+            //
+            // 少了这一项，头像文件会被当成「没人引用」删掉 ——
+            // 而 user_profiles 里那一行还指着它 → 用户资料里的头像 404。
+            avatarsDir = avatarsDir,
+            referencedAvatarUrisProvider = {
+                userProfileDao.getAll().mapNotNull { profile -> profile.avatarUri }
+            },
+            avatarFileDeleter = { fileName -> File(avatarsDir, fileName).delete() },
         )
     }
 

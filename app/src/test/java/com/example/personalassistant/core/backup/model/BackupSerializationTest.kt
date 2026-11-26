@@ -52,10 +52,12 @@ class BackupSerializationTest {
             ),
             transactions = listOf(
                 com.example.personalassistant.feature.finance.data.local.TransactionEntity(
-                    id = 1, amount = 10.0, type = 0, categoryId = 1, date = 0L,
+                    // Phase 31 3.3：Entity 金额存**分** —— 10.0 元 = 1000 分
+                    id = 1, amount = 1000L, type = 0, categoryId = 1, date = 0L,
                 ),
                 com.example.personalassistant.feature.finance.data.local.TransactionEntity(
-                    id = 2, amount = 20.0, type = 0, categoryId = 1, date = 0L,
+                    // Phase 31 3.3：Entity 金额存**分** —— 20.0 元 = 2000 分
+                    id = 2, amount = 2000L, type = 0, categoryId = 1, date = 0L,
                 ),
             ),
         )

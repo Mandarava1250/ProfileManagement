@@ -28,7 +28,7 @@ interface EventCategoryDao {
      *
      * - :keyword 需由调用方包好 `%...%`（与 searchTasks / searchEvents 同款约定）
      */
-    @Query("SELECT * FROM event_categories WHERE name LIKE :keyword ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM event_categories WHERE name LIKE :keyword ESCAPE '\\' ORDER BY sortOrder ASC, id ASC")
     fun searchEventCategories(keyword: String): Flow<List<EventCategoryEntity>>
 
     /** 全部观察（一次性）— 备份导出 / 同步 */

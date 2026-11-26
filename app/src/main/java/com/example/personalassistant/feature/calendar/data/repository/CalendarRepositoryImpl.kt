@@ -1,10 +1,14 @@
 package com.example.personalassistant.feature.calendar.data.repository
 
 import androidx.room.withTransaction
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.di.IoDispatcher
+import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.feature.calendar.data.local.EventDao
+import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.calendar.data.local.EventExDateEntity
 import com.example.personalassistant.feature.calendar.data.mapper.buildCoursesByDay
 import com.example.personalassistant.feature.calendar.data.mapper.buildDayCourses
 import com.example.personalassistant.feature.calendar.data.mapper.toDomain
@@ -16,6 +20,8 @@ import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.calendar.domain.model.MonthSummary
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarDisplayRepository
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarRepository
+import com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceExpander
+import com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule
 import com.example.personalassistant.feature.calendar.domain.util.CalendarTaskFilter
 import com.example.personalassistant.feature.calendar.domain.util.WeekCalculator
 import com.example.personalassistant.feature.habit.domain.model.Habit
@@ -80,27 +86,154 @@ class CalendarRepositoryImpl @Inject constructor(
 
     // ===== Event CRUD（Sub-step 1） =====
 
+    /**
+     * Phase 31：单日事件 = 「当天原生事件」+ 「重复事件当天展开出来的 occurrence」
+     *
+     * 重复事件在 `events` 表里只有**一行**（date = 首次发生日），
+     * 所以「本周三的例会」在周三那天是查不到这一行的 —— 必须靠规则展开。
+     *
+     * 展开出来的 occurrence 是**虚拟**的：不落库，只是查询时现算一份。
+     */
     override fun observeEventsByDate(date: Long): Flow<List<Event>> =
-        eventDao.observeByDate(date).map { list -> list.map { it.toDomain() } }
+        combine(
+            eventDao.observeByDate(date),
+            eventDao.observeRecurringBefore(date),
+        ) { sameDay, earlierRecurring ->
+            // 当天原生的重复事件，它自己就是那天的 occurrence（不再重复展开一次）
+            val plain = sameDay.filter { it.rrule == null }.map { it.toDomain() }
+            val virtual = expandOccurrences(earlierRecurring, date, date)
+            (plain + virtual).sortedForDisplay()
+        }
 
+    /**
+     * Phase 31：月视图 = 「非重复事件」+ 「重复事件在窗口内展开出来的 occurrence」
+     *
+     * ⚠️ 重复事件的**原始行不能直接进结果** —— 它的 date 是首次发生日，
+     * 进了结果就会和「展开出来的同一天」重复一次。
+     */
     override fun observeEventsByMonthRange(monthStart: Long, monthEnd: Long): Flow<List<Event>> =
-        eventDao.observeMonthRange(monthStart, monthEnd).map { list -> list.map { it.toDomain() } }
+        combine(
+            eventDao.observeMonthRange(monthStart, monthEnd),
+            eventDao.observeRecurringBefore(monthEnd),
+        ) { inRange, recurring ->
+            val plain = inRange.filter { it.rrule == null }.map { it.toDomain() }
+            val virtual = expandOccurrences(recurring, monthStart, monthEnd)
+            (plain + virtual).sortedForDisplay()
+        }
 
     override fun observeUpcoming(today: Long, futureEnd: Long): Flow<List<Event>> =
-        eventDao.observeUpcoming(today, futureEnd).map { list -> list.map { it.toDomain() } }
+        combine(
+            eventDao.observeUpcoming(today, futureEnd),
+            eventDao.observeRecurringBefore(futureEnd),
+        ) { inRange, recurring ->
+            val plain = inRange.filter { it.rrule == null }.map { it.toDomain() }
+            val virtual = expandOccurrences(recurring, today, futureEnd)
+            (plain + virtual).sortedForDisplay()
+        }
+
+    /**
+     * Phase 31：把重复事件展开成窗口内的**虚拟 occurrence**
+     *
+     * - occurrence **不落库**，只是查询时现算一份（所以叫「虚拟」）
+     * - 起止时刻按「锚点那天的时刻-of-day」搬到 occurrence 那天
+     *   （按 LocalDate 重算，跨夏令时也不会漂一小时）
+     * - 排除日取「RRULE 字符串里的」∪「`event_exdates` 表里的」——
+     *   两边任一存在就生效，防止某一边丢了导致「被排除的那天又冒出来」
+     */
+    private suspend fun expandOccurrences(
+        recurring: List<EventEntity>,
+        rangeStartMillis: Long,
+        rangeEndMillis: Long,
+    ): List<Event> {
+        if (recurring.isEmpty()) return emptyList()
+        val zone = ZoneId.systemDefault()
+        val rangeStart = toLocalDate(rangeStartMillis, zone)
+        val rangeEnd = toLocalDate(rangeEndMillis, zone)
+        val exDatesByEvent = loadExDates(recurring.map { it.id })
+        return recurring.flatMap { entity ->
+            val rule = entity.rrule?.let { RecurrenceRule.fromRfcString(it) } ?: return@flatMap emptyList()
+            val anchorDate = toLocalDate(entity.date, zone)
+            val merged = rule.copy(exDates = rule.exDates + (exDatesByEvent[entity.id] ?: emptySet()))
+            val base = entity.toDomain()
+            RecurrenceExpander.expandInRange(anchorDate, merged, rangeStart, rangeEnd).map { occurrenceDate ->
+                base.copy(
+                    date = occurrenceDate.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    startTime = shiftToDate(entity.startTime, occurrenceDate, zone),
+                    endTime = shiftToDate(entity.endTime, occurrenceDate, zone),
+                    recurrence = merged,
+                )
+            }
+        }
+    }
+
+    /** Phase 31：批量读一批事件的排除日 */
+    private suspend fun loadExDates(eventIds: List<Long>): Map<Long, Set<LocalDate>> {
+        if (eventIds.isEmpty()) return emptyMap()
+        return appDatabase.eventExDateDao().getByEventIds(eventIds)
+            .groupBy { it.eventId }
+            .mapValues { (_, rows) -> rows.map { LocalDate.ofEpochDay(it.exDate) }.toSet() }
+    }
+
+    /** Phase 31：把「锚点那天的时刻」搬到指定日期（跨夏令时也不会漂） */
+    private fun shiftToDate(millis: Long?, date: LocalDate, zone: ZoneId): Long? {
+        if (millis == null) return null
+        val time = Instant.ofEpochMilli(millis).atZone(zone).toLocalTime()
+        return date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** 时间戳 → 本地日历日 */
+    private fun toLocalDate(millis: Long, zone: ZoneId): LocalDate =
+        Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    /**
+     * 排序：与 DAO 的 `ORDER BY isAllDay DESC, startTime ASC` 保持一致
+     * （SQLite 里 NULL 排最前，所以 startTime 为 null 的排前面）
+     */
+    private fun List<Event>.sortedForDisplay(): List<Event> =
+        sortedWith(compareByDescending<Event> { it.isAllDay }.thenBy { it.startTime ?: Long.MIN_VALUE })
 
     override fun observeEventById(id: Long): Flow<Event?> =
         eventDao.observeById(id).map { it?.toDomain() }
 
+    // Phase 31：重建事件提醒闹钟用（见 [RebuildEventRemindersUseCase]）
+    //
+    // ⚠️ DAO 方法是 **suspend**（返回 List），不是 Flow ——
+    // 所以这里不能用上面 observe* 那种 `.map { list -> list.map { ... } }` 的写法。
+    override suspend fun getEventsWithReminders(): List<Event> =
+        eventDao.getEventsWithReminders().map { it.toDomain() }
+
     override suspend fun getEventById(id: Long): Event? =
         eventDao.getById(id)?.toDomain()
 
-    override suspend fun addEvent(event: Event): Long =
-        eventDao.insert(event.toEntity())
+    override suspend fun addEvent(event: Event): Long {
+        val id = eventDao.insert(event.toEntity())
+        // Phase 31：排除日同步进 `event_exdates` 表
+        saveEventExDates(id, event.recurrence?.exDates.orEmpty())
+        return id
+    }
 
     override suspend fun updateEvent(event: Event) {
         if (event.id <= 0L) return
         eventDao.update(event.toEntity())
+        // Phase 31：排除日同步进 `event_exdates` 表（先清后插）
+        saveEventExDates(event.id, event.recurrence?.exDates.orEmpty())
+    }
+
+    /**
+     * Phase 31：保存某个事件的排除日（**先清后插**）
+     *
+     * 排除日数量天然很小（个位数），全删全插比 diff 更新更不容易出错。
+     */
+    private suspend fun saveEventExDates(eventId: Long, exDates: Set<LocalDate>) {
+        // Phase 31：DAO 直接从 AppDatabase 取（不往 CoreModule 的绑定图里加 provider ——
+        // 那边的绑定图正在并行改造，加新 provider 容易撞车；
+        // BackupSerializer 对 TaskListDao 就是这么处理的）
+        val dao = appDatabase.eventExDateDao()
+        dao.deleteByEventId(eventId)
+        if (exDates.isEmpty()) return
+        dao.insertAll(
+            exDates.map { date -> EventExDateEntity(eventId = eventId, exDate = date.toEpochDay()) },
+        )
     }
 
     override suspend fun deleteEvent(id: Long) {
@@ -247,6 +380,8 @@ class CalendarRepositoryImpl @Inject constructor(
                 weekNumber,
                 SemesterDateResolver.toLocalDate(date),
                 exceptions,
+                // Phase 31 2.5：学期开始日 —— 改期跨周时要靠它把改期课次换算回「原周」
+                semester?.startDate?.let { SemesterDateResolver.toLocalDate(it) },
             )
         }
 
@@ -520,9 +655,16 @@ class CalendarRepositoryImpl @Inject constructor(
 
     /**
      * 毫秒时间戳 → ISO dayOfWeek（1=周一, 7=周日）
+     *
+     * ⚠️ 这里**必须**用本地时区换算。
+     * 旧写法 `LocalDate.ofEpochDay(dateMillis / ONE_DAY_MILLIS)` 是 **UTC** 口径：
+     * 在 UTC+8 的上海，一天里的前 8 个小时（00:00~07:59）会被算成**前一天** ——
+     * 于是「今天周三」在凌晨被显示成「周二」，课程被划到错误的星期几。
      */
     private fun dateToDayOfWeek(dateMillis: Long): Int {
-        return LocalDate.ofEpochDay(dateMillis / ONE_DAY_MILLIS)
+        return Instant.ofEpochMilli(dateMillis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
             .dayOfWeek.value
     }
 
@@ -587,8 +729,14 @@ class CalendarRepositoryImpl @Inject constructor(
      * 列出月范围内 dayOfWeek = dow 的所有日期（00:00 时间戳）
      */
     private fun enumerateDatesForDayOfWeek(monthStart: Long, monthEnd: Long, dow: Int): List<Long> {
-        val startDate = LocalDate.ofEpochDay(monthStart / ONE_DAY_MILLIS)
-        val endDate = LocalDate.ofEpochDay((monthEnd - 1) / ONE_DAY_MILLIS)
+        // 同 [dateToDayOfWeek]：必须按**本地时区**换算，UTC 口径会让凌晨的日期整体前移一天。
+        // [monthEnd] 是开区间（exclusive），所以减 1 毫秒再取日期。
+        val startDate = Instant.ofEpochMilli(monthStart)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        val endDate = Instant.ofEpochMilli(monthEnd - 1)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
         var cursor = startDate
         // 找到第一个 dayOfWeek = dow 的日期
         while (cursor.dayOfWeek.value != dow && cursor <= endDate) {
@@ -609,7 +757,7 @@ class CalendarRepositoryImpl @Inject constructor(
     // ===== Phase 8 Sub-step 3 全局搜索 =====
 
     override fun searchEvents(keyword: String): Flow<List<Event>> =
-        eventDao.searchEvents(keyword).map { list -> list.map { it.toDomain() } }
+        eventDao.searchEvents(LikeEscape.contains(keyword)).map { list -> list.map { it.toDomain() } }
 
     // ===== Phase 20.1：清单项时间段 =====
 
@@ -663,7 +811,11 @@ internal fun TaskEntity.toDomain(): Task = Task(
     repeatDays = repeatDays,
     manualOrder = manualOrder,
     // Phase 20.2：时间段与金额 —— 日历要靠它们判断「这是不是一个时段块」
-    amount = amount,
+    //
+    // 金额两侧的单位不一样：`tasks.amount` 这一列是整数「分」（Phase 31 3.3），
+    // 而 [Task] 领域模型仍是「元」（任务模块不在本轮 Long 化范围内）→ 在这个边界上换算。
+    // 直接透传会把 12.34 元变成 1234 元。
+    amount = amount?.let { centsToYuan(it) },
     startAt = startAt,
     endAt = endAt,
 )

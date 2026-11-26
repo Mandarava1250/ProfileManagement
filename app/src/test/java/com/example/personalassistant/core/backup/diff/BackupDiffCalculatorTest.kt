@@ -141,7 +141,8 @@ class BackupDiffCalculatorTest {
         id = id,
         categoryId = categoryId,
         yearMonth = "2026-09",
-        amount = 300.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 300.0 元 = 30000 分
+        amount = 30000L,
     )
 
     /** Phase 30 记账改造：固定支出（挂在分类 1 上） */
@@ -149,14 +150,16 @@ class BackupDiffCalculatorTest {
         id = id,
         categoryId = categoryId,
         name = "房租$id",
-        amount = 2000.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 2000.0 元 = 200000 分
+        amount = 200000L,
         dayOfMonth = 1,
         enabled = true,
     )
 
     private fun transaction(id: Long, categoryId: Long = 1L) = TransactionEntity(
         id = id,
-        amount = 10.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 10.0 元 = 1000 分
+        amount = 1000L,
         type = 1,
         categoryId = categoryId,
         date = 1_000L,
@@ -165,14 +168,17 @@ class BackupDiffCalculatorTest {
     private fun monthlyBudget(id: Long) = MonthlyBudgetEntity(
         id = id,
         yearMonth = "2026-09",
-        totalAmount = 1000.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 1000.0 元 = 100000 分
+        totalAmount = 100000L,
     )
 
     private fun dailyPool(id: Long) = DailyPoolEntity(
         id = id,
         date = 1_000L,
-        dailyBudget = 50.0,
-        remainingAmount = 30.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 50.0 元 = 5000 分
+        dailyBudget = 5000L,
+        // Phase 31 3.3：Entity 金额存**分** —— 30.0 元 = 3000 分
+        remainingAmount = 3000L,
     )
 
     private fun holiday(id: Long) = HolidayEntity(
@@ -219,7 +225,8 @@ class BackupDiffCalculatorTest {
     private fun coinPool(id: Long = 1L, accountId: Long = 1L) = CoinPoolEntity(
         id = id,
         accountId = accountId,
-        balance = 100.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 100.0 元 = 10000 分
+        balance = 10000L,
     )
 
     /**
@@ -236,7 +243,8 @@ class BackupDiffCalculatorTest {
         id = id,
         accountId = accountId,
         date = date,
-        amount = 50.0,
+        // Phase 31 3.3：Entity 金额存**分** —— 50.0 元 = 5000 分
+        amount = 5000L,
         ym = "2026-09",
     )
 

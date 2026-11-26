@@ -1,10 +1,12 @@
 package com.example.personalassistant.feature.timetable.data.repository
 
+import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
+import com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -123,16 +125,30 @@ class FakeTimetableRepository : TimetableRepository {
         return mirrored.id
     }
 
+    /**
+     * Phase 31 2.5：冲突判定口径与生产实现**完全一致** ——
+     * 统一走 [SessionConflictMatcher]（时间重叠 + 周次相交 + 具体周次收窄），
+     * 免得「测试里过了、生产里不过」。
+     */
     override suspend fun findSessionConflicts(
         semester: String?,
         session: CourseSession,
         excludeCourseId: Long,
+        sessionWeeks: String?,
+        weekNumber: Int?,
     ): List<Course> = coursesState.value
         .filter { c ->
             c.id != excludeCourseId && (semester == null || c.semester == semester)
         }
         .map { it.withSessionsFrom(sessionsState.value[it.id].orEmpty()) }
-        .filter { course -> course.effectiveSessions.any { it.overlaps(session) } }
+        .filter { course ->
+            SessionConflictMatcher.findMatch(
+                session = session,
+                sessionWeeks = sessionWeeks,
+                theirCourse = course,
+                weekNumber = weekNumber,
+            ) != null
+        }
 
     // ===== Semester =====
 
@@ -157,12 +173,12 @@ class FakeTimetableRepository : TimetableRepository {
      */
     override fun searchCourses(keyword: String): Flow<List<Course>> =
         coursesState.map { list ->
-            val needle = keyword.removePrefix("%").removeSuffix("%")
+            val needle = LikeEscape.contains(keyword)
             list.filter { course ->
-                course.name.contains(needle, ignoreCase = false) ||
-                    course.teacher.contains(needle, ignoreCase = false) ||
-                    course.location.contains(needle, ignoreCase = false) ||
-                    (course.note?.contains(needle, ignoreCase = false) == true)
+                LikeEscape.matches(needle, course.name) ||
+                    LikeEscape.matches(needle, course.teacher) ||
+                    LikeEscape.matches(needle, course.location) ||
+                    (LikeEscape.matches(needle, course.note ?: "") == true)
             }
         }
 
@@ -171,6 +187,9 @@ class FakeTimetableRepository : TimetableRepository {
     /**
      * 这个 stub 只服务课表 / 课时路径的测试，例外记录一律返回空 —— 真要验例外行为，
      * 应该在 `RecordCourseSessionExceptionUseCaseTest` 里另做一个带状态的 fake。
+     *
+     * ⚠️ Phase 31 3.1：例外**写入**这条路径改成了「记录下来」而不是「丢弃」——
+     * 因为「写入前必须把日期归一化到本地零点」这条口径，只能在**真正写出去的那条路径**上验。
      */
     override fun observeCourseSessionExceptions(): Flow<List<CourseSessionException>> =
         flowOf(emptyList())
@@ -184,7 +203,23 @@ class FakeTimetableRepository : TimetableRepository {
         courseId: Long,
     ): Flow<List<CourseSessionException>> = flowOf(emptyList())
 
-    override suspend fun upsertCourseSessionException(exception: CourseSessionException): Long = 0L
+    /**
+     * 最近一次写入的课时例外（Phase 31 3.1：验日期归一化用）
+     *
+     * 之前的实现直接返回 0L，把写进来的东西**丢掉**了 ——
+     * 那样就没法断言「写出去的 date 是不是本地零点」。
+     */
+    var lastUpsertedException: CourseSessionException? = null
+        private set
+
+    /** 写过的例外（按写入顺序） */
+    val upsertedExceptions: MutableList<CourseSessionException> = mutableListOf()
+
+    override suspend fun upsertCourseSessionException(exception: CourseSessionException): Long {
+        lastUpsertedException = exception
+        upsertedExceptions += exception
+        return exception.id
+    }
 
     override suspend fun deleteCourseSessionException(id: Long) = Unit
 

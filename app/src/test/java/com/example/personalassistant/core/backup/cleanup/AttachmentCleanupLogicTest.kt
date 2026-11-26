@@ -240,7 +240,10 @@ class AttachmentCleanupLogicTest {
             ),
         )
 
-        val report = logic.inspect()
+        val report = AttachmentCleanupReport(
+            orphanFiles = logic.findOrphans(),
+            missingFiles = logic.findMissingFiles(),
+        )
 
         assertEquals(listOf("orphan.jpg"), report.orphanFiles)
         assertEquals(listOf("missing.jpg"), report.missingFiles)
@@ -297,5 +300,144 @@ class AttachmentCleanupLogicTest {
         assertEquals(emptyList<String>(), logic.findOrphans())
         // 目录都不存在 → 引用指向的文件自然也不存在 → 全是缺失
         assertEquals(listOf("a.jpg"), logic.findMissingFiles())
+    }
+
+    // =======================================================================
+    // Phase 2.8：头像目录也参与清理
+    //
+    // 头像住在 `filesDir/avatars/`，引用写在 `user_profiles.avatarUri`。
+    // 一旦把头像目录纳入扫描，**引用集合就必须同时包含 avatarUri** ——
+    // 少了它，头像文件会被当成「没人要」删掉，而 user_profiles 还指着它 → 头像 404。
+    // =======================================================================
+
+    /**
+     * 附件目录 + 头像目录各一套引用集合与删除器。
+     */
+    private fun setupWithAvatars(
+        attachmentFiles: List<String>,
+        referencedUris: List<String>,
+        avatarFiles: List<String>,
+        referencedAvatarUris: List<String>,
+    ): Triple<AttachmentCleanupLogic, MutableList<String>, MutableList<String>> {
+        val attachmentsDir = File(tempFolder.root, "attachments").apply { mkdirs() }
+        val avatarsDir = File(tempFolder.root, "avatars").apply { mkdirs() }
+        attachmentFiles.forEach { File(attachmentsDir, it).writeText("attachment-bytes") }
+        avatarFiles.forEach { File(avatarsDir, it).writeText("avatar-bytes") }
+
+        val deletedAttachments = mutableListOf<String>()
+        val deletedAvatars = mutableListOf<String>()
+        val logic = AttachmentCleanupLogic(
+            attachmentDir = attachmentsDir,
+            referencedUrisProvider = { referencedUris },
+            fileDeleter = { fileName ->
+                deletedAttachments.add(fileName)
+                File(attachmentsDir, fileName).delete()
+            },
+            avatarsDir = avatarsDir,
+            referencedAvatarUrisProvider = { referencedAvatarUris },
+            avatarFileDeleter = { fileName ->
+                deletedAvatars.add(fileName)
+                File(avatarsDir, fileName).delete()
+            },
+        )
+        return Triple(logic, deletedAttachments, deletedAvatars)
+    }
+
+    @Test
+    fun `头像目录里没人引用的文件会被清理`() = runTest {
+        val (logic, _, deletedAvatars) = setupWithAvatars(
+            attachmentFiles = emptyList(),
+            referencedUris = emptyList(),
+            avatarFiles = listOf("old-avatar.jpg"),
+            referencedAvatarUris = emptyList(),
+        )
+
+        assertEquals(listOf("old-avatar.jpg"), logic.findOrphans())
+        assertEquals(1, logic.cleanup())
+        assertEquals(listOf("old-avatar.jpg"), deletedAvatars)
+    }
+
+    @Test
+    fun `user_profiles 引用的头像不会被删`() = runTest {
+        val (logic, _, deletedAvatars) = setupWithAvatars(
+            attachmentFiles = emptyList(),
+            referencedUris = emptyList(),
+            avatarFiles = listOf("profile.jpg"),
+            referencedAvatarUris = listOf("file:///data/user/0/x/files/avatars/profile.jpg"),
+        )
+
+        assertEquals("被引用的头像不该被当成孤儿", emptyList<String>(), logic.findOrphans())
+        assertEquals(0, logic.cleanup())
+        assertEquals("被引用的头像不能被删", emptyList<String>(), deletedAvatars)
+    }
+
+    @Test
+    fun `头像引用不会被误报成附件缺失`() = runTest {
+        // 关键：附件与头像是两个目录、两份引用集合。
+        // 把头像的引用混进附件的集合，会让每个头像都被报成「附件缺失」。
+        val (logic, _, _) = setupWithAvatars(
+            attachmentFiles = emptyList(),
+            referencedUris = emptyList(),
+            avatarFiles = listOf("profile.jpg"),
+            referencedAvatarUris = listOf("file:///data/user/0/x/files/avatars/profile.jpg"),
+        )
+
+        assertEquals(
+            "头像文件在磁盘上存在，就不该报缺失",
+            emptyList<String>(),
+            logic.findMissingFiles(),
+        )
+    }
+
+    @Test
+    fun `附件与头像的孤儿文件分别被各自的删除器清掉`() = runTest {
+        val (logic, deletedAttachments, deletedAvatars) = setupWithAvatars(
+            attachmentFiles = listOf("orphan-attachment.jpg"),
+            referencedUris = emptyList(),
+            avatarFiles = listOf("orphan-avatar.jpg"),
+            referencedAvatarUris = emptyList(),
+        )
+
+        assertEquals(2, logic.cleanup())
+        assertEquals(listOf("orphan-attachment.jpg"), deletedAttachments)
+        assertEquals(listOf("orphan-avatar.jpg"), deletedAvatars)
+    }
+
+    @Test
+    fun `头像目录不存在时 不影响附件目录的清理`() = runTest {
+        // 用户可能压根没设过头像 → 头像目录不存在
+        val attachmentsDir = File(tempFolder.root, "attachments").apply { mkdirs() }
+        File(attachmentsDir, "orphan.jpg").writeText("bytes")
+        val deleted = mutableListOf<String>()
+        val logic = AttachmentCleanupLogic(
+            attachmentDir = attachmentsDir,
+            referencedUrisProvider = { emptyList() },
+            fileDeleter = { fileName ->
+                deleted.add(fileName)
+                File(attachmentsDir, fileName).delete()
+            },
+            avatarsDir = File(tempFolder.root, "avatars"),
+            referencedAvatarUrisProvider = { emptyList() },
+            avatarFileDeleter = { },
+        )
+
+        assertEquals(listOf("orphan.jpg"), logic.findOrphans())
+        assertEquals(1, logic.cleanup())
+        assertEquals(listOf("orphan.jpg"), deleted)
+    }
+
+    @Test
+    fun `不传头像目录时 行为与 Phase 2_8 之前完全一致`() = runTest {
+        // 头像目录为 null = 只扫附件目录（旧行为）
+        val attachmentsDir = File(tempFolder.root, "attachments").apply { mkdirs() }
+        File(attachmentsDir, "orphan.jpg").writeText("bytes")
+        val logic = AttachmentCleanupLogic(
+            attachmentDir = attachmentsDir,
+            referencedUrisProvider = { emptyList() },
+            fileDeleter = { fileName -> File(attachmentsDir, fileName).delete() },
+        )
+
+        assertEquals(listOf("orphan.jpg"), logic.findOrphans())
+        assertEquals(1, logic.cleanup())
     }
 }

@@ -86,5 +86,5 @@ interface UserProfileDao {
      * 与 [rename] / [updateAvatar] 同一取向。
      */
     @Query("UPDATE user_profiles SET initialBalance = :balance WHERE id = :id")
-    suspend fun updateInitialBalance(id: Long, balance: Double)
+    suspend fun updateInitialBalance(id: Long, balance: Long)
 }

@@ -72,8 +72,21 @@ data class CategoryEntity(
 
 /**
  * 统计查询结果：分类汇总
+ *
+ * ## Phase 31 3.3：[total] 是**分**（`Long`），与 SQL 对齐
+ *
+ * 以前这里是 `Double`，但 SQL 是 `SUM(amount)`，而 `transactions.amount`
+ * 已经是整数「分」列 —— 于是**值是分、类型却是 Double**：
+ *
+ * - 类型说「元」，实际是「分」→ 差 100 倍，而且编译器不报错
+ * - `Double` 装整数分，大额时还有 1ulp 误差，聚合结果不再是精确整数
+ *
+ * 现在投影类与列类型一一对应（`Long` ↔ `INTEGER`），
+ * 下游 [com.example.personalassistant.feature.finance.domain.model.CategoryExpenseSum]
+ * 本来就是 `Long`，两端终于对上了（改之前那里是**编译不过**的）。
  */
 data class CategorySum(
     val categoryId: Long,
-    val total: Double
+    /** 该分类的支出合计（**单位：分**） */
+    val total: Long
 )

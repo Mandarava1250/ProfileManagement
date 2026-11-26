@@ -41,8 +41,8 @@ object CoinPoolSettlementCalculator {
      * @return 当日净结余（正 = 有结余存入；负 = 超支，累加到余额上会把余额拉低）
      */
     fun settleAmount(
-        dailyBudget: Double,
-        totalIncomeToday: Double,
-        totalSpentToday: Double,
-    ): Double = dailyBudget + totalIncomeToday - totalSpentToday
+        dailyBudget: Long,
+        totalIncomeToday: Long,
+        totalSpentToday: Long,
+    ): Long = dailyBudget + totalIncomeToday - totalSpentToday
 }

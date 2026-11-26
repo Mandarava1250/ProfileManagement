@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.task.data.repository
 
 import com.example.personalassistant.core.di.IoDispatcher
+import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.task.data.local.TagDao
 import com.example.personalassistant.feature.task.data.local.TagEntity
 import com.example.personalassistant.feature.task.data.local.TaskDao
@@ -84,7 +85,15 @@ class ChecklistRepositoryImpl @Inject constructor(
                 category = category,
                 dueDate = dueDate,
                 priority = priority.dbValue,
-                amount = amount,
+                // Phase 31 3.3：清单领域模型仍用**元**（Task.amount: Double?，
+                // 见 [com.example.personalassistant.feature.task.domain.model.Task]），
+                // 而 tasks.amount 列已经 Long 化存**分**。
+                //
+                // ⚠️ 这里**不能**走 [toEntity] 映射器 —— addItem 是直接手搓 TaskEntity 的
+                // （要指定 parentTaskId = null 与 manualOrder），所以换算得自己做。
+                // 方向反了会差 100 倍：12.34 元会写成 1234 分 = 12.34 元…看似对，
+                // 但 1234 元会写成 123400 分 = 1234 元 —— 正确方向是**元 → 分**。
+                amount = amount?.let { yuanToCents(it) },
                 // Phase 22.5：默认提醒
                 reminderTime = reminderTime,
             ),

@@ -187,4 +187,57 @@ class CourseSlotExceptionTest {
         assertEquals(2, slots.size)
         assertTrue(slots.all { it.status == CourseSlotStatus.NORMAL })
     }
+
+    // ===== Phase 31 3.1：块 ↔ 例外的关联 =====
+
+    @Test
+    fun `正常块没有例外 但知道自己在哪一天`() {
+        val mondaySlot = slots().single { it.session.dayOfWeek == 1 }
+
+        // 「这节课是哪天的」—— 用户长按它要记例外时，得知道往哪一天记
+        assertEquals(LocalDate.of(2026, 11, 2), mondaySlot.date)
+        // 没有例外 → 菜单显示「这节停课」而不是「取消例外」
+        assertNull(mondaySlot.exceptionId)
+        // 锚 = 自己这一天
+        assertEquals(LocalDate.of(2026, 11, 2), mondaySlot.exceptionAnchorDate)
+    }
+
+    @Test
+    fun `停课的块带着那条例外的 id`() {
+        val exception = suspended(wednesday).copy(id = 42L)
+        val slots = slots(listOf(exception))
+
+        val wednesdaySlot = slots.single { it.session.dayOfWeek == 3 }
+        // 「取消例外」要删的是**行** —— 光有日期还得再查一遍库才能拿到 id
+        assertEquals(42L, wednesdaySlot.exceptionId)
+        assertEquals(wednesday, wednesdaySlot.date)
+        assertEquals(wednesday, wednesdaySlot.exceptionAnchorDate)
+    }
+
+    @Test
+    fun `改期后原日期的块锚在原定日期`() {
+        val exception = moved(wednesday, friday).copy(id = 7L)
+        val slots = slots(listOf(exception))
+
+        val ghost = slots.single { it.session.dayOfWeek == 3 }
+        assertEquals(7L, ghost.exceptionId)
+        assertEquals(wednesday, ghost.date)
+        assertEquals(wednesday, ghost.exceptionAnchorDate)
+    }
+
+    @Test
+    fun `挪过来的那一节锚在原定日期而不是它显示的那天`() {
+        // 关键：用户在**周五**看到那节「已改期」的课，
+        // 要撤销 / 改期的是「周三那条记录」——
+        // 锚要是周五，就删错行 / 改错行了。
+        val exception = moved(wednesday, friday).copy(id = 7L)
+        val slots = slots(listOf(exception))
+
+        val movedIn = slots.single { it.session.dayOfWeek == 5 }
+        assertEquals(7L, movedIn.exceptionId)
+        // 显示在周五
+        assertEquals(friday, movedIn.date)
+        // 但锚在周三（例外真正挂在那天）
+        assertEquals(wednesday, movedIn.exceptionAnchorDate)
+    }
 }

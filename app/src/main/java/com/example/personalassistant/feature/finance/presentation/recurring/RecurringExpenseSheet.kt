@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.R
+import com.example.personalassistant.core.money.centsToYuan
+import com.example.personalassistant.core.money.yuanToCents
+import com.example.personalassistant.core.utils.AmountParser
 import com.example.personalassistant.feature.finance.domain.model.Category
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
@@ -115,7 +118,7 @@ fun RecurringExpenseSheet(
                                 text = stringResource(
                                     R.string.finance_recurring_day,
                                     expense.dayOfMonth,
-                                ) + " · " + MoneyFormat.format(expense.amount),
+                                ) + " · " + MoneyFormat.format(centsToYuan(expense.amount)),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -149,7 +152,7 @@ fun RecurringExpenseSheet(
                         text = stringResource(
                             R.string.finance_recurring_preview_item,
                             preview.expense.name,
-                            MoneyFormat.format(preview.expense.amount),
+                            MoneyFormat.format(centsToYuan(preview.expense.amount)),
                             "${preview.dueDate.monthValue}月${preview.dueDate.dayOfMonth}日",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
@@ -198,7 +201,7 @@ private fun RecurringExpenseEditorDialog(
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var amount by remember {
-        mutableStateOf(initial?.amount?.let { MoneyFormat.formatPlain(it) } ?: "")
+        mutableStateOf(initial?.amount?.let { MoneyFormat.formatPlain(centsToYuan(it)) } ?: "")
     }
     var day by remember { mutableStateOf(initial?.dayOfMonth?.toString() ?: "1") }
     var categoryId by remember { mutableStateOf(initial?.categoryId ?: 0L) }
@@ -260,13 +263,19 @@ private fun RecurringExpenseEditorDialog(
                     val base = initial ?: RecurringExpense(
                         categoryId = categoryId,
                         name = name,
-                        amount = 0.0,
+                        // 金额单位是整数「分」（Phase 31 3.3）→ 占位金额写 0 分，不是 0.0 元
+                        amount = 0L,
                         dayOfMonth = 1,
                     )
                     onConfirm(
                         base.copy(
                             name = name,
-                            amount = amount.toDoubleOrNull() ?: 0.0,
+                            // 旧实现是 `amount.toDoubleOrNull() ?: 0.0` ——
+                            // 用户输入 "abc"，固定支出的金额悄悄变成 0，
+                            // 之后每个月都会自动生成一条 0 元支出，而没有人会发现。
+                            // 现在：解析不出来就**保留原值**（编辑时是旧金额），
+                            // 同时 [AmountParser] 挡掉 NaN / Infinity / 超上限。
+                            amount = yuanToCents(AmountParser.parse(amount) ?: centsToYuan(base.amount)),
                             dayOfMonth = day.toIntOrNull() ?: 1,
                             categoryId = categoryId,
                         ),

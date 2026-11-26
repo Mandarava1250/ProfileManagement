@@ -6,6 +6,7 @@ import com.example.personalassistant.feature.timetable.domain.model.CourseSessio
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionExceptionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -189,5 +190,88 @@ class CourseSessionExceptionApplierTest {
 
         assertTrue("原日期不该有课时", onOriginal.isEmpty())
         assertTrue("没有目标日期就不该凭空多出一节", onTarget.isEmpty())
+    }
+
+    // ===== Phase 31 2.5：全量处理 =====
+
+    /**
+     * 两天分别挪到**同一天** → 两节都要在
+     *
+     * 数据库唯一索引 `(courseId, date)` 约束的是「一门课一天一条例外」，
+     * **没有**约束「一个目标日期只能被挪来一节课」。
+     * 改之前用 `firstOrNull` → 第二节被整节丢掉（课表上凭空少一节课）。
+     */
+    @Test
+    fun `两天分别挪到同一天 → 两节都在`() {
+        val thursday = LocalDate.of(2026, 11, 5)
+        val twoDayCourse = course.copy(
+            sessions = listOf(
+                CourseSession(
+                    courseId = 1L,
+                    dayOfWeek = 3,
+                    startTime = 480,
+                    endTime = 540,
+                    sortOrder = 0,
+                ),
+                CourseSession(
+                    courseId = 1L,
+                    dayOfWeek = 4,
+                    startTime = 600,
+                    endTime = 660,
+                    sortOrder = 1,
+                ),
+            ),
+        )
+
+        val resolved = CourseSessionExceptionApplier.resolve(
+            twoDayCourse,
+            friday,
+            listOf(
+                moved(from = wednesday, to = friday, start = 900, end = 960),
+                moved(from = thursday, to = friday, start = 1020, end = 1080),
+            ),
+        )
+
+        assertEquals("两节都要在（不能只认第一条）", 2, resolved.size)
+        assertEquals(900, resolved.first().startTime)
+        assertEquals(1020, resolved.last().startTime)
+        assertTrue(resolved.all { it.movedIn })
+    }
+
+    /**
+     * 挪来的那节要带上**自己的**原定日期
+     *
+     * 下游（生成日历事件的幂等键）靠它区分「同一天挪来的两节课」——
+     * 靠目标日期反查是分不清的。
+     */
+    @Test
+    fun `挪来的那节带上自己的原定日期`() {
+        val thursday = LocalDate.of(2026, 11, 5)
+        val twoDayCourse = course.copy(
+            sessions = listOf(
+                CourseSession(courseId = 1L, dayOfWeek = 3, startTime = 480, endTime = 540, sortOrder = 0),
+                CourseSession(courseId = 1L, dayOfWeek = 4, startTime = 600, endTime = 660, sortOrder = 1),
+            ),
+        )
+
+        val resolved = CourseSessionExceptionApplier.resolve(
+            twoDayCourse,
+            friday,
+            listOf(
+                moved(from = wednesday, to = friday, start = 900, end = 960),
+                moved(from = thursday, to = friday, start = 1020, end = 1080),
+            ),
+        )
+
+        assertEquals(wednesday, resolved.first().sourceDate)
+        assertEquals(thursday, resolved.last().sourceDate)
+    }
+
+    @Test
+    fun `常规课次没有原定日期`() {
+        val resolved = CourseSessionExceptionApplier.resolve(course, wednesday, emptyList())
+
+        assertEquals(1, resolved.size)
+        assertNull("不是改期来的 → 没有原定日期", resolved.first().sourceDate)
     }
 }

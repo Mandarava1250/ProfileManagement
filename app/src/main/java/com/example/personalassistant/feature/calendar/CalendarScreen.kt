@@ -346,6 +346,10 @@ fun CalendarScreen(
                 onReminderChange = { newReminder ->
                     viewModel.updateEditingState(state.copy(reminderMinutes = newReminder))
                 },
+                // Phase 31：重复规则（频率 / 间隔 / BYDAY / 结束方式）
+                onRecurrenceChange = { newRule ->
+                    viewModel.onRecurrenceChange(newRule)
+                },
                 onSave = { viewModel.saveEvent(state) },
                 onDelete = { viewModel.deleteEventFromEditor() },
                 onDismiss = { viewModel.clearEditor() },
