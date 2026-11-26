@@ -4542,3 +4542,52 @@ ZIP 新增 `files/attachments/` `files/avatars/`（`manifest` / `checksums` / `d
 - **真机压测没做** —— 加密备份带大量附件的内存占用、Keystore 那条路、导入预览就落盘的副作用，都需要真机量一次
 - **头像没有周期清理链路** —— `avatars/` 至今没有孤儿回收
 
+---
+
+## Phase 31 · 第二批 + 第三批 收口
+
+主题分两段：先把所有「不报错但结果是错的」扫掉，再把写了一半的功能做成完整闭环，最后把记账金额从浮点根治为整数分。
+
+### 第二批：静默错误根治（2.1 - 2.8）
+
+- **2.1 输入守卫** —— 新增 `core/utils/AmountParser.kt` 统一解析记账金额。根因是 Kotlin 的 `toDoubleOrNull()` **接受** `"Infinity"`（底层走 `Double.parseDouble`），而 `takeIf { it > 0.0 }` 对 Infinity 成立 —— 无限大的金额能一路落库。顺带修掉两处静默改写：`parseMinScore("89.5")` 被「过滤非数字字符」变成满分 100，`GpaRule(gradingScale = emptyList())` 让所有分数退回 0 绩点。
+- **2.2 SQL LIKE 转义** —— 新增 `core/utils/LikeEscape.kt`。计划只点了 4 个 DAO，实际是 8 个 DAO / 22 处 `LIKE`。关键在于旧口径**测不出来**：Fake 以前是「剥掉 % 做子串匹配」，用户搜 `50%` 它恰好「对」，真 SQL 却会命中一堆「50」。
+- **2.3 时区与日期口径** —— `FinanceDao` 的日分桶写的是 `date / 86400000`，那是 **UTC epoch day**：上海凌晨 8 点前的「今天」会被算成前一天。改用 `date(date/1000,'unixepoch','localtime')`。`BillingCycle.remainingDays` 从「毫秒差 ÷ 一天毫秒」换成 `ChronoUnit.DAYS.between`（固定 24h 在夏令时那天会差一天）。
+- **2.4 月份口径** —— `FinanceViewModel.yearMonth` 原来写死 `YearMonth.now()`。用户把月截止日改成 20 号之后，12 月 3 日的自然月是 `2026-12`，但它落在 **11 账期**里；而月报查询内部是按账期区间统计的 —— 数字是 11 月的、标题写 12 月。统一到 `BillingCycle.yearMonthOf`。
+- **2.5 课表 / 日历口径** —— 冲突判定收口到 `SessionConflictMatcher`（Repository 与 UseCase 共用同一份，否则「这边说撞、那边说没撞」极难排查）。修了三处：没课时记录的老课程**永远**检测不到冲突（`any {}` 对空集合恒 false，兜底写在了比较之后）；周次完全不相交的两门课被判成每周都撞；改期课次按**目标周**判定会让「1-8 周的课挪到第 9 周」凭空消失 —— 例外本身就是对**那一周**的偏离。
+- **2.6 深链与权限** —— 深链 id 段必须 `toLongOrNull() > 0` 且无多余 `/`；通知权限拆成四态，永久拒绝跳**系统通知设置页**而不是应用详情页。
+- **2.7 提醒与调度** —— `DailyPoolRefreshWorker` 自续约时用 `ExistingWorkPolicy.REPLACE`，会在**执行途中把自己取消**。改为唯一工作名按目标执行日区分 + `KEEP`。另补了精确闹钟权限的可见入口：之前三个 scheduler 静默降级成非精确闹钟，用户只会觉得「提醒不准」。
+- **2.8 备份与分享** —— CSV 公式注入（`=1+1` 会被 Excel 当公式执行，但负数金额要豁免，否则导入会坏）、文件名路径穿越、`wipeAvatarsDir` 恒返回 true、`snapshot()` 的撕裂快照、以及导入导出的 zip bomb 体积闸门。
+
+### 第三批：功能闭环 + 记账金额整数分（3.1 - 3.4）
+
+- **3.1 停课 / 改期 UI 闭环** —— 课块长按出菜单（单击仍是进编辑页，最高频的动作没被抢走）。最关键的是**日期归一化**：判定层用毫秒全等匹配，写进去带时刻就永远匹配不上 —— 例外写进去了、课表毫无变化、还不报错。收口在唯一写入路径（UseCase）里。
+- **3.2 重复事件闭环**（schema v27）—— 新增 `event_exdates` 表 + `Migration_26_27`。展开算法从「逐日爬 + 过滤」改成**按频率周期展开**：`WEEKLY;INTERVAL=2` 的间隔原本形同虚设、月末 31 号会漂成 28 号再也回不去、`1MO` / `-1FR` 的序号被静默丢弃。提醒的 PendingIntent **data uri 带上了 occurrence 日期** —— 不带的话多个 occurrence 会互相顶掉。
+- **3.3 记账金额改整数分**（schema v28）—— 14 列 / 10 表（比计划多转了 `monthly_budgets.warningThreshold`，它跟剩余金额同量纲，转一半会在 SQLite 比较时把浮点误差漏回账上）。领域层全程 `Long`，只有 UI 边界转 `Double`。CSV **保持元口径** —— 那是发给别人的文件、还要能被旧 CSV 导入，格式不能因为内部改整数分就悄悄变了。
+- **3.4 其余中低危项** —— `BackupImporter` 的 23 个 `merge*` 收敛成 6 个策略模板；`MoneyFormat` 不再共享 `NumberFormat`（它非线程安全）；`ChecklistViewModel` 十几处裸 `runCatching` 补上错误出口；`TaskDao` 搜索不再过滤子任务。
+
+### 过程中挖出的几个真 bug
+
+- `toDoubleOrNull()` 接受 `"Infinity"` —— 无限大金额落库
+- `DailyPoolRefreshWorker` 用 `REPLACE` 自续约 —— 执行途中把自己取消
+- `FinanceRepositoryImpl.kt` 有一行**编码损坏**（UTF-8 字节被按 GBK 解码）的注释，把 `val dailyBudget = ...` 整条声明吞了进去 —— 后面 5 个编译报错全是它的次生错误
+- `BigDecimal.toLongExact()` 是 **Java 11 API，Android 没有**。换成 `toBigInteger().toLong()` 后我写了句「两者行为一致」的注释 —— **那句是错的**：前者超范围抛异常，后者**静默截断**。`yuanToCents(1e18)` 会变成一个看起来很正常但完全不相干的数字，然后被当真金额写进账里。已补回范围检查
+- `CategoryTrendCalculator.totals` 值类型是 `Double`，装的却是分 —— 累加时又把浮点误差请回来了
+- `MoneyFormat` 共享的 `NumberFormat` 非线程安全 —— 多个 Composable 并发调用会偶发串格式（"1,234.56" 变成 "1,234.567"）
+
+### 最终验证（收口）
+
+- `:app:testDebugUnitTest` → **2071 个 JVM 用例 / 0 失败**
+- `:app:assembleRelease`（含 lintVital）→ **BUILD SUCCESSFUL**
+- 提交 `bbb3408`（269 个文件，+16371 / −1950）
+
+### 剩余与未做（如实记）
+
+- **schema v27 / v28 的 Room DDL 逐字比对未在真 SQLite 上验证** —— Room 会对列类型、affinity、外键动作、索引名做双向比对，对不上就抛 `Migration didn't properly handle`。两个 migration 的 DDL 是照 `26.json` 的形状推的，**需要真机跑一次才敢说完全对齐**
+- **androidTest 源码写了但没跑** —— 迁移、停课闭环、备份导入三条链路都只有编译通过，没在真机验证
+- **老备份（v8 之前）的金额键已改名为 `*Cents`，导入时金额落 0** —— 同键名无法区分「12.34 元」与「12 分」，兼容层待做（可按 `manifest.formatVersion` 判单位）
+- **`event_exdates` 新表暂未进备份** —— `BackupValidator` 会双向校验 manifest 与 checksums，只加 codec 不改 exporter 的话每次导出都失败。改成把排除日塞进 rrule 的 `EXDATE=` 段随备份走（旧备份可解）
+- **`clampWeekNumber` 下界保持 0** —— 既有测试坚持「第 0 周 = 学期开始之前那一周」是刻意语义
+- **发布动作（merge / push / tag）未执行** —— 按约定需要单独点头
+
+
