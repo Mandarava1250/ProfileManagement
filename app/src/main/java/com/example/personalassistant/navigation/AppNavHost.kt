@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -122,6 +123,16 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     // 无论用户当时停在哪个 Tab，提示都看得见。
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Phase 31 第五批：跨屏提示通道。
+    //
+    // 为什么需要它：有些提示发生在**页面即将消失**的时刻——
+    // 例如「深链指向的任务不存在」，页面马上要退回去，
+    // 而它自己的 Snackbar 是本屏的 —— 一退就没了。
+    val snackbarMessenger = remember { SnackbarMessenger() }
+    LaunchedEffect(snackbarMessenger) {
+        snackbarMessenger.messages.collect { snackbarHostState.showSnackbar(it) }
+    }
+
     // === 通知 deeplink 消费：监听 pendingNavRoute，命中白名单则 navigate ===
     val pendingRoute = pendingNavRoute?.value
     LaunchedEffect(pendingRoute) {
@@ -170,202 +181,204 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
         // Phase 10 修复：把外层 Scaffold 的 padding（包含 BottomBar 高度）真正下传给 NavHost。
         // 之前写的是 `Modifier.padding(PaddingValues())`（空值），导致 NavHost 区域延伸到
         // 屏幕底部、与 BottomBar 重叠，内层各页的 FAB（课表 / 任务）都被 BottomBar 盖住。
-        NavHost(
-            navController = navController,
-            // Phase 14：首屏改为日历 —— 日历的「日」视图就是「今日」，符合今日优先的思路
-            startDestination = Screen.CalendarDay.route,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            // === 4 个主 Tab + 「我」「设置」（后两者从更多面板进入）===
-            // Phase 27：日历三视图都是顶层路由，共享 Activity 作用域的 ViewModel。
-            // 共享 → 切视图不丢「选中日」；顶层 → 返回键不会把栈底弹空。
-            composable(Screen.CalendarDay.route) {
-                CalendarScreen(navController, CalendarScreenMode.DAY, calendarViewModel)
-            }
-            composable(Screen.CalendarWeek.route) {
-                CalendarScreen(navController, CalendarScreenMode.WEEK, calendarViewModel)
-            }
-            composable(Screen.CalendarMonth.route) {
-                CalendarScreen(navController, CalendarScreenMode.MONTH, calendarViewModel)
-            }
-            composable(BottomTab.Tasks.screen.route) { TaskScreen(navController) }
-            composable(BottomTab.Timetable.screen.route) { TimetableScreen(navController) }
-            composable(BottomTab.Finance.screen.route) { FinanceScreen(navController) }
-            composable(Screen.Me.route) { MeScreen(navController) }
-            composable(Screen.Settings.route) { SettingsScreen(navController) }
+        CompositionLocalProvider(LocalSnackbarMessenger provides snackbarMessenger) {
+            NavHost(
+                navController = navController,
+                // Phase 14：首屏改为日历 —— 日历的「日」视图就是「今日」，符合今日优先的思路
+                startDestination = Screen.CalendarDay.route,
+                modifier = Modifier.padding(innerPadding),
+            ) {
+                // === 4 个主 Tab + 「我」「设置」（后两者从更多面板进入）===
+                // Phase 27：日历三视图都是顶层路由，共享 Activity 作用域的 ViewModel。
+                // 共享 → 切视图不丢「选中日」；顶层 → 返回键不会把栈底弹空。
+                composable(Screen.CalendarDay.route) {
+                    CalendarScreen(navController, CalendarScreenMode.DAY, calendarViewModel)
+                }
+                composable(Screen.CalendarWeek.route) {
+                    CalendarScreen(navController, CalendarScreenMode.WEEK, calendarViewModel)
+                }
+                composable(Screen.CalendarMonth.route) {
+                    CalendarScreen(navController, CalendarScreenMode.MONTH, calendarViewModel)
+                }
+                composable(BottomTab.Tasks.screen.route) { TaskScreen(navController) }
+                composable(BottomTab.Timetable.screen.route) { TimetableScreen(navController) }
+                composable(BottomTab.Finance.screen.route) { FinanceScreen(navController) }
+                composable(Screen.Me.route) { MeScreen(navController) }
+                composable(Screen.Settings.route) { SettingsScreen(navController) }
 
-            // === 二级页面 ===
+                // === 二级页面 ===
 
-            // === Phase 2 课表编辑页 ===
-            composable(
-                route = Screen.EditCourse.route,
-                arguments = listOf(navArgument(Screen.EditCourse.ARG_COURSE_ID) {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                }),
-            ) { entry ->
-                val courseId = entry.arguments?.getLong(Screen.EditCourse.ARG_COURSE_ID) ?: -1L
-                CourseEditScreen(
-                    courseId = courseId,
-                    onBack = { navController.popBackStack() },
-                    onOpenRecords = { id -> navController.navigate(Screen.CourseRecords.build(id)) },
-                )
-            }
+                // === Phase 2 课表编辑页 ===
+                composable(
+                    route = Screen.EditCourse.route,
+                    arguments = listOf(navArgument(Screen.EditCourse.ARG_COURSE_ID) {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }),
+                ) { entry ->
+                    val courseId = entry.arguments?.getLong(Screen.EditCourse.ARG_COURSE_ID) ?: -1L
+                    CourseEditScreen(
+                        courseId = courseId,
+                        onBack = { navController.popBackStack() },
+                        onOpenRecords = { id -> navController.navigate(Screen.CourseRecords.build(id)) },
+                    )
+                }
 
-            // === Phase 30：成绩记录页（某门课的全部成绩）===
-            composable(
-                route = Screen.CourseRecords.route,
-                arguments = listOf(navArgument(Screen.CourseRecords.ARG_COURSE_ID) {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                }),
-            ) { entry ->
-                val courseId = entry.arguments?.getLong(Screen.CourseRecords.ARG_COURSE_ID) ?: -1L
-                CourseRecordScreen(
-                    courseId = courseId,
-                    onBack = { navController.popBackStack() },
-                )
-            }
+                // === Phase 30：成绩记录页（某门课的全部成绩）===
+                composable(
+                    route = Screen.CourseRecords.route,
+                    arguments = listOf(navArgument(Screen.CourseRecords.ARG_COURSE_ID) {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }),
+                ) { entry ->
+                    val courseId = entry.arguments?.getLong(Screen.CourseRecords.ARG_COURSE_ID) ?: -1L
+                    CourseRecordScreen(
+                        courseId = courseId,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
 
-            // === Phase 3 任务编辑页 ===
-            composable(
-                route = Screen.EditTask.route,
-                arguments = listOf(navArgument(Screen.EditTask.ARG_TASK_ID) {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                }),
-            ) { entry ->
-                val taskId = entry.arguments?.getLong(Screen.EditTask.ARG_TASK_ID) ?: -1L
-                TaskEditScreen(taskId = taskId, onBack = { navController.popBackStack() })
-            }
+                // === Phase 3 任务编辑页 ===
+                composable(
+                    route = Screen.EditTask.route,
+                    arguments = listOf(navArgument(Screen.EditTask.ARG_TASK_ID) {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }),
+                ) { entry ->
+                    val taskId = entry.arguments?.getLong(Screen.EditTask.ARG_TASK_ID) ?: -1L
+                    TaskEditScreen(taskId = taskId, onBack = { navController.popBackStack() })
+                }
 
-            // === Phase 6b 任务详情页 ===
-            composable(
-                route = Screen.DetailTask.route,
-                arguments = listOf(navArgument(Screen.DetailTask.ARG_TASK_ID) {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                }),
-            ) { entry ->
-                val taskId = entry.arguments?.getLong(Screen.DetailTask.ARG_TASK_ID) ?: -1L
-                TaskDetailScreen(
-                    taskId = taskId,
-                    onBack = { navController.popBackStack() },
-                    onEdit = { id -> navController.navigate(Screen.EditTask.build(id)) },
-                )
-            }
+                // === Phase 6b 任务详情页 ===
+                composable(
+                    route = Screen.DetailTask.route,
+                    arguments = listOf(navArgument(Screen.DetailTask.ARG_TASK_ID) {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }),
+                ) { entry ->
+                    val taskId = entry.arguments?.getLong(Screen.DetailTask.ARG_TASK_ID) ?: -1L
+                    TaskDetailScreen(
+                        taskId = taskId,
+                        onBack = { navController.popBackStack() },
+                        onEdit = { id -> navController.navigate(Screen.EditTask.build(id)) },
+                    )
+                }
 
-            // === Phase 8 Sub-step 1 日程编辑页（plan 8final 补完：之前未注册导致 GlobalSearch 跳不过去）===
-            composable(
-                route = Screen.EditEvent.route,
-                arguments = listOf(navArgument(Screen.EditEvent.ARG_EVENT_ID) {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                }),
-            ) { entry ->                val eventId = entry.arguments?.getLong(Screen.EditEvent.ARG_EVENT_ID) ?: -1L
-                com.example.personalassistant.feature.calendar.presentation.edit.EventEditScreen(
-                    eventId = eventId,
-                    onBack = { navController.popBackStack() },
-                    onOpenInCalendar = {
-                        // Phase 15 P0-1.1：统一走 navigateToTab —— 顺带把二级页一并弹掉，
-                        // 栈里只剩「起点 + 日历」，底栏选中态也跟着回到日历
-                        navController.navigateToTab(Screen.CalendarDay.route)
-                    },
-                )
-            }
+                // === Phase 8 Sub-step 1 日程编辑页（plan 8final 补完：之前未注册导致 GlobalSearch 跳不过去）===
+                composable(
+                    route = Screen.EditEvent.route,
+                    arguments = listOf(navArgument(Screen.EditEvent.ARG_EVENT_ID) {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }),
+                ) { entry ->                val eventId = entry.arguments?.getLong(Screen.EditEvent.ARG_EVENT_ID) ?: -1L
+                    com.example.personalassistant.feature.calendar.presentation.edit.EventEditScreen(
+                        eventId = eventId,
+                        onBack = { navController.popBackStack() },
+                        onOpenInCalendar = {
+                            // Phase 15 P0-1.1：统一走 navigateToTab —— 顺带把二级页一并弹掉，
+                            // 栈里只剩「起点 + 日历」，底栏选中态也跟着回到日历
+                            navController.navigateToTab(Screen.CalendarDay.route)
+                        },
+                    )
+                }
 
-            // === Phase 8 Sub-step 3 全局搜索 ===
-            composable(Screen.GlobalSearch.route) {
-                GlobalSearchScreen(
-                    onBack = { navController.popBackStack() },
-                    onHitClick = { hit ->
-                        // 根据命中类型跳转对应详情页
-                        when (hit.type) {
-                            GlobalSearchHitType.TASK ->
-                                navController.navigate(Screen.DetailTask.build(hit.entityId))
-                            GlobalSearchHitType.EVENT ->
-                                navController.navigate(Screen.EditEvent.build(hit.entityId))
-                            GlobalSearchHitType.COURSE ->
-                                navController.navigate(Screen.EditCourse.build(hit.entityId))
-                            GlobalSearchHitType.TRANSACTION -> {
-                                // 流水没有专门详情页，先回到 Finance Tab（占位）
-                                // Phase 15 P0-1.1：走 navigateToTab，栈行为与底栏点击一致
-                                navController.navigateToTab(Screen.Finance.route)
+                // === Phase 8 Sub-step 3 全局搜索 ===
+                composable(Screen.GlobalSearch.route) {
+                    GlobalSearchScreen(
+                        onBack = { navController.popBackStack() },
+                        onHitClick = { hit ->
+                            // 根据命中类型跳转对应详情页
+                            when (hit.type) {
+                                GlobalSearchHitType.TASK ->
+                                    navController.navigate(Screen.DetailTask.build(hit.entityId))
+                                GlobalSearchHitType.EVENT ->
+                                    navController.navigate(Screen.EditEvent.build(hit.entityId))
+                                GlobalSearchHitType.COURSE ->
+                                    navController.navigate(Screen.EditCourse.build(hit.entityId))
+                                GlobalSearchHitType.TRANSACTION -> {
+                                    // 流水没有专门详情页，先回到 Finance Tab（占位）
+                                    // Phase 15 P0-1.1：走 navigateToTab，栈行为与底栏点击一致
+                                    navController.navigateToTab(Screen.Finance.route)
+                                }
+                                // Phase 30：习惯 / 清单 / 标签 / 分类 都没有独立详情页，
+                                // 跳到「能看见它」的那个页面 —— 用户点搜索结果是为了找到它，不是为了看一个 id。
+                                GlobalSearchHitType.HABIT ->
+                                    navController.navigate(Screen.Habits.route)
+                                GlobalSearchHitType.TASK_LIST ->
+                                    navController.navigateToTab(Screen.Tasks.route)
+                                GlobalSearchHitType.TAG ->
+                                    navController.navigateToTab(Screen.Tasks.route)
+                                GlobalSearchHitType.FINANCE_CATEGORY ->
+                                    navController.navigate(Screen.FinanceCategory.route)
+                                GlobalSearchHitType.EVENT_CATEGORY ->
+                                    navController.navigateToTab(Screen.CalendarDay.route)
                             }
-                            // Phase 30：习惯 / 清单 / 标签 / 分类 都没有独立详情页，
-                            // 跳到「能看见它」的那个页面 —— 用户点搜索结果是为了找到它，不是为了看一个 id。
-                            GlobalSearchHitType.HABIT ->
-                                navController.navigate(Screen.Habits.route)
-                            GlobalSearchHitType.TASK_LIST ->
-                                navController.navigateToTab(Screen.Tasks.route)
-                            GlobalSearchHitType.TAG ->
-                                navController.navigateToTab(Screen.Tasks.route)
-                            GlobalSearchHitType.FINANCE_CATEGORY ->
-                                navController.navigate(Screen.FinanceCategory.route)
-                            GlobalSearchHitType.EVENT_CATEGORY ->
-                                navController.navigateToTab(Screen.CalendarDay.route)
-                        }
-                    },
-                )
-            }
+                        },
+                    )
+                }
 
-            // === Phase 8 Sub-step 4'（plan 8f'）：备份预览 + 三档策略导入 ===
-            composable(Screen.BackupPreview.route) {
-                BackupPreviewScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
+                // === Phase 8 Sub-step 4'（plan 8f'）：备份预览 + 三档策略导入 ===
+                composable(Screen.BackupPreview.route) {
+                    BackupPreviewScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
 
-            // === Phase 11：课表设置（学期编辑 + 课时表编辑）===
-            composable(Screen.TimetableSettings.route) {
-                TimetableSettingsScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
+                // === Phase 11：课表设置（学期编辑 + 课时表编辑）===
+                composable(Screen.TimetableSettings.route) {
+                    TimetableSettingsScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
 
-            // === Phase 29：滴答清单导入 ===
-            //
-            // 入口在课表页右上角的「导入课表」按钮 —— 选了 JSON、预览、勾选都在本页完成。
-            composable(Screen.TickTickImport.route) {
-                TickTickImportScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
+                // === Phase 29：滴答清单导入 ===
+                //
+                // 入口在课表页右上角的「导入课表」按钮 —— 选了 JSON、预览、勾选都在本页完成。
+                composable(Screen.TickTickImport.route) {
+                    TickTickImportScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
 
-            // === Phase 12：GPA 规则编辑（学校定制）===
-            composable(Screen.EditGpaRule.route) {
-                GpaRuleEditScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
+                // === Phase 12：GPA 规则编辑（学校定制）===
+                composable(Screen.EditGpaRule.route) {
+                    GpaRuleEditScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
 
-            // === Phase 14：外观设置（主题模式 / 主题色 / 背景）===
-            composable(Screen.Appearance.route) {
-                AppearanceScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
+                // === Phase 14：外观设置（主题模式 / 主题色 / 背景）===
+                composable(Screen.Appearance.route) {
+                    AppearanceScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
 
-            // === Phase 13：记账子页（独立 route）===
-            //
-            // 这两页在记账页里本来是「同页替换」/「底部弹窗」，
-            // 设置页要放入口时跳不过去 —— 弹窗不是导航目的地。
-            // 提成独立 route 后两边共用同一套实现：
-            //  - 分类管理：记账页仍走原来的同页替换，设置页跳过来是独立页
-            //  - 预算设置：记账页仍用底部弹窗，设置页跳过来是整页
-            composable(Screen.FinanceCategory.route) {
-                CategoryManagementScreen(onBack = { navController.popBackStack() })
-            }
-            composable(Screen.FinanceBudget.route) {
-                BudgetScreen(onBack = { navController.popBackStack() })
-            }
+                // === Phase 13：记账子页（独立 route）===
+                //
+                // 这两页在记账页里本来是「同页替换」/「底部弹窗」，
+                // 设置页要放入口时跳不过去 —— 弹窗不是导航目的地。
+                // 提成独立 route 后两边共用同一套实现：
+                //  - 分类管理：记账页仍走原来的同页替换，设置页跳过来是独立页
+                //  - 预算设置：记账页仍用底部弹窗，设置页跳过来是整页
+                composable(Screen.FinanceCategory.route) {
+                    CategoryManagementScreen(onBack = { navController.popBackStack() })
+                }
+                composable(Screen.FinanceBudget.route) {
+                    BudgetScreen(onBack = { navController.popBackStack() })
+                }
 
-            // === Phase 23：习惯打卡 ===
-            //
-            // 入口在清单抽屉（feature/task 的 ChecklistDrawer）里 ——
-            // 那一行由主代理接 HabitDrawerEntry（habit 模块提供，task 模块不依赖 habit 模块）。
-            composable(Screen.Habits.route) {
-                HabitScreen(onBack = { navController.popBackStack() })
+                // === Phase 23：习惯打卡 ===
+                //
+                // 入口在清单抽屉（feature/task 的 ChecklistDrawer）里 ——
+                // 那一行由主代理接 HabitDrawerEntry（habit 模块提供，task 模块不依赖 habit 模块）。
+                composable(Screen.Habits.route) {
+                    HabitScreen(onBack = { navController.popBackStack() })
+                }
             }
         }
     }

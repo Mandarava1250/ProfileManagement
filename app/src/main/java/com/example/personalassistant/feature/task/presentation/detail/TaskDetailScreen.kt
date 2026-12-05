@@ -23,6 +23,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.AppTopBar
+import com.example.personalassistant.navigation.LocalSnackbarMessenger
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,9 +76,15 @@ fun TaskDetailScreen(
         entryPoint.tagPaletteSource()
     }
 
-    // ===== task 被删除时自动返回 =====
+    // ===== task 被删除 / 深链指向的内容不存在 =====
+    //
+    // 提示走**跨屏通道**（NavHost 那层的 Snackbar），本屏退了它也还在 ——
+    // 用户点的是一条通知，看到「闪一下详情页又弹回」会不知道到底发生了什么。
+    val messenger = LocalSnackbarMessenger.current
     LaunchedEffect(state.task) {
         if (!state.isLoading && state.task == null) {
+            // ⚠️ 不能静默返回：什么都不说的话，用户只会觉得「这 App 卡了」。
+            messenger.show("这条内容已不存在，可能已被删除")
             onBack()
         }
     }
