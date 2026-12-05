@@ -10,6 +10,7 @@ import com.example.personalassistant.core.backup.files.BackupFilePayloadMapper
 import com.example.personalassistant.core.backup.files.BackupFileStore
 import com.example.personalassistant.core.backup.model.BackupChecksums
 import com.example.personalassistant.core.backup.model.BackupError
+import com.example.personalassistant.core.backup.model.BackupExportOutcome
 import com.example.personalassistant.core.backup.model.BackupFormatVersion
 import com.example.personalassistant.core.backup.model.BackupLimits
 import com.example.personalassistant.core.backup.model.BackupManifest
@@ -87,11 +88,13 @@ class BackupExporter @Inject constructor(
         payload: BackupPayload,
         outputStream: OutputStream,
         encryption: BackupEncryption,
-    ): BackupResult<Unit> {
+    ): BackupResult<BackupExportOutcome> {
+        // 收集「因为超限被跳过」的附件 —— 导出**成功但不完整**时必须让用户知道
+        val skippedAttachments = mutableListOf<String>()
         return try {
             when (encryption) {
                 is BackupEncryption.Plaintext -> {
-                    writeZip(payload, outputStream, encrypted = false, algorithm = null)
+                    writeZip(payload, outputStream, encrypted = false, algorithm = null, skippedAttachments)
                 }
 
                 is BackupEncryption.Passphrase -> {
@@ -99,7 +102,12 @@ class BackupExporter @Inject constructor(
                     val salt = BackupCrypto.randomSalt()
                     val nonce = BackupCrypto.randomNonce()
                     val key = BackupCrypto.deriveKey(encryption.passphrase, salt)
-                    val zipBytes = writeZipToBytes(payload, encrypted = true, algorithm = ALGORITHM_PASSPHRASE)
+                    val zipBytes = writeZipToBytes(
+                        payload,
+                        encrypted = true,
+                        algorithm = ALGORITHM_PASSPHRASE,
+                        skippedAttachments = skippedAttachments,
+                    )
                     val container = BackupContainer.wrap(zipBytes, salt, BackupCrypto.KDF_ITERATIONS, nonce, key)
                     outputStream.use { it.write(container) }
                     // Phase 31：**这里不擦** `encryption.passphrase`。
@@ -114,7 +122,12 @@ class BackupExporter @Inject constructor(
                 }
 
                 is BackupEncryption.DeviceKey -> {
-                    val zipBytes = writeZipToBytes(payload, encrypted = true, algorithm = ALGORITHM_DEVICE_KEY)
+                    val zipBytes = writeZipToBytes(
+                        payload,
+                        encrypted = true,
+                        algorithm = ALGORITHM_DEVICE_KEY,
+                        skippedAttachments = skippedAttachments,
+                    )
                     val container = BackupContainer.wrapWithDeviceKey(zipBytes, encryption.key)
                     outputStream.use { it.write(container) }
                 }
@@ -126,7 +139,9 @@ class BackupExporter @Inject constructor(
                     )
                 }
             }
-            BackupResult.Success(Unit)
+            // ⚠️ 成功**不等于完整** —— 跳过的附件清单要一起交出去，
+            // 由 UI 告诉用户「有 N 个大附件没进备份」，别让他以为备份是全的。
+            BackupResult.Success(BackupExportOutcome(skippedAttachments.toList()))
         } catch (e: BackupTooLargeException) {
             // Phase 2.8：体积超限要**单独**报，不能混进「导出失败」——
             // 用户看到「文件太大」才知道该去删几张大图；
@@ -144,9 +159,14 @@ class BackupExporter @Inject constructor(
     }
 
     /** 先把明文 ZIP 写进内存（加密需要整包 ZIP 才能包容器） */
-    private fun writeZipToBytes(payload: BackupPayload, encrypted: Boolean, algorithm: String?): ByteArray {
+    private fun writeZipToBytes(
+        payload: BackupPayload,
+        encrypted: Boolean,
+        algorithm: String?,
+        skippedAttachments: MutableList<String>,
+    ): ByteArray {
         val buffer = java.io.ByteArrayOutputStream()
-        writeZip(payload, buffer, encrypted, algorithm)
+        writeZip(payload, buffer, encrypted, algorithm, skippedAttachments)
         return buffer.toByteArray()
     }
 
@@ -171,6 +191,7 @@ class BackupExporter @Inject constructor(
         outputStream: OutputStream,
         encrypted: Boolean,
         algorithm: String?,
+        skippedAttachments: MutableList<String>,
     ) {
         // Phase 30 P7.2：先把绝对路径换算成备份里的相对路径
         val relPayload = BackupFilePayloadMapper.toRelative(payload)
@@ -220,7 +241,7 @@ class BackupExporter @Inject constructor(
             writeCoinPoolSettlements(zipOut, relPayload.coinPoolSettlements, checksums)
 
             // Phase 30 P7.2：附件 / 头像文件（用**原始** payload 里的绝对路径去读文件）
-            writeFiles(zipOut, payload)
+            writeFiles(zipOut, payload, skippedAttachments)
 
             val manifest = BackupManifest(
                 application = BackupFormatVersion.APPLICATION,
@@ -252,7 +273,11 @@ class BackupExporter @Inject constructor(
      *
      * @param payload **原始** payload（里面还是绝对路径 —— 文件要按绝对路径去读）
      */
-    private fun writeFiles(zipOut: ZipOutputStream, payload: BackupPayload) {
+    private fun writeFiles(
+        zipOut: ZipOutputStream,
+        payload: BackupPayload,
+        skippedAttachments: MutableList<String>,
+    ) {
         // 相对路径 → 绝对 URI（同一路径可能被多行引用，用 LinkedHashSet 去重）
         val targets = LinkedHashMap<String, String>()
         payload.transactions.forEach { tx ->
@@ -287,6 +312,9 @@ class BackupExporter @Inject constructor(
                     "附件超过单文件上限（${BackupLimits.describeBytes(BackupLimits.MAX_ATTACHMENT_BYTES)}），" +
                         "已从备份中跳过：$relPath（$size 字节）",
                 )
+                // ⚠️ 记进「跳过清单」—— 导出成功但内容不完整，
+                // 用户必须知道；否则换机恢复后才发现附件没了，还会以为备份是全的。
+                skippedAttachments += relPath
                 return@forEach
             }
             val bytes = BackupFileStore.readBytes(absoluteUri) ?: return@forEach

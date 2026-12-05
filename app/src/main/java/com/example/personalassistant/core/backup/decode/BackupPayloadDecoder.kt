@@ -26,6 +26,17 @@ import kotlinx.serialization.json.Json
  * ## 加一张表现在要改几处
  * **一处**：[BackupTableCodecs.TABLE_CODECS] 加一行。
  * （`BackupPayload` / `BackupPayloadBuilder` 各加一个字段是编译器会抓的，不算「清单」。）
+ *
+ * ## Phase 31 3.3：老备份的金额兼容
+ *
+ * 解码之前先过一遍 [LegacyMoneyDecoder]：老备份里金额的键名是 `amount`（单位：元），
+ * 新备份是 `amountCents`（单位：分）。不改写的话，老备份的金额会**全部落 0**
+ * （`ignoreUnknownKeys` 跳过老键 → 新键缺失 → 属性默认值 `0L`）——
+ * 那是 9 张表 14 列的**静默错账**。
+ *
+ * @param formatVersion 备份的格式版本（`null` = 拿不到，例如预览路径）。
+ *   它只是「要不要怀疑是老格式」的提示；真正的判据是**键名探测**，
+ *   对新备份是恒等操作。
  */
 object BackupPayloadDecoder {
 
@@ -38,14 +49,17 @@ object BackupPayloadDecoder {
      *
      * @param tableBytes 表名 → 该表 JSON 的字节（来自 ZIP 的 `data/<table>.json`）
      * @param json 反序列化用的 Json（与生产 DI 注入的同一个实例）
+     * @param formatVersion 备份格式版本（`null` = 拿不到）
      */
     fun decodeTables(
         tableBytes: Map<String, ByteArray>,
         json: Json,
+        formatVersion: Int? = null,
     ): Map<String, List<Any?>> {
+        val effective = effectiveTableBytes(tableBytes, json, formatVersion)
         val result = LinkedHashMap<String, List<Any?>>(BackupTableCodecs.TABLE_CODECS.size)
         for (codec in BackupTableCodecs.TABLE_CODECS) {
-            result[codec.tableName] = codec.decodeRows(tableBytes, json)
+            result[codec.tableName] = codec.decodeRows(effective, json)
         }
         return result
     }
@@ -55,15 +69,34 @@ object BackupPayloadDecoder {
      *
      * @param tableBytes 表名 → 该表 JSON 的字节
      * @param json 反序列化用的 Json
+     * @param formatVersion 备份格式版本（`null` = 拿不到，例如预览路径）
      */
     fun decode(
         tableBytes: Map<String, ByteArray>,
         json: Json,
+        formatVersion: Int? = null,
     ): BackupPayload {
+        val effective = effectiveTableBytes(tableBytes, json, formatVersion)
         val builder = BackupPayloadBuilder()
         for (codec in BackupTableCodecs.TABLE_CODECS) {
-            codec.applyTo(builder, tableBytes, json)
+            codec.applyTo(builder, effective, json)
         }
         return builder.build()
     }
+
+    /**
+     * 老备份金额改写（Phase 31 3.3）。
+     *
+     * 判据是 [LegacyMoneyDecoder] 里的两条：
+     * - `formatVersion ≤ 7`（或拿不到版本号）→ 老格式 → **必须**改写；
+     * - `formatVersion ≥ 8` → 新格式 → 里面根本没有老键名 → 改写是恒等的，跳过。
+     *
+     * ⚠️ 拿不到版本号的那条路径（「预览后导入」）会退化成**键名探测** ——
+     * 老备份在那条路径上同样必须能被救回来（见 [LegacyMoneyDecoder] 的类注释）。
+     */
+    private fun effectiveTableBytes(
+        tableBytes: Map<String, ByteArray>,
+        json: Json,
+        formatVersion: Int?,
+    ): Map<String, ByteArray> = LegacyMoneyDecoder.rewrite(tableBytes, json, formatVersion)
 }

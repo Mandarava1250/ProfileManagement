@@ -24,6 +24,7 @@ import com.example.personalassistant.feature.calendar.domain.usecase.DetectEvent
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveDayDetailUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveEventCategoriesUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveMonthSummaryUseCase
+import com.example.personalassistant.feature.calendar.domain.usecase.ScheduleEventReminderResult
 import com.example.personalassistant.feature.calendar.domain.usecase.ScheduleEventReminderUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.SetTaskTimeRangeUseCase
 import com.example.personalassistant.feature.calendar.domain.model.AgendaScope
@@ -403,7 +404,9 @@ class CalendarViewModel @Inject constructor(
                         state == null -> null
                         state.title.isBlank() -> null
                         else -> runCatching {
-                            detectLiveConflict(state.toEvent(0L, 0L))
+                            // ⚠️ 用 toEventForDisplay：冲突要按「用户正在看的那天」判，
+                            // 不是锚点那天（编辑 occurrence 时两者不同）。
+                            detectLiveConflict(state.toEventForDisplay(0L, 0L))
                         }.getOrNull()
                     }
                     _liveConflictInfo.value = info
@@ -655,21 +658,48 @@ class CalendarViewModel @Inject constructor(
      * - 都有效 → schedule 一次（覆盖旧的 PendingIntent）
      * - 任意无效 → 如果是更新场景（originalId > 0），额外 cancel 一次（清残留）
      * - 新建场景下无效无需 cancel（本来就没旧提醒）
+     *
+     * ## Phase 31：更新时先取消「旧 occurrence 闹钟」，再排新的
+     *
+     * 重复事件的闹钟是**一把一把**排的（每个 occurrence 一把，data uri 带日期）。
+     * 改重复规则 / 改锚点日期 → occurrence 日期变了 → **旧 uri 再也不会被取消** ❌
+     * 改成不重复（recurrence = null）→ 只排一条 `event://{id}`，
+     * 而旧的一堆 occurrence 闹钟还挂着 ❌
+     *
+     * 所以更新场景必须拿**旧事件**（旧的重复规则 + 旧锚点，见
+     * [EventEditState.originalEvent]）先 cancel 一遍，再排新的。
      */
     fun saveEvent(state: EventEditState) {
         viewModelScope.launch {
             try {
                 val now = System.currentTimeMillis()
+                // ⚠️ toEvent 写回的是**锚点日期**（不是 occurrence 日期）—— 见 EventEditState
                 var event = state.toEvent(createdAt = now, updatedAt = now)
+                var reminderResult: ScheduleEventReminderResult? = null
                 if (state.originalId == 0L) {
                     val newId = addEvent(event)
                     event = event.copy(id = newId)
+                    reminderResult = syncReminder(event, previous = null, isExisting = false)
                 } else {
                     updateEvent(event)
+                    // 旧事件快照：取消旧的 occurrence 闹钟要用它（旧的规则 / 旧的锚点）
+                    reminderResult = syncReminder(
+                        event,
+                        previous = state.originalEvent,
+                        isExisting = state.originalId > 0L,
+                    )
                 }
-                syncReminder(event, isUpdate = state.originalId > 0L)
                 _editingState.value = null
                 _editorError.value = null
+                // ⚠️ 提醒被截断要说给用户听 ——
+                // 「每天重复」的事件只能排 N 条闹钟，从第 31 天起就会静默失声。
+                // 不说的话他只会觉得「这 App 的提醒不可靠」。
+                val dropped = reminderResult?.droppedOccurrences ?: 0
+                if (dropped > 0) {
+                    val scheduledCount = reminderResult?.scheduled ?: 0
+                    val cap = ScheduleEventReminderUseCase.MAX_ALARMS_PER_EVENT
+                    _editorError.value = "提醒只覆盖了前 $scheduledCount 次，「每天重复」的事件最多排 $cap 条闹钟，其余 $dropped 次不会再响。"
+                }
             } catch (e: IllegalArgumentException) {
                 _editorError.value = e.message ?: "保存失败"
             }
@@ -680,18 +710,40 @@ class CalendarViewModel @Inject constructor(
      * 根据 event 当前 reminder 状态与调度器同步。
      *
      * - reminder 非空 + startTime 非空 → schedule
-     * - reminder 空 / startTime 空：
-     *   - 更新场景：cancel 一次，清掉可能存在的旧 PendingIntent
-     *   - 新建场景：什么都不做（数据库里没旧记录）
+     * - reminder 空 / startTime 空 → cancel
+     *
+     * ## ⚠️ 顺序：先 cancel 旧的，再 schedule 新的
+     *
+     * occurrence 闹钟的 data uri 只带日期（`event://{id}/{date}`）——
+     * 新旧 occurrence 同一天时 uri **完全相同**。
+     * 先排后取消的话，刚排上的新闹钟会被自己取消掉（`FLAG_UPDATE_CURRENT` 复用同一个 PendingIntent）。
+     *
+     * @param previous 打开编辑器时的旧事件快照（null = 新建 / 没有旧事件）
      */
-    private suspend fun syncReminder(event: Event, isUpdate: Boolean) {
+    private suspend fun syncReminder(
+        event: Event,
+        previous: Event?,
+        isExisting: Boolean,
+    ): ScheduleEventReminderResult {
+        // 1. 更新场景：先取消旧的（用**旧事件** —— occurrence 闹钟是按旧规则 + 旧锚点展开的，
+        //    拿新事件去取消会漏掉旧规则排出来的那批）
+        if (isExisting && previous != null && previous.id == event.id) {
+            cancelEventReminder(previous)
+        }
+        // 2. 再按新状态排 / 取消
         val canSchedule = event.reminder != null && event.startTime != null
         if (canSchedule) {
-            scheduleEventReminder(event)
-        } else if (isUpdate && event.id > 0L) {
-            // Phase 31：重复事件的 occurrence 闹钟也要一起取消（只取消基础那把不够）
-            cancelEventReminder(event)
+            return scheduleEventReminder.scheduleWithResult(event)
         }
+        // 3. 提醒被清空 → 取消旧闹钟。
+        //
+        // ⚠️ 只有**更新**才需要取消 —— 新建时从来没排过任何闹钟。
+        //    判据用 [isExisting]（= 草稿的 originalId），**不能用 event.id**：
+        //    新建保存后 event.id 是新分配的行 id，一样 > 0。
+        if (isExisting) {
+            cancelEventReminder(previous ?: event)
+        }
+        return ScheduleEventReminderResult.NOT_SCHEDULED
     }
 
     /**
@@ -713,8 +765,10 @@ class CalendarViewModel @Inject constructor(
             try {
                 deleteEventUseCase(current.originalId)
                 // Phase 31：重复事件的 occurrence 闹钟也要一起取消
-                // （把表单状态还原成 Event —— 它带重复规则，才算得出 occurrence）
-                val event = runCatching {
+                //
+                // 优先用**原始快照**（它带旧的重复规则 + 旧的锚点）——
+                // 表单里的规则可能已经被用户改过了，用它算出来的 occurrence 日期对不上旧闹钟。
+                val event = current.originalEvent ?: runCatching {
                     current.toEvent(createdAt = 0L, updatedAt = 0L)
                 }.getOrNull()
                 if (event != null) {

@@ -1,5 +1,6 @@
 package com.example.personalassistant.core.backup.snapshot
 
+import androidx.room.withTransaction
 import com.example.personalassistant.core.backup.diff.CurrentDbSnapshot
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.holiday.data.HolidayDao
@@ -68,55 +69,77 @@ open class BackupCurrentSnapshotProvider @Inject constructor(
      *
      * 实现标记 `override` —— 此处原本是 `open suspend fun snapshot()`（Phase 8 T3 改的），
      * 现在变接口方法；语义不变（仍是 suspend + IO）。
+     *
+     * ## ⚠️ Phase 31：整个快照跑在**一个事务**里
+     *
+     * 以前是 24 次彼此独立的查询 —— 两次查询之间完全可能有并发写入：
+     * 用户在预览「恢复备份」的同时记了一笔账，那笔账就会落在
+     * 「课程表查完之后、成绩表查之前」，于是快照**自相矛盾**：
+     *
+     * - `courses` 有 3 条、`course_records` 只有 2 条（第 3 条成绩是刚写进去的）
+     * - `transactions` 里有这笔、`daily_pools` 里没有对应的池子
+     *
+     * 后果是**预览与实际导入对不上**：预览说「将覆盖 12 行」，导入时却覆盖了 13 行
+     * （或者反过来）。用户看到的数字不可信，于是他不敢点确认。
+     *
+     * 修法：把 24 次查询包进**同一个事务**（[withTransaction]）。
+     * 事务期间别的写事务拿不到写锁 → 24 次查询看到的是**同一个**一致性快照。
+     *
+     * （导出侧的 [com.example.personalassistant.core.backup.serializer.BackupSerializer]
+     * 早就是这么做的 —— 导出与预览必须是同一个口径。）
+     *
+     * ## ⚠️ Phase 31：读失败必须**抛出**，不能当「这张表是空的」
+     *
+     * 以前每个查询都包着 `runCatching { … }.getOrDefault(emptyList())`，
+     * KDoc 写的是「保证 VM 不会因为单个 DAO 异常就整体崩」。
+     *
+     * 但这个「兜底」兜错了方向：**读失败**（DB 出错、SQL 异常、磁盘满）
+     * 被当成了「**这张表本来就是空的**」。于是差异计算器看到
+     * 「备份里有 500 行，库里 0 行」→ 判定「这 500 行要删掉」→
+     * 导入时 `clearTable` **真的把那批数据删光**。
+     *
+     * 「防崩溃」的代价是「删数据」—— 不划算。
+     * 正确做法是让整个快照失败，用户看到「读取失败，请重试」，
+     * **数据一根汗毛都不会少**。
      */
     override suspend fun snapshot(): CurrentDbSnapshot = withContext(Dispatchers.IO) {
-        // 兜底：如果某些 DAO 注入失败或方法名变更，至少给出空 list 让计算器可工作
-        // （保证 VM 不会因为单个 DAO 异常就整体崩）
-        CurrentDbSnapshot(
-            userProfiles = runCatching { userProfileDao.getAll() }.getOrDefault(emptyList()),
-            semesters = runCatching { semesterDao.getAll() }.getOrDefault(emptyList()),
-            courses = runCatching { courseDao.getAllCourses() }.getOrDefault(emptyList()),
-            // Phase 28 P2：课时表（courses 的子表）
-            courseSessions = runCatching {
-                database.courseSessionDao().getAll()
-            }.getOrDefault(emptyList()),
-            // Phase 30：成绩记录（courses 的子表）
-            courseRecords = runCatching {
-                database.courseRecordDao().getAll()
-            }.getOrDefault(emptyList()),
-            // Phase 30 P6：课时例外（courses 的子表；调课 / 请假）
-            courseSessionExceptions = runCatching {
-                database.courseSessionExceptionDao().getAll()
-            }.getOrDefault(emptyList()),
-            tags = runCatching { tagDao.getAllTags() }.getOrDefault(emptyList()),
-            taskLists = runCatching { database.taskListDao().getAllTaskLists() }.getOrDefault(emptyList()),
-            tasks = runCatching { taskDao.getAllTasks() }.getOrDefault(emptyList()),
-            taskTagCrossRefs = runCatching { taskTagDao.getAllCrossRefs() }.getOrDefault(emptyList()),
-            events = runCatching { eventDao.getAllEvents() }.getOrDefault(emptyList()),
-            eventCategories = runCatching {
-                database.eventCategoryDao().getAll()
-            }.getOrDefault(emptyList()),
-            categories = runCatching { financeDao.getAllCategories() }.getOrDefault(emptyList()),
-            // Phase 30 记账改造：分类预算（categories 的子表）
-            categoryBudgets = runCatching { database.categoryBudgetDao().getAllCategoryBudgets() }.getOrDefault(emptyList()),
-            // Phase 30 记账改造：固定支出（categories 的子表）
-            recurringExpenses = runCatching { financeDao.getAllRecurringExpenses() }.getOrDefault(emptyList()),
-            monthlyBudgets = runCatching { financeDao.getAllMonthlyBudgets() }.getOrDefault(emptyList()),
-            dailyPools = runCatching { financeDao.getAllDailyPools() }.getOrDefault(emptyList()),
-            transactions = runCatching { financeDao.getAllTransactions() }.getOrDefault(emptyList()),
-            holidays = runCatching { holidayDao.getAll() }.getOrDefault(emptyList()),
-            studentProfile = runCatching {
-                database.studentProfileDao().getAllStudentProfiles()
-            }.getOrDefault(emptyList()),
-            // Phase 23：习惯本体 —— habit_checkins 的父表
-            habits = runCatching { database.habitDao().getAll() }.getOrDefault(emptyList()),
-            // Phase 23：习惯打卡记录
-            habitCheckIns = runCatching { database.habitCheckInDao().getAll() }.getOrDefault(emptyList()),
-            // 批次 C：零钱池
-            coinPools = runCatching { financeDao.getAllCoinPools() }.getOrDefault(emptyList()),
-            // 批次 D：零钱池日切结算流水
-            coinPoolSettlements = runCatching { financeDao.getAllCoinPoolSettlements() }.getOrDefault(emptyList()),
-        )
+        database.withTransaction {
+            CurrentDbSnapshot(
+                userProfiles = userProfileDao.getAll(),
+                semesters = semesterDao.getAll(),
+                courses = courseDao.getAllCourses(),
+                // Phase 28 P2：课时表（courses 的子表）
+                courseSessions = database.courseSessionDao().getAll(),
+                // Phase 30：成绩记录（courses 的子表）
+                courseRecords = database.courseRecordDao().getAll(),
+                // Phase 30 P6：课时例外（courses 的子表；调课 / 请假）
+                courseSessionExceptions = database.courseSessionExceptionDao().getAll(),
+                tags = tagDao.getAllTags(),
+                taskLists = database.taskListDao().getAllTaskLists(),
+                tasks = taskDao.getAllTasks(),
+                taskTagCrossRefs = taskTagDao.getAllCrossRefs(),
+                events = eventDao.getAllEvents(),
+                eventCategories = database.eventCategoryDao().getAll(),
+                categories = financeDao.getAllCategories(),
+                // Phase 30 记账改造：分类预算（categories 的子表）
+                categoryBudgets = database.categoryBudgetDao().getAllCategoryBudgets(),
+                // Phase 30 记账改造：固定支出（categories 的子表）
+                recurringExpenses = financeDao.getAllRecurringExpenses(),
+                monthlyBudgets = financeDao.getAllMonthlyBudgets(),
+                dailyPools = financeDao.getAllDailyPools(),
+                transactions = financeDao.getAllTransactions(),
+                holidays = holidayDao.getAll(),
+                studentProfile = database.studentProfileDao().getAllStudentProfiles(),
+                // Phase 23：习惯本体 —— habit_checkins 的父表
+                habits = database.habitDao().getAll(),
+                // Phase 23：习惯打卡记录
+                habitCheckIns = database.habitCheckInDao().getAll(),
+                // 批次 C：零钱池
+                coinPools = financeDao.getAllCoinPools(),
+                // 批次 D：零钱池日切结算流水
+                coinPoolSettlements = financeDao.getAllCoinPoolSettlements(),
+            )
+        }
     }
 
     @Suppress("unused")

@@ -20,13 +20,13 @@ import javax.inject.Inject
  * 于是整个模块里多出一条跟项目约定相反的边。故渲染器放课表自己这边，
  * `core/share` 只留不认领域模型的通用件（[com.example.personalassistant.core.share.ShareLauncher]）。
  *
- * ## 数据源：为什么不用 `toCourseSlots` / `GetCoursesByWeekUseCase`
+ * ## 数据源：为什么不用 `toCourseSlots`
  *
  * - [com.example.personalassistant.feature.timetable.presentation.toCourseSlots] 是**周视图**：
  *   它要 `weekNumber` + `semesterStartDate` + 例外（停课 / 改期），
  *   产出的是「这一周画哪些块」。分享要的是**整个学期**的规则，不是某一周。
- * - [GetCoursesByWeekUseCase] 按 `appliesToWeek` 过滤，只留下「这一周真的上」的课，
- *   同样不是我们要的。
+ * - 课表域里那个「按周次取课」的用例（Phase 31 已删）同样按 `appliesToWeek` 过滤，
+ *   只留下「这一周真的上」的课，也不是我们要的。
  *
  * 所以这里直接走 [TimetableRepository.observeCoursesWithSessions]：
  * 拿到「某学期全部课程 + 每门课的全部课时」，再用 [Course.effectiveSessions] 摊平。

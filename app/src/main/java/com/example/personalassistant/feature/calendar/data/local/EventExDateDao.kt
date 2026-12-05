@@ -14,10 +14,6 @@ import androidx.room.Query
 @Dao
 interface EventExDateDao {
 
-    /** 某个事件的全部排除日 */
-    @Query("SELECT * FROM event_exdates WHERE eventId = :eventId ORDER BY exDate ASC")
-    suspend fun getByEventId(eventId: Long): List<EventExDateEntity>
-
     /** 一批事件的排除日（查询层一次性把窗口内所有事件的排除日捞出来） */
     @Query("SELECT * FROM event_exdates WHERE eventId IN (:eventIds) ORDER BY exDate ASC")
     suspend fun getByEventIds(eventIds: List<Long>): List<EventExDateEntity>

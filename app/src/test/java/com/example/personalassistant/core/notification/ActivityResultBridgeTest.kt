@@ -177,4 +177,124 @@ class ActivityResultBridgeTest {
 
         assertNull(received)
     }
+
+    // ===== Phase 32：代次序号（陈旧结果不能被下一轮消费） =====
+
+    @Test
+    fun `beginRequest 让代次递增`() {
+        val bridge = ActivityResultBridge()
+        val first = bridge.beginRequest()
+        val second = bridge.beginRequest()
+
+        assertEquals(first + 1, second)
+    }
+
+    @Test
+    fun `同一代次的暂存结果仍然被接受`() {
+        // 「结果早到」的老路径不能被代次机制破坏：
+        // 本轮 beginRequest 之后到达的结果，注册时必须照常补交付。
+        val bridge = ActivityResultBridge()
+        bridge.beginRequest()
+        bridge.set(true)
+
+        var received: Boolean? = null
+        assertTrue(bridge.register { received = it })
+        assertEquals(true, received)
+    }
+
+    @Test
+    fun `上一轮遗留的陈旧结果不会被本轮消费`() {
+        // 复现 Bug 4 的现场：
+        // 1. 第一轮：结果到了，但没人等（协程被取消 / 走了 isGranted 提前返回）→ 暂存
+        // 2. 第二轮：register 无条件取走这个陈旧值 → 立刻返回旧结果
+        val bridge = ActivityResultBridge()
+        bridge.beginRequest()
+        bridge.set(false) // 无人等待 → 暂存（陈旧值）
+
+        // 第二轮：代次 +1
+        bridge.beginRequest()
+
+        var received: Boolean? = null
+        assertTrue(bridge.register { received = it })
+
+        assertNull(
+            "上一轮的陈旧结果不该被本轮当成本次结果交付",
+            received,
+        )
+    }
+
+    @Test
+    fun `陈旧结果被丢弃后 本轮仍能收到真正的结果`() {
+        val bridge = ActivityResultBridge()
+        bridge.beginRequest()
+        bridge.set(false) // 陈旧值
+
+        bridge.beginRequest() // 新一轮
+        var received: Boolean? = null
+        bridge.register { received = it }
+
+        // 本轮真正的结果到了
+        bridge.set(true)
+        assertEquals(true, received)
+    }
+
+    @Test
+    fun `clearPending 清掉暂存的结果`() {
+        val bridge = ActivityResultBridge()
+        bridge.beginRequest()
+        bridge.set(false)
+
+        bridge.clearPending()
+
+        var received: Boolean? = null
+        bridge.register { received = it }
+        assertNull("暂存结果已被清掉，不该再补交付", received)
+    }
+
+    @Test
+    fun `clearPendingIfGeneration 只清自己那一代`() {
+        val bridge = ActivityResultBridge()
+        val gen1 = bridge.beginRequest()
+        bridge.set(false) // gen1 的暂存结果
+
+        val gen2 = bridge.beginRequest()
+        bridge.set(true) // gen2 的暂存结果
+
+        // 只清 gen1 → gen2 的结果必须还在
+        bridge.clearPendingIfGeneration(gen1)
+
+        var received: Boolean? = null
+        bridge.register { received = it }
+        assertEquals("别的代次的暂存结果不该被清掉", true, received)
+    }
+
+    @Test
+    fun `clearPendingIfGeneration 清掉自己那一代之后不再补交付`() {
+        val bridge = ActivityResultBridge()
+        val gen = bridge.beginRequest()
+        bridge.set(false)
+
+        bridge.clearPendingIfGeneration(gen)
+
+        var received: Boolean? = null
+        bridge.register { received = it }
+        assertNull(received)
+    }
+
+    @Test
+    fun `clearPendingIfGeneration 不会误清新一轮的暂存结果`() {
+        // 老一轮的协程被取消时，不能把新一轮的结果一起清掉
+        val bridge = ActivityResultBridge()
+        val oldGeneration = bridge.beginRequest()
+
+        val newGeneration = bridge.beginRequest()
+        bridge.set(true) // 新一轮的结果
+
+        bridge.clearPendingIfGeneration(oldGeneration)
+
+        var received: Boolean? = null
+        bridge.register { received = it }
+        assertEquals("新一轮的暂存结果必须还在", true, received)
+        assertTrue(newGeneration > oldGeneration)
+    }
 }

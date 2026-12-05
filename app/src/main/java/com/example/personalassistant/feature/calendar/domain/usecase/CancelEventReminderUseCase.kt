@@ -53,12 +53,19 @@ open class CancelEventReminderUseCase @Inject constructor(
         val rule = event.recurrence ?: return
         val occurrenceScheduler = scheduler as? EventOccurrenceReminderScheduler ?: return
         val zone = ZoneId.systemDefault()
-        val anchor = Instant.ofEpochMilli(event.date).atZone(zone).toLocalDate()
+        // ⚠️ 锚点必须用 [Event.anchorDate]，**不是** [Event.date]。
+        //
+        // 传进来的是 occurrence 时，[Event.date] 是 occurrence 日期 ——
+        // 从那儿展开出来的 occurrence 日期跟闹钟的 key（`event://{id}/{occurrenceDate}`）对不上，
+        // 结果就是「一把都取消不掉」。
+        val anchor = Instant.ofEpochMilli(event.anchorDate).atZone(zone).toLocalDate()
         val today = LocalDate.now(zone)
+        // 取消窗口 = 排闹钟窗口（[ScheduleEventReminderUseCase]）——
+        // 排了多远就得取消多远，否则超出窗口的 occurrence 闹钟永远取消不掉。
         val dates = RecurrenceExpander.expandInRange(
             anchor = anchor,
             rule = rule,
-            rangeStart = today.minusDays(1),
+            rangeStart = today,
             rangeEnd = today.plusDays(ScheduleEventReminderUseCase.ALARM_WINDOW_DAYS),
         )
         occurrenceScheduler.cancelOccurrences(event.id, dates)

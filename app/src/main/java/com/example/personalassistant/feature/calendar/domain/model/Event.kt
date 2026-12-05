@@ -76,6 +76,23 @@ data class Event(
     val recurrence: RecurrenceRule? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /**
+     * 锚点日期（DTSTART）—— 重复事件**第一次发生**的那天
+     *
+     * - 非重复事件 → 与 [date] 相同（默认取值）
+     * - 重复事件的**虚拟 occurrence** → 原事件的锚点日期（occurrence 自己的 [date] 是它发生的那天）
+     *
+     * ## 为什么需要它
+     *
+     * 虚拟 occurrence 是查询时现算出来的，它的 [date] 是 **occurrence 日期**，
+     * 而 DB 里那一行的 `date` 是**锚点日期**。
+     * 直接把 occurrence 当成「原事件」编辑并保存 → DB 的锚点被覆盖成 occurrence 日期 →
+     * 整条序列从那天重新起算，之前几次凭空消失、之后整体平移。
+     *
+     * 所以「编辑 occurrence」必须拿得到锚点 —— 就是这个字段。
+     * 默认值取 [date]，所以非重复事件（以及所有直接 `Event(date = ...)` 的老代码）不用改。
+     */
+    val anchorDate: Long = date,
 ) {
     init {
         require(title.isNotBlank()) { "事件标题不能为空" }

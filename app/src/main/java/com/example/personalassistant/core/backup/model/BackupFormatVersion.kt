@@ -147,6 +147,35 @@ object BackupFormatVersion {
      *
      * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
      * 所以升到 7 之后 **formatVersion ≤ 7 的老备份依然能读**。
+     *
+     * Phase 31 3.3：**升到 8**。理由是这次**同时改了键名和单位语义**：
+     * 备份里所有金额列的键名从 `amount` / `totalAmount` / `initialBalance` … 改成
+     * `amountCents` / `totalAmountCents` / `initialBalanceCents` …，
+     * 单位也从「元（`Double`）」改成「分（`Long`）」。
+     *
+     * - **为什么键名必须改**：同一个键名没法区分「12.34 元」与「12 分」。
+     *   沿用旧键的话，老备份里的 12.34 元会被读成 12 分（差 100 倍）——
+     *   那比「直接丢失」更难被用户察觉（数字看着还挺正常）。
+     * - **为什么必须升版**：键名变了 = JSON 结构变了 = 破坏性变更，
+     *   按 [BackupManifest] 的增量规则「改字段语义：FORMAT_VERSION + 1」。
+     *
+     * ## ⚠️ 老备份（formatVersion ≤ 7）的金额会怎么读
+     *
+     * 老备份里金额的键名是老的、单位是「元」。如果直接用新序列化器去解：
+     *
+     * - `ignoreUnknownKeys = true` → 老键 `amount` 被当成未知键**跳过**；
+     * - 新键 `amountCents` 缺失 → 落属性默认值 `0L`；
+     * - 结果：**9 张表 14 列金额全部归零**，不报错、不崩溃。
+     *
+     * 那就是**静默错账** —— 用户恢复完备份发现「账上没钱了」，却没有任何提示。
+     *
+     * 所以导入端有一层**兼容层**：
+     * [com.example.personalassistant.core.backup.decode.LegacyMoneyDecoder]
+     * 在解码前把老 JSON 就地改写成新格式（`{"amount": 25.5}` → `{"amountCents": 2550}`），
+     * 于是 **formatVersion ≤ 7 的老备份能原样恢复**，金额不丢。
+     *
+     * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
+     * 所以升到 8 之后 **formatVersion ≤ 8 的备份依然能读**。
      */
     const val FORMAT_VERSION: Int = 8
 

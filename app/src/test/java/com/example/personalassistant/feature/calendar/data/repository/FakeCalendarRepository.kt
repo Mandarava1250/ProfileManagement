@@ -4,6 +4,7 @@ import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.calendar.domain.model.DayDetail
 import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.calendar.domain.model.MonthSummary
+import com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -185,6 +186,16 @@ class FakeCalendarRepository : CalendarRepository {
         startTime: Long? = null,
         endTime: Long? = null,
         id: Long = 0L,
+        /**
+         * 锚点日期（Phase 31）。
+         *
+         * null = 与 [date] 相同（非重复事件）；
+         * 传一个不同的值 = 模拟「重复事件的某一次 occurrence」（date 是 occurrence 日期，
+         * anchorDate 是原事件的锚点）。
+         */
+        anchorDate: Long? = null,
+        /** 重复规则（Phase 31） */
+        recurrence: RecurrenceRule? = null,
     ): Long {
         val resolvedId = if (id > 0L) {
             id
@@ -198,6 +209,8 @@ class FakeCalendarRepository : CalendarRepository {
             isAllDay = isAllDay,
             startTime = startTime,
             endTime = endTime,
+            anchorDate = anchorDate ?: date,
+            recurrence = recurrence,
         )
         return resolvedId
     }

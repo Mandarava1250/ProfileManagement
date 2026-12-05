@@ -92,14 +92,68 @@ class BackupLegacyCompatTest {
 
         assertEquals(1, rows.size)
         assertEquals(11L, rows[0].id)
-        // Phase 31 3.3：金额的备份 JSON 键已从 `amount`（单位：元，浮点）改名为
-        // `amountCents`（单位：分，整数）。老备份里的 `amount` 键因此变成**未知键** ——
-        // `ignoreUnknownKeys` 把它跳过，`amountCents` 缺失 → 落属性默认值 0L。
-        //
-        // 「金额丢成 0」是**故意**的：同一个键名无法区分「12.34 元」与「12 分」，
-        // 沿用旧键会把 12.34 元读成 12 分（金额差 100 倍），比丢失更难被用户察觉。
-        assertEquals(0L, rows[0].amount)
         assertEquals(3L, rows[0].categoryId)
+    }
+
+    /**
+     * Phase 31 3.3：老备份的金额**必须被还原**，不是落 0。
+     *
+     * ## 这条断言改过 —— 改的是什么、为什么
+     *
+     * 以前这条用例断言的是「老备份金额落 0」，理由是「同一个键名无法区分
+     * 12.34 元与 12 分，沿用旧键会把 12.34 元读成 12 分（差 100 倍），比丢失更难察觉」。
+     *
+     * 那个**顾虑本身是对的**（所以键名确实必须改），但**结论下错了**：
+     * 键名改了之后，老备份**并不只能丢** ——
+     * [com.example.personalassistant.core.backup.decode.LegacyMoneyDecoder]
+     * 会在解码前把老 JSON 就地改写成新格式（`{"amount":25.5}` → `{"amountCents":2550}`）。
+     *
+     * 老备份是用户**仅剩的副本**。因为键名对不上就让它落 0，
+     * 等于告诉用户「你的余额、预算、零钱池、流水全没了」——
+     * 而它其实完全可救。所以现在的契约是：**老备份的金额必须被正确还原**。
+     *
+     * ⚠️ 这条用例走的是**真实的解码入口**（[BackupPayloadDecoder.decode]），
+     * 而不是直接拿 Entity 序列化器去解 ——
+     * 因为「兼容层有没有生效」正是它要守的东西。
+     */
+    @Test
+    fun `formatVersion 7 的老备份 金额被还原成 2550 分而不是落 0`() {
+        val legacy = "[{\"id\":11,\"amount\":25.5,\"type\":0,\"categoryId\":3,\"date\":1700000000000}]"
+
+        val payload = com.example.personalassistant.core.backup.decode.BackupPayloadDecoder.decode(
+            tableBytes = mapOf("transactions" to legacy.toByteArray(Charsets.UTF_8)),
+            json = backupJson,
+            formatVersion = 7,
+        )
+
+        val tx = payload.transactions.single()
+        assertEquals("25.5 元必须还原成 2550 分", 2550L, tx.amount)
+        assertEquals(11L, tx.id)
+        assertEquals(3L, tx.categoryId)
+    }
+
+    /**
+     * 兜底：**绕开**兼容层、直接拿 Entity 序列化器去解老 JSON 时，金额确实是 0。
+     *
+     * 这不是「期望的行为」，而是**说明兼容层为什么必须存在**：
+     * 没有 [com.example.personalassistant.core.backup.decode.LegacyMoneyDecoder]，
+     * 生产路径解出来就长这样 —— `ignoreUnknownKeys` 跳过老键，
+     * 新键缺失 → 落属性默认值 0L → 9 张表 14 列金额全部归零。
+     *
+     * 留着这条用例，是为了让「兼容层被谁摘掉」这件事**立刻暴露**，
+     * 而不是变成一条看不出来的静默错账。
+     */
+    @Test
+    fun `绕开兼容层直接解老 JSON 金额确实是 0 这正是兼容层存在的理由`() {
+        val legacy = "[{\"id\":11,\"amount\":25.5,\"type\":0,\"categoryId\":3,\"date\":1700000000000}]"
+
+        val rows = decodeTransactions(legacy)
+
+        assertEquals(
+            "绕开兼容层时老键 amount 会被 ignoreUnknownKeys 跳过 → 落默认值 0L",
+            0L,
+            rows[0].amount,
+        )
     }
 
     @Test

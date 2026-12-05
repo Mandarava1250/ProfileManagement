@@ -407,7 +407,7 @@ fun SettingsScreen(
                 title = { Text(stringResource(R.string.reset_clearing_progress)) },
                 text = {
                     Column {
-                        Text("正在清空 14 张表与全部偏好，请稍候。")
+                        Text("正在清空 25 张表与全部偏好，请稍候。")
                         Spacer(Modifier.height(12.dp))
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
@@ -421,7 +421,9 @@ fun SettingsScreen(
                 detail = "db=${state.report.databaseCleared}, " +
                     "ds=${state.report.datastoreCleared}, " +
                     "att=${state.report.attachmentsCleared}, " +
-                    "avt=${state.report.avatarsCleared}",
+                    "avt=${state.report.avatarsCleared}, " +
+                    "avtFail=${state.report.avatarDeleteFailures}",
+                avatarDeleteFailures = state.report.avatarDeleteFailures,
                 onAck = viewModel::acknowledgeResetDone,
             )
         }

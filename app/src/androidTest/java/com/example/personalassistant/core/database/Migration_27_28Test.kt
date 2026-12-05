@@ -25,11 +25,20 @@ import org.junit.runner.RunWith
  * 2. **数值换算**必须精确（`10.10` 元 → `1010` 分，不是 `1010.0`、也不是 `1009`）；
  * 3. **索引 / 外键**必须原样重建（少了索引，Room 校验同样会红）。
  *
- * ## ⚠️ 运行前提
+ * ## ⚠️ 为什么 v27 库不是用 `createDatabase(name, 27)` 造的
  *
- * 需要 `app/schemas/com.example.personalassistant.core.database.AppDatabase/27.json`
- * 与 `28.json`（Room 编译期导出）。本仓库当前只到 `26.json`，
- * 剩下的 schema 快照由主任务构建时生成。
+ * Room 只导出「当前 version」的 schema 快照，而项目从 v26 跳到 v28
+ * （v27 与 v28 落在同一个构建周期）→ **`27.json` 从来没被导出过**。
+ *
+ * `createDatabase(name, 27)` 要去读 `27.json` → 读不到 → 直接抛异常 →
+ * 那三个用例（含唯一能抓 DDL 不匹配的 `runMigrationsAndValidate`）
+ * **从未真正执行过** —— 绿色的测试不代表迁移是对的。
+ *
+ * 所以这里改成：**用 `26.json` 建库 + 跑一遍 `MIGRATION_26_27`**，
+ * 得到一个**货真价实的 v27** 库（见 [createV27Database] 的说明），
+ * 再交给 `runMigrationsAndValidate(name, 28, …)` 升级到 v28 并校验。
+ *
+ * 只需要 `28.json`（存在）与 `26.json`（存在）—— **不再依赖缺失的 `27.json`**。
  */
 @RunWith(AndroidJUnit4::class)
 class Migration_27_28Test {
@@ -48,9 +57,41 @@ class Migration_27_28Test {
             c.getLong(0)
         }
 
+    /**
+     * 造一个**真实的 v27** 库（不依赖缺失的 `27.json`）。
+     *
+     * ## 为什么是「26.json + 26→27 迁移」而不是「手搓 25 张表的 DDL」
+     *
+     * - v27 与 v26 的差别**只有一张表**：`event_exdates`
+     *   （[MIGRATION_26_27] 就只建了它）。
+     *   所以「26.json 建库 + 跑一遍 26→27」得到的就是**货真价实的 v27 结构** ——
+     *   而且是**App 真实会跑的那条迁移**产出的，
+     *   不可能与真机上那个 v27 库有出入。
+     * - 手搓 DDL 得抄 25 张表的完整建表语句（列序、外键、索引都要逐字对），
+     *   而且 `runMigrationsAndValidate` 迁移完会拿 **28.json** 逐表校验 ——
+     *   抄错一张**根本没被改动**的表，整个用例就红了，
+     *   而那个红跟被测的迁移毫无关系（测的就不是它了）。
+     *
+     * ## 为什么中间那一步不能走 `runMigrationsAndValidate(name, 27, …)`
+     *
+     * 那个入口也要读 `27.json`（读目标版本的 schema 来校验）→ 同样会炸。
+     * 所以这里直接手跑 [MIGRATION_26_27] 的 `migrate()`，
+     * 再把 `user_version` 推到 27 ——
+     * 后面的 `runMigrationsAndValidate(name, 28, …)` 靠它判断
+     * 「这是一个 v27 库，要升到 v28」。
+     */
+    private fun createV27Database(name: String): SupportSQLiteDatabase {
+        val db = helper.createDatabase(name, 26)
+        // 26 → 27：建 `event_exdates` 表（v26 与 v27 的唯一差别）
+        MIGRATION_26_27.migrate(db)
+        // 把 user_version 推到 27（= PRAGMA user_version = 27）
+        db.version = 27
+        return db
+    }
+
     @Test
     fun `金额从元迁移成分是精确的`() {
-        val db = helper.createDatabase(TEST_DB, 27)
+        val db = createV27Database(TEST_DB)
 
         // 老库：金额是 REAL（元）
         db.execSQL(
@@ -58,8 +99,12 @@ class Migration_27_28Test {
                 "VALUES (1, '默认账户', 0, 10.10)"
         )
         db.execSQL(
-            "INSERT INTO `categories` (`id`, `accountId`, `name`, `type`, `color`, `isDefault`, `sortOrder`) " +
-                "VALUES (1, 1, '餐饮', 0, '#FF0000', 0, 0)"
+            // ⚠️ `categories.iconName` 是 NOT NULL 且**没有 DEFAULT** —— 漏给就是
+            // 「NOT NULL constraint failed: categories.iconName」。
+            // （这条 INSERT 是照着 Room 生成的 DDL 逐列对过的，不是照着记忆写的。）
+            "INSERT INTO `categories` " +
+                "(`id`, `accountId`, `name`, `type`, `iconName`, `color`, `isDefault`, `sortOrder`) " +
+                "VALUES (1, 1, '餐饮', 0, 'restaurant', '#FF0000', 0, 0)"
         )
         db.execSQL(
             "INSERT INTO `transactions` " +
@@ -96,9 +141,12 @@ class Migration_27_28Test {
                 "VALUES (1, 1, 0, 7.77, '2026-08', 0)"
         )
         db.execSQL(
+            // ⚠️ `holidayStrategy` 存的是枚举**名**（Room 默认按名字存），
+            // 合法值只有 SKIP / ADVANCE / POSTPONE / KEEP_NORMAL —— 写 'NONE' 是非法值
+            // （SQLite 不会拦，但 Room 读回来时会抛「非法枚举」）。
             "INSERT INTO `tasks` (`id`, `title`, `priority`, `isCompleted`, `createdAt`, `updatedAt`, " +
                 "`holidayStrategy`, `amount`, `isPinned`) " +
-                "VALUES (1, '买菜', 0, 0, 0, 0, 'NONE', 19.99, 0)"
+                "VALUES (1, '买菜', 0, 0, 0, 0, 'SKIP', 19.99, 0)"
         )
 
         // 迁移到 v28（并跑 Room 的 schema 校验）
@@ -123,7 +171,7 @@ class Migration_27_28Test {
 
     @Test
     fun `迁移后列的声明类型是 INTEGER`() {
-        val db = helper.createDatabase(TEST_DB_2, 27)
+        val db = createV27Database(TEST_DB_2)
         db.execSQL(
             "INSERT INTO `user_profiles` (`id`, `name`, `createdAt`, `initialBalance`) " +
                 "VALUES (1, '默认账户', 0, 1.0)"
@@ -147,7 +195,7 @@ class Migration_27_28Test {
 
     @Test
     fun `索引和外键在重建后仍然存在`() {
-        val db = helper.createDatabase(TEST_DB_3, 27)
+        val db = createV27Database(TEST_DB_3)
         db.execSQL(
             "INSERT INTO `user_profiles` (`id`, `name`, `createdAt`, `initialBalance`) " +
                 "VALUES (1, '默认账户', 0, 0.0)"
@@ -161,9 +209,54 @@ class Migration_27_28Test {
         }
     }
 
+    /**
+     * v27 建的 `event_exdates` 表在 v28 必须**原样还在**。
+     *
+     * 为什么要单独守这一条：`event_exdates` 是 v27 才建的表（`Migration_26_27`），
+     * 而 `Migration_27_28` 重建了 9 张表 —— 如果它顺手把 `event_exdates` 弄丢了
+     * （比如 `DROP TABLE` 没带上索引、或者建表语句抄错），
+     * Room 的 schema 校验会红，但**只有这条断言**能说清「丢的是哪张表」。
+     */
+    @Test
+    fun `v27 建的 event_exdates 表在 v28 仍然存在且索引完好`() {
+        val db = createV27Database(TEST_DB_4)
+        db.execSQL(
+            "INSERT INTO `user_profiles` (`id`, `name`, `createdAt`, `initialBalance`) " +
+                "VALUES (1, '默认账户', 0, 0.0)"
+        )
+        db.execSQL(
+            // ⚠️ `events` 的 NOT NULL 列（title / date / isAllDay / color / createdAt /
+            // updatedAt）**一个都不能少** —— Room 生成的 DDL 里它们没有 DEFAULT 子句，
+            // 少给一个就是「NOT NULL constraint failed」。
+            "INSERT INTO `events` " +
+                "(`id`, `title`, `date`, `isAllDay`, `color`, `createdAt`, `updatedAt`) " +
+                "VALUES (1, '例会', 0, 0, 0, 0, 0)"
+        )
+        db.execSQL(
+            "INSERT INTO `event_exdates` (`eventId`, `exDate`) VALUES (1, 20700)"
+        )
+
+        val migrated = helper.runMigrationsAndValidate(TEST_DB_4, 28, true, MIGRATION_27_28)
+
+        assertEquals(
+            1L,
+            queryLong(migrated, "SELECT COUNT(*) FROM `event_exdates` WHERE `eventId` = 1"),
+        )
+        migrated.query("PRAGMA index_list(`event_exdates`)").use { c ->
+            var indexCount = 0
+            while (c.moveToNext()) indexCount++
+            assertEquals(
+                "event_exdates 的唯一索引 (eventId, exDate) 必须在重建后仍然存在",
+                true,
+                indexCount >= 1,
+            )
+        }
+    }
+
     companion object {
         private const val TEST_DB = "migration-27-28"
         private const val TEST_DB_2 = "migration-27-28-type"
         private const val TEST_DB_3 = "migration-27-28-index"
+        private const val TEST_DB_4 = "migration-27-28-exdates"
     }
 }

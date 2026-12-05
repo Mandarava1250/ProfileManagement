@@ -102,6 +102,20 @@ object WeeksRule {
      * 这是**周次判定的唯一实现处** —— 课表渲染、日历、提醒、冲突检测全都走它，
      * 别在别处再写一遍解析。
      *
+     * ## ⚠️ 单周 token 必须过滤掉 ≤ 0
+     *
+     * [decode] 与 [segmentsOf] 对单周 token 都用 `if (it > 0)`（周次从 1 起），
+     * 这里以前是 `token.toIntOrNull() == weekNumber` —— **不过滤**。
+     * 于是规则串 `"0"`：
+     * - `appliesToWeek(0, "0")` = true → 课**会显示**（[CourseDaySessions] 用它）
+     * - `segmentsOf("0")` = 空 → `overlap(...).isConflicting` = false → **不报冲突**
+     *
+     * 同一份规则串，「显示」与「判冲突」两套结论 —— 这类分裂极难排查。
+     * 现在三处口径一致：单周 token 一律 `> 0`。
+     *
+     * ⚠️ 这里改的是**规则串里写 "0"** 的解析，不是 `clampWeekNumber` 的下界 ——
+     * 「第 0 周 = 学期开始之前那一周」是刻意支持的语义，别动。
+     *
      * @param weekNumber 第几周（1-based）
      * @param rule 规则串；null / 空串 = 全学期都算
      */
@@ -115,7 +129,8 @@ object WeeksRule {
                 val to = bounds.getOrNull(1)?.trim()?.toIntOrNull() ?: return@any false
                 weekNumber in from..to
             } else {
-                token.toIntOrNull() == weekNumber
+                // 与 [decode] / [segmentsOf] 对齐：单周 token 一律要求 > 0
+                token.toIntOrNull()?.takeIf { it > 0 } == weekNumber
             }
         }
     }

@@ -42,6 +42,23 @@ package com.example.personalassistant.core.share
  * - **不是数字**但以危险字符开头（`=1+1` / `@SUM(A1)` / `-2+3+cmd|...`）→ 加 `'` 前缀。
  *
  * 判据见 [isPlainNumber]。
+ *
+ * ### ⚠️ 危险字符前面可能藏着「看不见的引导字符」
+ *
+ * 只看**原值的第一个字符**是不够的：
+ *
+ * ```
+ * "\t=cmd|'/c calc'!A0"
+ * ```
+ *
+ * 第一个字符是 TAB，不在触发集里 → 不加前缀；又不含 `,` / `"` / 换行 → 不加双引号 → 原样输出。
+ * 但 Excel 导入 CSV 时会**先吃掉这个前导 TAB**，落到单元格里就成了 `=cmd|...` → 当公式执行。
+ *
+ * OWASP 的 CSV 注入清单也明确把 `\t` / `\r` 列进「会被表格软件剥掉的引导字符」。
+ *
+ * 所以判定顺序是：**先剥掉前导的 TAB / CR / 空格，再看首字符**（见 [FORMULA_LEADING_NOISE]）。
+ * 加前缀时 `'` 放在**最前面**（连引导字符一起盖住）——
+ * 这样不管表格软件怎么剥前导空白，第一个字符永远不是 `=` / `+` / `-` / `@`。
  */
 object CsvEscape {
 
@@ -52,6 +69,17 @@ object CsvEscape {
      * `@`（Excel 里的 `=@SUM(...)` 写法）。
      */
     private const val FORMULA_TRIGGERS = "=+-@"
+
+    /**
+     * 会被表格软件**先剥掉**再判定「是不是公式」的引导字符。
+     *
+     * OWASP 的 CSV 注入清单把 `\t` / `\r` 也列进危险字符：
+     * Excel 导入 CSV 时会先吃掉字段开头的 TAB / CR / 空格，
+     * 于是 `"\t=cmd|'/c calc'!A0"` 落到单元格里就成了 `=cmd|...` → 当公式执行。
+     *
+     * 所以判定「这个字段危险不危险」之前，**必须先剥掉这些引导字符**。
+     */
+    private const val FORMULA_LEADING_NOISE = "\t\r "
 
     /** 公式注入防护用的前缀：Excel 把它当「这是文本」的标记 */
     private const val FORMULA_GUARD = "'"
@@ -64,20 +92,29 @@ object CsvEscape {
      */
     fun escape(value: String): String {
         // ① 公式注入防护：危险字符开头 + 不是纯数字 → 加 `'` 前缀
-        val triggered = value.firstOrNull()?.let { FORMULA_TRIGGERS.contains(it) } == true
-        val payload = if (triggered && !value.isPlainNumber()) FORMULA_GUARD + value else value
+        //
+        // ⚠️ 判定前必须先剥掉前导的 TAB / CR / 空格（[FORMULA_LEADING_NOISE]）：
+        // 表格软件会先吃掉它们，`"\t=1+1"` 到了 Excel 里就是 `=1+1` → 当公式执行。
+        val stripped = value.trimStart { it in FORMULA_LEADING_NOISE }
+        val triggered = stripped.firstOrNull()?.let { FORMULA_TRIGGERS.contains(it) } == true
+        // ⚠️ 「是不是纯数字」也按**剥掉引导字符后**的文本判：
+        // `"\t-12.34"` 到了表格里就是 `-12.34`（一个数字，不是公式）→ 不该被加 `'`，
+        // 否则导入端 `toDoubleOrNull()` 解析失败 → 那一行被跳过 → 用户的账少一笔。
+        val payload = if (triggered && !stripped.isPlainNumber()) FORMULA_GUARD + value else value
 
         // ② 要不要加双引号？
         //    - 命中危险字符的字段一律加引号 —— 光加 `'` 前缀不够，
         //      没有引号时表格软件仍可能把它当公式。
-        //    - 含 `,` / `"` / `\n` / `\r` 的字段按 RFC 4180 加引号。
+        //    - 含 `,` / `"` / `\n` / `\r` / `\t` 的字段按 RFC 4180 加引号。
         //      `\r` 也在列：CR 同样是行结束符，字段里出现就必须被引号包住，
         //      否则某些解析器会在这里断行 → 一行变两行。
+        //      `\t` 同理：裸 TAB 在字段里会让部分解析器错位。
         val needsQuotes = triggered ||
             payload.contains(",") ||
             payload.contains("\"") ||
             payload.contains("\n") ||
-            payload.contains("\r")
+            payload.contains("\r") ||
+            payload.contains("\t")
 
         return if (needsQuotes) "\"" + payload.replace("\"", "\"\"") + "\"" else payload
     }

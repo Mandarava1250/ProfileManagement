@@ -9,6 +9,7 @@ import com.example.personalassistant.feature.finance.domain.usecase.RefreshDaily
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import java.time.LocalDate
 
 /**
  * Phase 7a：每日 00:01 触发刷新的 Worker
@@ -28,6 +29,17 @@ import kotlinx.coroutines.CancellationException
  *
  * 现在 unique name 按**目标执行日**区分（见 [DailyPoolRefreshScheduler.uniqueWorkNameFor]）：
  * 自续约排的是「明天」的名字，跟「今天」正在跑的这个不是同一个 → 不会互相取消。
+ *
+ * ## ⚠️ Phase 32：续约的目标日从「input data」里读
+ *
+ * 光靠「当前时区的今天 + 1」算续约目标日，在**改时区**之后会断链：
+ * 被保留的旧任务名是「旧时区今天+1」，却在新时区的「今天」触发；
+ * 续约时算出的目标日 == 它自己的名字 → `KEEP` 命中正在运行的自己 →
+ * 续约请求被丢弃 → **零钱池刷新只再跑一次就再也不跑了**。
+ *
+ * 所以排任务时把**目标日**写进 input data（[DailyPoolRefreshScheduler.KEY_TARGET_EPOCH_DAY]），
+ * 续约时用 [DailyPoolRefreshScheduler.scheduleRenewal] 按「自己的目标日 + 1」算 ——
+ * 结构上不可能等于自己的目标日。
  */
 @HiltWorker
 class DailyPoolRefreshWorker @AssistedInject constructor(
@@ -40,9 +52,13 @@ class DailyPoolRefreshWorker @AssistedInject constructor(
     override suspend fun doWork(): Result = try {
         Log.i(TAG, "🟢 [DailyPoolRefreshWorker] start at ${System.currentTimeMillis()}")
         refreshDailyPool(System.currentTimeMillis())
-        // 自续约下一天（排的是「明天」的名字，不会取消正在跑的「今天」这个）
-        scheduler.scheduleNext(System.currentTimeMillis())
-        Log.i(TAG, "✅ [DailyPoolRefreshWorker] success")
+        // 自续约下一天（目标日 = 自己的目标日 + 1，不会命中自己 → 链不会断）
+        val ownTarget = inputData
+            .getLong(DailyPoolRefreshScheduler.KEY_TARGET_EPOCH_DAY, NO_TARGET_EPOCH_DAY)
+            .takeIf { it != NO_TARGET_EPOCH_DAY }
+            ?.let(LocalDate::ofEpochDay)
+        val renewedFor = scheduler.scheduleRenewal(System.currentTimeMillis(), ownTarget)
+        Log.i(TAG, "✅ [DailyPoolRefreshWorker] success, renewed for $renewedFor")
         Result.success()
     } catch (ce: CancellationException) {
         // ⚠️ 协程被取消（work 被 cancel / scope 被取消）→ **必须原样抛出**。
@@ -60,5 +76,13 @@ class DailyPoolRefreshWorker @AssistedInject constructor(
 
     companion object {
         private const val TAG = "DailyPoolRefresh"
+
+        /**
+         * input data 里**没有**目标日时的哨兵值。
+         *
+         * 用 [Long.MIN_VALUE]（不可能是合法的 epochDay）而不是 0 ——
+         * 0 是合法的日期（1970-01-01），拿它当哨兵会误判。
+         */
+        private const val NO_TARGET_EPOCH_DAY = Long.MIN_VALUE
     }
 }

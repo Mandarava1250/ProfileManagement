@@ -51,19 +51,36 @@ open class ScheduleEventReminderUseCase @Inject constructor(
     private val isHolidayUseCase: IsHolidayUseCase,
 ) {
     open suspend operator fun invoke(event: Event) {
-        val reminder = event.reminder ?: return
-        val startTime = event.startTime ?: return
+        scheduleWithResult(event)
+    }
+
+    /**
+     * 排提醒，并把「排了多少 / 丢了多少」一并返回。
+     *
+     * ## 为什么要返回结果
+     * 每个事件的闹钟条数有上限 [MAX_ALARMS_PER_EVENT]（不能排出一万个闹钟撑爆系统表）。
+     * 以前达到上限就 `break`，**只留一条日志**：
+     * 「每天重复」的事件在 180 天窗口里有 180 个 occurrence，只排前 30 个 →
+     * **第 31 天起完全失声**，而用户零感知。
+     * 现在把「丢了多少」上报，让 UI 告诉他。
+     */
+    open suspend fun scheduleWithResult(event: Event): ScheduleEventReminderResult {
+        val reminder = event.reminder ?: return ScheduleEventReminderResult.NOT_SCHEDULED
+        val startTime = event.startTime ?: return ScheduleEventReminderResult.NOT_SCHEDULED
         val rule = event.recurrence
         val zone = ZoneId.systemDefault()
 
         // 非重复事件 → 一条闹钟（老行为）
         if (rule == null) {
             scheduleOne(event, startTime, reminder, null, zone)
-            return
+            return ScheduleEventReminderResult(scheduled = 1, droppedOccurrences = 0)
         }
 
         // 重复事件 → 每个 occurrence 一条闹钟
-        val anchor = Instant.ofEpochMilli(event.date).atZone(zone).toLocalDate()
+        //
+        // ⚠️ 锚点用 [Event.anchorDate]（不是 [Event.date]）——
+        // occurrence 的 date 是它自己发生的那天，从那儿展开算出来的日期全错。
+        val anchor = Instant.ofEpochMilli(event.anchorDate).atZone(zone).toLocalDate()
         val today = LocalDate.now(zone)
         val occurrences = RecurrenceExpander.expandInRange(
             anchor = anchor,
@@ -72,17 +89,22 @@ open class ScheduleEventReminderUseCase @Inject constructor(
             rangeEnd = today.plusDays(ALARM_WINDOW_DAYS),
         )
         var scheduled = 0
+        var dropped = 0
         for (occurrence in occurrences) {
             if (scheduled >= MAX_ALARMS_PER_EVENT) {
+                // ⚠️ 不再 `break`：把后面的 occurrence 也算进「丢了」里面，
+                // 否则 UI 只知道「有些没排」、不知道少了多少。
+                dropped++
                 android.util.Log.i(
                     TAG,
-                    "[Occurrence] hit cap ($MAX_ALARMS_PER_EVENT) for event=${event.id}, stop scheduling",
+                    "[Occurrence] hit cap ($MAX_ALARMS_PER_EVENT) for event=${event.id}, dropped=$dropped",
                 )
-                break
+                continue
             }
             val occurrenceStart = occurrenceStartMillis(startTime, occurrence, zone) ?: continue
             if (scheduleOne(event, occurrenceStart, reminder, occurrence, zone)) scheduled++
         }
+        return ScheduleEventReminderResult(scheduled = scheduled, droppedOccurrences = dropped)
     }
 
     /**

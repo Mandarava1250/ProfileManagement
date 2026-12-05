@@ -177,6 +177,7 @@ fun LongPressConfirmDialog(
 fun DoneDialog(
     allSucceeded: Boolean,
     detail: String,
+    avatarDeleteFailures: Int = 0,
     onAck: () -> Unit,
 ) {
     AlertDialog(
@@ -194,6 +195,17 @@ fun DoneDialog(
                         "部分步骤失败，详细：\n$detail\n\n" +
                             "建议重启 App 一次后再尝试，或手动重新安装。",
                     )
+                    // ⚠️ 头像删除失败数要**说给用户听**：
+                    // 只报一个布尔值，用户知道「有东西没删掉」，
+                    // 却不知道是几个、也不知道去哪儿找 —— 那些残留文件就永远躺在那。
+                    if (avatarDeleteFailures > 0) {
+                        Text(
+                            "有 $avatarDeleteFailures 个头像文件未能删除，" +
+                                "可手动清理 App 目录下的 files/avatars/。",
+                            modifier = Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         },

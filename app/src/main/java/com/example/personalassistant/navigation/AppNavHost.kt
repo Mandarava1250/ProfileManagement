@@ -24,6 +24,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,6 +115,13 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     // 是因为 ModalBottomSheet 要渲染在 Scaffold 内容层之上，不能塞进 bottomBar slot。
     var showMoreSheet by rememberSaveable { mutableStateOf(false) }
 
+    // ⚠️ 通知深链被拒绝时的提示通道。
+    //
+    // 为什么挂在 NavHost 这一层：Snackbar 要在**当前可见页**上方显示，
+    // 而深链被拒时可能根本没进任何目标页 —— 放在 NavHost 的 Scaffold 上，
+    // 无论用户当时停在哪个 Tab，提示都看得见。
+    val snackbarHostState = remember { SnackbarHostState() }
+
     // === 通知 deeplink 消费：监听 pendingNavRoute，命中白名单则 navigate ===
     val pendingRoute = pendingNavRoute?.value
     LaunchedEffect(pendingRoute) {
@@ -120,6 +129,9 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
         try {
             if (!DeepLinkRoutes.isKnownRoute(route)) {
                 Log.w(TAG, "拒绝未知的通知深链路由：$route")
+                // ⚠️ 不能只打日志 —— 用户点的是一条通知，
+                // 什么都不发生的话，他只会觉得「这 App 卡了」。
+                snackbarHostState.showSnackbar("这条通知已失效")
                 return@LaunchedEffect
             }
             runCatching {
@@ -134,6 +146,7 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
             }.onFailure { error ->
                 // 路由形态合法但目标页不存在 / 参数解析失败时不能把 App 带崩
                 Log.e(TAG, "通知深链跳转失败：$route", error)
+                snackbarHostState.showSnackbar("这条通知打不开了")
             }
         } finally {
             // 无论校验通过与否、跳转成功与否，都要把 pendingNavRoute 消费掉 ——
@@ -143,6 +156,7 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
                 AppBottomBar(

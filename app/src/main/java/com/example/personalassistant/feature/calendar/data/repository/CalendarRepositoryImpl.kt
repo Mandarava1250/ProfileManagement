@@ -35,9 +35,12 @@ import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionExceptionDao
+import com.example.personalassistant.feature.timetable.data.local.CourseWithSessionRow
 import com.example.personalassistant.feature.timetable.data.local.SemesterDao
 // 课时例外实体 → 领域模型（本文件的 `toDomain` 已经被日历的 EventEntity 占了）
 import com.example.personalassistant.feature.timetable.data.mapper.toDomain as toExceptionDomain
+import com.example.personalassistant.feature.timetable.domain.model.Course
+import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -99,8 +102,15 @@ class CalendarRepositoryImpl @Inject constructor(
             eventDao.observeByDate(date),
             eventDao.observeRecurringBefore(date),
         ) { sameDay, earlierRecurring ->
-            // 当天原生的重复事件，它自己就是那天的 occurrence（不再重复展开一次）
+            // 当天原生的**非重复**事件直接进结果
             val plain = sameDay.filter { it.rrule == null }.map { it.toDomain() }
+            // 重复事件一律走展开（包括「锚点正好是当天」的那一条）：
+            // 它自己就是那天的 occurrence —— 展开器会按规则判断那天到底发不发生
+            // （规则命中 → 产出一次；BYDAY 不含锚点那天 → 不产出）。
+            //
+            // ⚠️ 以前这里把当天原生的重复事件**丢掉**，而查询又只取「锚点早于当天」的 ——
+            // 两边都没有 → 锚点在当天的重复事件，这天的第一次 occurrence 凭空消失。
+            // 现在查询口径是「锚点 ≤ 当天」（见 [EventDao.observeRecurringBefore]），两边对上了。
             val virtual = expandOccurrences(earlierRecurring, date, date)
             (plain + virtual).sortedForDisplay()
         }
@@ -436,8 +446,18 @@ class CalendarRepositoryImpl @Inject constructor(
     }
 
     override fun observeMonthSummary(monthStart: Long, monthEnd: Long, today: Long): Flow<MonthSummary> {
-        val eventsFlow = eventDao.observeMonthRange(monthStart, monthEnd)
-            .map { list -> list.map { it.toDomain() } }
+        // Phase 31：月汇总的事件角标要数**展开后的 occurrence**
+        //
+        // ⚠️ 以前直接查原始表（`eventDao.observeMonthRange`），而那条 SQL **不过滤 rrule** ——
+        // 重复事件的原始行（date = 锚点）被当成 1 个普通事件，只记在锚点那天，
+        // 其余 occurrence 所在的天全是 0（与「月事件列表里能看到 4 个 occurrence」直接矛盾）。
+        //
+        // 现在走 [observeEventsByMonthRange]（已展开的那条路径），再按 occurrence 的日期分组。
+        val eventsFlow = observeEventsByMonthRange(monthStart, monthEnd)
+            .map { list ->
+                // 展开窗口的右端是**闭区间**，会带到「下个月 1 号」那一次 → 过滤掉
+                list.filter { it.date in monthStart until monthEnd }
+            }
 
         // 任务：observeBetween 用毫秒时间戳
         //
@@ -489,6 +509,13 @@ class CalendarRepositoryImpl @Inject constructor(
         //
         // 所以这里**只更新注释、不硬改**：等月汇总的课程角标真的被用户报不准时再动。
         //
+        // Phase 30 P6.3：课时例外（停课 / 改期）
+        //
+        // ⚠️ 必须拿**全部**例外，不能只按某一天的时间窗过滤 ——
+        // 「改期」的例外记录挂在**原定日期**上，而它影响的课落在**新日期**。
+        val exceptionsFlow = courseSessionExceptionDao.observeAll()
+            .map { list -> list.map { it.toExceptionDomain() } }
+
         // Phase 28 P6：改 JOIN `course_sessions` ——
         // 之前按 `courses.dayOfWeek`（主时段镜像）分桶，主时段在周一的课
         // 在周三那天不计数（漏课）。现在按课时分桶：课在哪些天有课时就占哪几天。
@@ -496,7 +523,8 @@ class CalendarRepositoryImpl @Inject constructor(
             courseDao.observeBySessionDays((1..7).toList()),
             courseDao.observeByDayOfWeekIn((1..7).toList()),
             semesterFlow,
-        ) { joined, mirrored, semester ->
+            exceptionsFlow,
+        ) { joined, mirrored, semester, exceptions ->
             // 性能优化：原来对 1..7 各 observe 一次（7 条独立 Room 查询），
             // 现在改成单条 `IN (1..7)` 查询 —— 查询次数 7 → 1。
             //
@@ -511,7 +539,14 @@ class CalendarRepositoryImpl @Inject constructor(
             val scope = semester?.name
             val scopedJoined = joined.filter { it.course.isInCurrentSemester(scope) }
             val scopedMirrored = mirrored.filter { it.isInCurrentSemester(scope) }
-            buildCoursesByDay(scopedJoined, scopedMirrored)
+            MonthCourseData(
+                byDay = buildCoursesByDay(scopedJoined, scopedMirrored),
+                // 原始行 + 例外：给「有例外的日子」走精确路径用（见 [countCoursesOn]）
+                joined = scopedJoined,
+                mirrored = scopedMirrored,
+                exceptions = exceptions,
+                semesterStartDate = semester?.startDate?.let { SemesterDateResolver.toLocalDate(it) },
+            )
         }
 
         // Phase 24B：当月每天「有打卡记录的习惯数」
@@ -543,7 +578,7 @@ class CalendarRepositoryImpl @Inject constructor(
             coursesByDayFlow,
             habitCountsFlow,
             extrasFlow,
-        ) { events, tasks, coursesByDay, habitCounts, extras ->
+        ) { events, tasks, coursesData, habitCounts, extras ->
             val (weekNumber, prefs) = extras
             val summary = mutableMapOf<Long, DaySummary>()
 
@@ -579,7 +614,7 @@ class CalendarRepositoryImpl @Inject constructor(
 
             // 3. courses 按 dayOfWeek 摊到月份内每一天（依赖 weekNumber + weeks 规则）
             if (weekNumber != null) {
-                coursesByDay.forEach { (dow, courseList) ->
+                coursesData.byDay.forEach { (dow, courseList) ->
                     // 找月份内 dayOfWeek = dow 的所有 date
                     val datesForDow = enumerateDatesForDayOfWeek(monthStart, monthEnd, dow)
                     // Phase 20.3：关掉「课程」开关 → 课程数一律记 0，
@@ -590,8 +625,15 @@ class CalendarRepositoryImpl @Inject constructor(
                         emptyList()
                     }
                     datesForDow.forEach { date ->
+                        // Phase 30 P6.3：有例外的日子按**日视图那套精确口径**重算
+                        // （停课那天不计数、改期挪走那天不计数、挪进来的那天要计数）
+                        val count = if (prefs.showCourses) {
+                            countCoursesOn(date, dow, weekNumber, coursesData, matchingCourses.size)
+                        } else {
+                            0
+                        }
                         val existing = summary[date] ?: DaySummary(date = date)
-                        summary[date] = existing.copy(courseCount = matchingCourses.size)
+                        summary[date] = existing.copy(courseCount = count)
                     }
                 }
             }
@@ -618,6 +660,43 @@ class CalendarRepositoryImpl @Inject constructor(
             // flowOn 把整条上游（含 combine 的 transform）挪到 IO 线程；
             // Room 查询仍走 Room 内部 executor，产出的数据逐字相同。
             .flowOn(dispatcher)
+    }
+
+    /**
+     * 某一天的课程数（与日视图 [observeDayDetail] 同一套口径）
+     *
+     * ## 为什么「只有有例外的日子才走精确路径」
+     *
+     * 精确口径要走 [buildDayCourses]（逐门课 × 逐课时 × 例外解析），
+     * 一个月 28~31 天全走一遍 → 月视图查询开销涨 30 倍。
+     *
+     * 但**没有例外的那一天**，结果跟「按 dayOfWeek 分桶 + 周次过滤」完全一样 ——
+     * 例外只在特定日期生效，没有例外的日子天然不受影响。
+     *
+     * 所以：只有「当天有例外（停课 / 改期挪走）」或「当天被别的日期改期挪进来」的日子
+     * 才走精确路径，其余日子走便宜的路径。
+     *
+     * @param fallbackCount 没有例外时用的便宜计数（按 dayOfWeek 分桶 + 周次过滤）
+     */
+    private fun countCoursesOn(
+        dateMillis: Long,
+        dayOfWeek: Int,
+        weekNumber: Int,
+        data: MonthCourseData,
+        fallbackCount: Int,
+    ): Int {
+        val date = SemesterDateResolver.toLocalDate(dateMillis)
+        if (!data.hasExceptionOn(date)) return fallbackCount
+        // 精确路径 = 日视图那一行的原样调用 → 两边口径天然一致
+        return buildDayCourses(
+            data.joined,
+            data.mirrored,
+            dayOfWeek,
+            weekNumber,
+            date,
+            data.exceptions,
+            data.semesterStartDate,
+        ).size
     }
 
     // ===== 工具方法 =====
@@ -789,6 +868,42 @@ private data class MonthTaskBuckets(
     val plain: List<Task> = emptyList(),
     val timed: List<Task> = emptyList(),
 )
+
+/**
+ * 月汇总用的课程数据
+ *
+ * 除了「按星期几分桶」的便宜结果，还要带上**原始行**与**例外** ——
+ * 有例外的日子要按日视图那套精确口径重算（见 [CalendarRepositoryImpl.countCoursesOn]）。
+ *
+ * 只带 byDay 的话，停课 / 改期那几天就只能沿用「按星期几 + 周次」的粗算 ——
+ * 于是月视图角标与日视图直接矛盾。
+ */
+private data class MonthCourseData(
+    /** 星期几 → 当天的课程（domain） */
+    val byDay: Map<Int, List<Course>>,
+    /** 「课程 × 课时」的 JOIN 行（该课程的全部课时） */
+    val joined: List<CourseWithSessionRow>,
+    /** 没有课时记录的老课程（主时段镜像兜底） */
+    val mirrored: List<CourseEntity>,
+    /** 全部课时例外（停课 / 改期） */
+    val exceptions: List<CourseSessionException>,
+    /** 学期开始日（改期跨周时用来把改期课次换算回「原周」） */
+    val semesterStartDate: LocalDate?,
+) {
+    /**
+     * 这一天有没有例外
+     *
+     * - `ex.date == 这一天` → 这门课这天被停课 / 被挪走
+     * - `ex.movedToDate == 这一天` → 有别的日期的课被挪到这天
+     */
+    fun hasExceptionOn(date: LocalDate): Boolean {
+        val dayMillis = SemesterDateResolver.toStartOfDayMillis(date)
+        return exceptions.any { ex ->
+            ex.date == dayMillis ||
+                (ex.movedToDate != null && SemesterDateResolver.toLocalDate(ex.movedToDate) == date)
+        }
+    }
+}
 
 // ===== 跨模块 Entity → Domain 映射（轻量版，定义在这里避免污染 task/timetable） =====
 // Phase 8 Sub-step 9 Step 4：CourseEntity / SemesterEntity 的 toDomain 已迁到

@@ -20,6 +20,7 @@ import com.example.personalassistant.feature.calendar.data.local.EventCategoryDa
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
+import com.example.personalassistant.feature.calendar.data.mapper.EventExDateMapper
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetDao
 import com.example.personalassistant.feature.finance.data.local.CategoryBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
@@ -175,7 +176,14 @@ class BackupImporter @Inject constructor(
         // 「预览后导入」两条路径共用同一份表清单（以前各自维护一份，
         // P6.1 加 course_session_exceptions 时漏改一处，预览路径静默丢表）。
         val decoded = try {
-            BackupPayloadDecoder.decode(bundle.tableBytes, json)
+            // Phase 31 3.3：带上 manifest 的 formatVersion ——
+            // 老备份（≤ 7）里金额的键名是 `amount`（单位：元），
+            // 不做兼容改写的话，9 张表 14 列金额会**全部落 0**（静默错账）。
+            BackupPayloadDecoder.decode(
+                tableBytes = bundle.tableBytes,
+                json = json,
+                formatVersion = bundle.manifest.formatVersion,
+            )
         } catch (t: Throwable) {
             return BackupResult.Failure(
                 BackupError.SERIALIZATION_FAILED,
@@ -298,6 +306,21 @@ class BackupImporter @Inject constructor(
                     if (hasEventCategories) {
                         clearTable { eventCategoryDao.clearAll() }
                     }
+                    // Phase 31：事件排除日（EXDATE）—— `events` 的子表，**无条件清**。
+                    //
+                    // ⚠️ 为什么无条件清（与 category_budgets 同一口径）：
+                    // `events` 在下面是无条件整表替换的，而本事务开头关掉了外键检查
+                    //（PRAGMA foreign_keys = OFF）→ `ON DELETE CASCADE` 不会兜底删掉这些行。
+                    // 留着旧的排除日 = 它们指向**已经被替换掉**的事件
+                    //（甚至 id 相同、内容已换的新事件）—— 那是「静默错数据」：
+                    // 读的时候排除日取「rrule ∪ 表」的并集，
+                    // 于是「本来该发生的例会不发生了」。
+                    //
+                    // 排除日本身不随备份单独走 —— 它由 `events.rrule` 的 EXDATE 段携带
+                    //（见 BackupFormatVersion v7 的说明），清空后由下面的
+                    // syncEventExDates 按 rrule 回填 —— 这正是那段 KDoc 承诺的
+                    // 「导入端解析后回填」。
+                    clearTable { database.eventExDateDao().clearAll() }
                     clearTable { eventDao.clearAll() }
                     clearTable { taskTagDao.clearCrossRefs() }
                     clearTable { taskDao.clearTasks() }
@@ -392,6 +415,12 @@ class BackupImporter @Inject constructor(
                     }
                     if (payload.events.isNotEmpty()) {
                         eventDao.insertAll(payload.events)
+                        // Phase 31：按 `events.rrule` 的 EXDATE 段回填排除日。
+                        //
+                        // 备份链路不带 `event_exdates` 表 —— 排除日靠 rrule 携带
+                        //（BackupFormatVersion v7 的说明），所以这里解析后回填，
+                        // 兑现那句承诺（以前只写了承诺、没写实现）。
+                        syncEventExDates(payload.events)
                     }
                     if (payload.eventCategories.isNotEmpty()) {
                         eventCategoryDao.insertAll(payload.eventCategories)
@@ -455,6 +484,35 @@ class BackupImporter @Inject constructor(
     }
 
     private inline fun clearTable(block: () -> Unit) = block()
+
+    /**
+     * Phase 31：把一批事件的排除日（EXDATE）按 `events.rrule` 同步进 `event_exdates` 表。
+     *
+     * **先清后插**（与 [com.example.personalassistant.feature.calendar.data.repository.CalendarRepositoryImpl]
+     * 的 `saveEventExDates` 同一口径）：rrule 是这次导入带来的**新**版本，
+     * 它没有的排除日就不该留下。
+     *
+     * ## 为什么备份要靠 rrule 携带
+     *
+     * `event_exdates` **不在**备份的表清单里 —— 排除日跟着 `events.rrule` 的
+     * `EXDATE=` 段走（`BackupFormatVersion` v7 的说明写得很清楚：
+     * 「备份里靠 rrule 字符串携带，导入端解析后回填」）。
+     * 以前这句只是**承诺**，导入端从来没实现 → 表里留着导入前的孤儿行，
+     * 而读的时候排除日取「rrule ∪ 表」的并集，
+     * 于是孤儿行会**继续生效**：「本来该发生的例会不发生了」。
+     *
+     * 现在这条承诺兑现了：清空 + 按 rrule 回填。
+     */
+    private suspend fun syncEventExDates(events: List<EventEntity>) {
+        val dao = database.eventExDateDao()
+        for (event in events) {
+            dao.deleteByEventId(event.id)
+        }
+        val rows = EventExDateMapper.fromRruleStrings(events)
+        if (rows.isNotEmpty()) {
+            dao.insertAll(rows)
+        }
+    }
 
     /**
      * Phase 28 P2：按导入的课时重算 `courses` 表的三列镜像
@@ -1116,15 +1174,35 @@ class BackupImporter @Inject constructor(
         insertAll = { dao.attachAll(it) },
     )
 
-    /** 合并日历事件表（[MergeStrategy.PrimaryKey]）。 */
+    /**
+     * 合并日历事件表（[MergeStrategy.PrimaryKey]）。
+     *
+     * Phase 31：事件被写入之后，它的排除日（EXDATE）也要按 rrule 一起同步 ——
+     * 否则「备份里带 EXDATE 的事件」在库里只有 rrule、没有 `event_exdates` 行，
+     * 两份存储就不一致了（读的时候取并集，**行为**仍对，但表不再是权威存储）。
+     *
+     * ⚠️ 只同步**真正被写入**的那些行：ADD 只写 `toAdd`，
+     * OVERWRITE 写 `toAdd + toOverwrite`，SKIP 一个都不写 ——
+     * 跟 [MergeStrategy.PrimaryKey] 的语义逐字对齐。
+     */
     private suspend fun mergeEvents(
         dao: EventDao,
         diff: TableDiff<EventEntity>,
-    ) = MergeStrategy.PrimaryKey.mergeTable(
-        diff = diff,
-        insertAll = { dao.insertAll(it) },
-        overwriteOne = { dao.update(it) },
-    )
+    ) {
+        MergeStrategy.PrimaryKey.mergeTable(
+            diff = diff,
+            insertAll = { dao.insertAll(it) },
+            overwriteOne = { dao.update(it) },
+        )
+        val written = when (diff.strategy) {
+            ImportStrategy.ADD -> diff.toAdd
+            ImportStrategy.OVERWRITE -> diff.toAdd + diff.toOverwrite
+            ImportStrategy.SKIP -> emptyList()
+        }
+        if (written.isNotEmpty()) {
+            syncEventExDates(written)
+        }
+    }
 
     /**
      * Phase 16：日历事件分类合并写入（[MergeStrategy.PrimaryKeyOnly]）

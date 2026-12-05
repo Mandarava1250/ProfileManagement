@@ -1052,8 +1052,12 @@ interface FinanceDao {
      * 让 UI 能显式告诉用户「有 N 元是账户之间挪的，不是真花了」。
      *
      * 四个 SUM 全部包 IFNULL：本查询无 GROUP BY，所以**永远返回一行**，
-     * 而表为空时 SUM 的结果是 NULL。领域模型里这四个字段是非空 Double，
+     * 而表为空时 SUM 的结果是 NULL。领域模型里这四个字段是非空 `Long`（分），
      * 交给 Room 读 NULL 属于「行为未定义，看生成代码怎么赌」，不能赌。
+     *
+     * ⚠️ Phase 31 3.3：金额列现在是 `INTEGER`（分），所以这里的 SUM 也是「分」；
+     * 领域模型 [com.example.personalassistant.feature.finance.domain.model.MonthlySummary]
+     * 的四个字段同样是 `Long`（分），**不要再按 Double 理解**。
      *
      * ⚠️ 故意不带 accountId 过滤（汇总语义）。
      */

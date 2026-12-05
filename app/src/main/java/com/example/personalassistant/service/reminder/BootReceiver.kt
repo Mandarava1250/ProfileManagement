@@ -10,6 +10,7 @@ import com.example.personalassistant.feature.settings.SettingsRepository
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import com.example.personalassistant.feature.task.domain.usecase.RebuildTaskRemindersUseCase
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -146,6 +147,20 @@ class BootReceiver : BroadcastReceiver() {
                             Log.i(TAG, "Rebuilt $rebuilt event reminder(s) after time change")
                         }
                         runStep("reschedule daily pool after time change") {
+                            // ⚠️ **必须先取消再排**。
+                            //
+                            // `scheduleNext` 用的是 `ExistingWorkPolicy.KEEP`：同名且**未完成**的
+                            // 任务会被原样保留。旧任务的 `initialDelay` 是**旧时区**算出来的
+                            // 时长 —— 用户从 UTC+8 飞到 UTC+0，它仍然按旧时区的 00:01 触发
+                            // （新时区看就是提前了 8 小时）。
+                            //
+                            // 而且**名字也会撞**：旧任务叫 `daily-pool-refresh-<旧时区今天+1>`，
+                            // 重算出来的目标日很可能正好是同一天 → `KEEP` 命中旧任务 →
+                            // 新任务根本没排上。
+                            //
+                            // 先 `cancelNext()`（按 tag 全取消；这个 tag 只被本调度器用）
+                            // 把旧任务清掉，再排新的 —— 时刻与目标日都按新时区重算。
+                            dailyPoolScheduler.cancelNext()
                             dailyPoolScheduler.scheduleNext(System.currentTimeMillis())
                         }
                     } finally {
@@ -161,10 +176,24 @@ class BootReceiver : BroadcastReceiver() {
      * Phase 31：单步执行 + 独立错误捕获。
      *
      * 关键点：**不让一项失败连坐后面的步骤**。
+     *
+     * ⚠️ Phase 32：`CancellationException` 必须**原样抛出**。
+     *
+     * `kotlinx.coroutines.CancellationException`（JVM 上是
+     * `java.util.concurrent.CancellationException`）的继承链是
+     * `IllegalStateException → RuntimeException → Exception`
+     * —— 会被下面那个 `catch (e: Exception)` **吞掉**。
+     *
+     * 吞掉的后果：协程已经被取消（scope 被 cancel / 进程要退）了，
+     * 这一步却「看起来正常结束」，后面的步骤照样跑 ——
+     * 而协程框架此时已经在取消流程里了，跑出来的结果完全不可预期。
      */
     private inline fun runStep(name: String, block: () -> Unit) {
         try {
             block()
+        } catch (ce: CancellationException) {
+            // 协程被取消 → 交给协程框架按「已取消」处理，不吞。
+            throw ce
         } catch (e: Exception) {
             Log.w(TAG, "BootReceiver step '$name' failed: ${e.message}")
         }

@@ -28,6 +28,7 @@ import com.example.personalassistant.feature.calendar.domain.usecase.DetectEvent
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveDayDetailUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveEventCategoriesUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveMonthSummaryUseCase
+import com.example.personalassistant.feature.calendar.domain.usecase.ScheduleEventReminderResult
 import com.example.personalassistant.feature.calendar.domain.usecase.ScheduleEventReminderUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.SetTaskTimeRangeUseCase
 import com.example.personalassistant.feature.habit.domain.usecase.CheckInHabitUseCase
@@ -78,10 +79,18 @@ class CalendarViewModelTest {
     private lateinit var categoryRepo: FakeEventCategoryRepository
     private lateinit var scheduleEventReminder: FakeScheduleEventReminderUseCase
     private lateinit var cancelEventReminder: FakeCancelEventReminderUseCase
+    /** Phase 31：schedule / cancel 的调用顺序日志 */
+    private lateinit var reminderLog: MutableList<String>
     private lateinit var vm: CalendarViewModel
 
-    /** Phase 8 Sub-step 7：用于 CalendarViewModel 接线测试，统计调用次数。 */
-    private class FakeScheduleEventReminderUseCase : ScheduleEventReminderUseCase(
+    /**
+     * Phase 8 Sub-step 7：用于 CalendarViewModel 接线测试，统计调用次数。
+     *
+     * @param log 调用顺序日志（Phase 31：验证「先取消旧闹钟、再排新闹钟」的顺序）
+     */
+    private class FakeScheduleEventReminderUseCase(
+        private val log: MutableList<String> = mutableListOf(),
+    ) : ScheduleEventReminderUseCase(
         NoopReminderScheduler,
         com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase { false },
     ) {
@@ -89,15 +98,31 @@ class CalendarViewModelTest {
         var lastEvent: Event? = null; private set
         override suspend fun invoke(event: Event) {
             calls++
+            log += "schedule"
             lastEvent = event
+        }
+
+        /**
+         * Phase 31：ViewModel 走的是「带结果」的入口（要拿到排了多少 / 丢了多少，
+         * 好告诉用户提醒被截断了），所以这里也得拦一道 ——
+         * 只 override [invoke] 的话，计数会一直是 0。
+         */
+        override suspend fun scheduleWithResult(event: Event): ScheduleEventReminderResult {
+            calls++
+            log += "schedule"
+            lastEvent = event
+            return ScheduleEventReminderResult(scheduled = 1, droppedOccurrences = 0)
         }
     }
 
-    private class FakeCancelEventReminderUseCase : CancelEventReminderUseCase(NoopReminderScheduler) {
+    private class FakeCancelEventReminderUseCase(
+        private val log: MutableList<String> = mutableListOf(),
+    ) : CancelEventReminderUseCase(NoopReminderScheduler) {
         var calls: Int = 0; private set
         var lastEventId: Long? = null; private set
         override suspend fun invoke(eventId: Long) {
             calls++
+            log += "cancel"
             lastEventId = eventId
         }
     }
@@ -194,8 +219,9 @@ class CalendarViewModelTest {
         Dispatchers.setMain(testDispatcher)
         repo = FakeCalendarRepository()
         categoryRepo = FakeEventCategoryRepository()
-        scheduleEventReminder = FakeScheduleEventReminderUseCase()
-        cancelEventReminder = FakeCancelEventReminderUseCase()
+        reminderLog = mutableListOf()
+        scheduleEventReminder = FakeScheduleEventReminderUseCase(reminderLog)
+        cancelEventReminder = FakeCancelEventReminderUseCase(reminderLog)
         vm = CalendarViewModel(
             observeMonthSummary = ObserveMonthSummaryUseCase(repo),
             observeDayDetail = ObserveDayDetailUseCase(repo),
@@ -663,5 +689,83 @@ class CalendarViewModelTest {
         advanceUntilIdle()
 
         assertEquals(0, cancelEventReminder.calls)
+    }
+
+    // ===== Phase 31：锚点不被 occurrence 覆盖 + 旧 occurrence 闹钟要取消 =====
+
+    /** 锚点（首次发生日） */
+    private val anchorDate = 1_757_212_800_000L
+
+    /** 某一次 occurrence（比锚点晚 6 周） */
+    private val occurrenceDate = 1_794_499_200_000L
+
+    private fun weeklyRule() =
+        com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule
+            .fromRfcString("FREQ=WEEKLY;BYDAY=MO")!!
+
+    @Test
+    fun `编辑 occurrence 时表单记住锚点日期而不是 occurrence 日期`() = runTest(testDispatcher) {
+        val id = repo.seedEvent(
+            title = "周会",
+            date = occurrenceDate,
+            anchorDate = anchorDate,
+            recurrence = weeklyRule(),
+        )
+
+        vm.startEditEvent(repo.getEventById(id)!!)
+        val state = vm.editingState.value!!
+
+        assertEquals("表单显示的是 occurrence 日期", occurrenceDate, state.date)
+        assertEquals("落库用的是锚点日期", anchorDate, state.anchorDate)
+    }
+
+    @Test
+    fun `保存 occurrence 编辑 不会把锚点改成 occurrence 日期`() = runTest(testDispatcher) {
+        val id = repo.seedEvent(
+            title = "周会",
+            date = occurrenceDate,
+            anchorDate = anchorDate,
+            recurrence = weeklyRule(),
+        )
+
+        vm.startEditEvent(repo.getEventById(id)!!)
+        vm.saveEvent(vm.editingState.value!!.copy(title = "周会（改名）"))
+        advanceUntilIdle()
+
+        val saved = repo.getEventById(id)!!
+        assertEquals("锚点不能被 occurrence 日期覆盖", anchorDate, saved.date)
+        assertEquals("周会（改名）", saved.title)
+    }
+
+    @Test
+    fun `更新重复事件时先取消旧闹钟 再排新的`() = runTest(testDispatcher) {
+        val id = repo.seedEvent(
+            title = "周会",
+            date = occurrenceDate,
+            anchorDate = anchorDate,
+            recurrence = weeklyRule(),
+            startTime = anchorDate + 10 * 3_600_000L,
+            endTime = anchorDate + 11 * 3_600_000L,
+        )
+        val occurrence = repo.getEventById(id)!!
+
+        // 用 fromEvent 构造 → 带 originalEvent 快照（旧规则 + 旧锚点）
+        val state = EventEditState.fromEvent(occurrence).copy(
+            title = "周会（改名）",
+            reminderMinutes = 15,
+            isAllDay = false,
+            hasTime = true,
+            startHour = 10,
+            startMinute = 0,
+            endHour = 11,
+            endMinute = 0,
+        )
+
+        vm.saveEvent(state)
+        advanceUntilIdle()
+
+        // ⚠️ 顺序很重要：先排后取消的话，新排上的 occurrence 闹钟会被自己取消掉
+        // （occurrence 的 data uri 只带日期，新旧同一天时 uri 完全相同）。
+        assertEquals(listOf("cancel", "schedule"), reminderLog)
     }
 }

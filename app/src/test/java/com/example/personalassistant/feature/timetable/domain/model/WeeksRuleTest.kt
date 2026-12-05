@@ -142,4 +142,37 @@ class WeeksRuleTest {
         assertTrue(WeeksRule.appliesToWeek(3, "abc,1-8"))
         assertFalse(WeeksRule.appliesToWeek(9, "abc,1-8"))
     }
+
+    // ===== Phase 31：单周 token 的三处口径必须一致 =====
+
+    /**
+     * 规则串里写 `"0"` → 不算第 0 周命中。
+     *
+     * 以前 `appliesToWeek` 不过滤 ≤ 0 的单周 token，而 `decode` / `segmentsOf` 过滤 ——
+     * 于是同一份规则串「显示」（true）与「判冲突」（false）两套结论。
+     * 现在三处一致：单周 token 一律要求 > 0。
+     */
+    @Test
+    fun `单周 token 为 0 时三处口径一致`() {
+        // 显示：不算命中
+        assertFalse(WeeksRule.appliesToWeek(0, "0"))
+        assertFalse(WeeksRule.appliesToWeek(1, "0"))
+        // 解码：解不出
+        assertTrue(WeeksRule.decode("0").isEmpty())
+        // 判冲突：没有公共周次
+        assertFalse(WeeksRule.overlap("0", "1").isConflicting)
+        assertFalse(WeeksRule.overlap("0", "0").isConflicting)
+    }
+
+    /**
+     * 「第 0 周」是学期开始**之前**那一周 —— `clampWeekNumber` 的下界刻意是 0。
+     *
+     * ⚠️ 这里改的是**规则串里写 "0"** 的解析，不是 `clampWeekNumber` 的下界。
+     * 区间分支（`"0-16"`）本来就含 0，且 decode / segmentsOf 也含 0 → 三处依然一致。
+     */
+    @Test
+    fun `第 0 周本身仍然是合法周号`() {
+        assertTrue(WeeksRule.appliesToWeek(0, "0-16"))
+        assertFalse(WeeksRule.appliesToWeek(0, "1-16"))
+    }
 }

@@ -67,7 +67,26 @@ value class Money(val cents: Long) : Comparable<Money> {
 
     operator fun minus(other: Money): Money = Money(cents - other.cents)
 
-    operator fun times(times: Int): Money = Money(cents * times)
+    /**
+     * 倍数相乘（单位仍是「分」）。
+     *
+     * ## ⚠️ 为什么用 [Math.multiplyExact] 而不是 `cents * times`
+     *
+     * `Long * Int` 在 Kotlin 里会**静默溢出**：溢出时按补码回绕，
+     * 得到一个看起来很正常、但完全不相干的数字。
+     *
+     * 钱不能这么算：一笔 9,000,000,000,000,000 分（约 90 亿亿元）的金额乘 3，
+     * 回绕后可能变成一笔**负数**或**小数**的金额 ——
+     * 而且它看起来就是「一个正常的 Long」，没有任何异常信号。
+     *
+     * 本文件里 [yuanToCents] 早就为超范围做了**响亮的失败**（抛
+     * [ArithmeticException]），这里保持同一口径：
+     * 溢出就是 [ArithmeticException]，不装作没事。
+     *
+     * @throws ArithmeticException 结果超出 `Long` 能表示的范围
+     */
+    operator fun times(times: Int): Money =
+        Money(Math.multiplyExact(cents, times.toLong()))
 
     override fun compareTo(other: Money): Int = cents.compareTo(other.cents)
 

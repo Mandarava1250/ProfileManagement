@@ -6,12 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Course.appliesToWeek 与 Course.conflictsWith 的纯逻辑测试
+ * Course.appliesToWeek 与 Course.effectiveSessions 的纯逻辑测试
  *
- * ## Phase 28：conflictsWith 改成按课时判断
+ * ## 为什么这里**没有** conflictsWith 的用例
  *
- * 「冲突」= 我的某个课时与对方的某个课时重叠。
- * 没有课时记录的一方用主时段镜像兜底出一个单课时（[Course.effectiveSessions]）。
+ * `Course.conflictsWith` 已删除（Phase 31 死代码清理）。
+ *
+ * 原因：它**生产无调用方**，而且与真正的判定处
+ * [com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher]
+ * 有两处分叉：
+ * - 多一条「学期不同 → 不算冲突」（matcher 没有这条）
+ * - 没有「具体周次收窄」（matcher 传了 weekNumber 时会再收一道）
+ *
+ * 留着它等于给下一个人留一颗「改 matcher 时忘了改这里」的雷 ——
+ * 两份判定迟早会对不上，而用户看到的冲突提示是「时有时无」。
+ * 冲突判定的唯一真源现在是 [SessionConflictMatcher]（用例见 `SessionConflictMatcherTest`）。
  */
 class CourseTest {
 
@@ -113,55 +122,17 @@ class CourseTest {
         assertFalse(c.appliesToWeek(20))
     }
 
-    // ===== conflictsWith =====
-
+    /**
+     * 规则串里写 `"0"` → 不算第 0 周上这门课。
+     *
+     * 以前 `WeeksRule.appliesToWeek` 不过滤 ≤ 0 的单周 token，
+     * 而 `decode` / `segmentsOf` 过滤 —— 于是「显示」与「判冲突」两套结论。
+     */
     @Test
-    fun `conflictsWith same course returns false`() {
-        val c = course(id = 1L, startTime = 540, endTime = 600)
-        assertFalse(c.conflictsWith(c.copy()))
-    }
-
-    @Test
-    fun `conflictsWith different courses same id returns false (same course)`() {
-        val a = course(id = 1L, dayOfWeek = 1, startTime = 540, endTime = 600)
-        val b = course(id = 1L, dayOfWeek = 1, startTime = 540, endTime = 600)
-        assertFalse(a.conflictsWith(b))
-    }
-
-    @Test
-    fun `conflictsWith different id same day overlap returns true`() {
-        val a = course(id = 1L, dayOfWeek = 1, startTime = 540, endTime = 600)
-        val b = course(id = 2L, dayOfWeek = 1, startTime = 555, endTime = 615)
-        assertTrue(a.conflictsWith(b))
-    }
-
-    @Test
-    fun `conflictsWith different day returns false`() {
-        val a = course(id = 1L, dayOfWeek = 1, startTime = 540, endTime = 600)
-        val b = course(id = 2L, dayOfWeek = 2, startTime = 540, endTime = 600)
-        assertFalse(a.conflictsWith(b))
-    }
-
-    @Test
-    fun `conflictsWith different semester returns false`() {
-        val a = course(id = 1L, dayOfWeek = 1, semester = "2024-2025-1", startTime = 540, endTime = 600)
-        val b = course(id = 2L, dayOfWeek = 1, semester = "2024-2025-2", startTime = 540, endTime = 600)
-        assertFalse(a.conflictsWith(b))
-    }
-
-    @Test
-    fun `conflictsWith back-to-back courses returns false`() {
-        val a = course(id = 1L, dayOfWeek = 1, startTime = 540, endTime = 600)
-        val b = course(id = 2L, dayOfWeek = 1, startTime = 600, endTime = 660)
-        assertFalse(a.conflictsWith(b))
-    }
-
-    @Test
-    fun `conflictsWith fully nested returns true`() {
-        val outer = course(id = 1L, dayOfWeek = 1, startTime = 540, endTime = 720)
-        val inner = course(id = 2L, dayOfWeek = 1, startTime = 600, endTime = 660)
-        assertTrue(outer.conflictsWith(inner))
-        assertTrue(inner.conflictsWith(outer))
+    fun `appliesToWeek 单周 token 为 0 时不算命中`() {
+        val c = course(weeks = "0")
+        assertFalse(c.appliesToWeek(0))
+        assertFalse(c.appliesToWeek(1))
     }
 
     // ===== Phase 28：多课时语义 =====
@@ -198,74 +169,5 @@ class CourseTest {
         val s = c.effectiveSessions[0]
         assertEquals("兜底课时的教师应跟课程级一致", "李老师", s.teacher)
         assertEquals("兜底课时的地点应跟课程级一致", "教三 201", s.location)
-    }
-
-    @Test
-    fun `conflictsWith detects overlap on the second session`() {
-        // 我：周一 8-9 + 周三 9-10
-        val mine = course(
-            id = 1L,
-            dayOfWeek = 1,
-            startTime = 480,
-            endTime = 540,
-            sessions = listOf(
-                session(dayOfWeek = 1, startTime = 480, endTime = 540, sortOrder = 0),
-                session(dayOfWeek = 3, startTime = 540, endTime = 600, sortOrder = 1),
-            ),
-        )
-        // 对方只有周三 9-10
-        val other = course(id = 2L, dayOfWeek = 3, startTime = 540, endTime = 600)
-        assertTrue(mine.conflictsWith(other))
-        assertTrue(other.conflictsWith(mine))
-    }
-
-    @Test
-    fun `conflictsWith ignores non-overlapping sessions of the same course`() {
-        // 我：周一 8-9 + 周三 9-10
-        val mine = course(
-            id = 1L,
-            dayOfWeek = 1,
-            startTime = 480,
-            endTime = 540,
-            sessions = listOf(
-                session(dayOfWeek = 1, startTime = 480, endTime = 540, sortOrder = 0),
-                session(dayOfWeek = 3, startTime = 540, endTime = 600, sortOrder = 1),
-            ),
-        )
-        // 对方：周五 8-9（跟我的两个时段都不撞）
-        val other = course(id = 2L, dayOfWeek = 5, startTime = 480, endTime = 540)
-        assertFalse(mine.conflictsWith(other))
-    }
-
-    @Test
-    fun `conflictsWith uses mirror when the other side has no sessions`() {
-        val mine = course(id = 1L, dayOfWeek = 2, startTime = 480, endTime = 540)
-        val other = course(id = 2L, dayOfWeek = 2, startTime = 500, endTime = 560)
-        assertTrue(mine.conflictsWith(other))
-    }
-
-    // ===== Phase 31 2.5：周次相交 =====
-
-    @Test
-    fun `conflictsWith 周次完全不相交 → 不算冲突`() {
-        // 「1-8 周」和「9-16 周」一次都没同时上过
-        val mine = course(id = 1L, dayOfWeek = 1, weeks = "1-8")
-        val other = course(id = 2L, dayOfWeek = 1, weeks = "9-16")
-        assertFalse(mine.conflictsWith(other))
-        assertFalse(other.conflictsWith(mine))
-    }
-
-    @Test
-    fun `conflictsWith 周次部分相交 → 算冲突`() {
-        val mine = course(id = 1L, dayOfWeek = 1, weeks = "1-8")
-        val other = course(id = 2L, dayOfWeek = 1, weeks = "5-16")
-        assertTrue(mine.conflictsWith(other))
-    }
-
-    @Test
-    fun `conflictsWith 两边都是全学期 → 算冲突`() {
-        val mine = course(id = 1L, dayOfWeek = 1, weeks = null)
-        val other = course(id = 2L, dayOfWeek = 1, weeks = null)
-        assertTrue(mine.conflictsWith(other))
     }
 }

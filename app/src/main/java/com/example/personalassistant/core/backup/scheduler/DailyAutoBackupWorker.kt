@@ -12,6 +12,7 @@ import com.example.personalassistant.core.backup.crypto.BackupEncryption
 import com.example.personalassistant.core.backup.crypto.BackupPassphraseStore
 import com.example.personalassistant.core.backup.exporter.BackupExporter
 import com.example.personalassistant.core.backup.model.BackupError
+import com.example.personalassistant.core.backup.model.BackupExportOutcome
 import com.example.personalassistant.core.backup.model.BackupFormatVersion
 import com.example.personalassistant.core.backup.model.BackupPayload
 import com.example.personalassistant.core.backup.model.BackupResult
@@ -111,7 +112,7 @@ class DailyAutoBackupWorker @AssistedInject constructor(
         folderUri: Uri,
         payload: BackupPayload,
         encryption: BackupEncryption,
-    ): BackupResult<Unit> {
+    ): BackupResult<BackupExportOutcome> {
         return try {
             val resolver: ContentResolver = applicationContext.contentResolver
             val encrypted = encryption !is BackupEncryption.Plaintext
@@ -137,6 +138,14 @@ class DailyAutoBackupWorker @AssistedInject constructor(
                 // Phase 31：口令用完立刻擦掉，别在内存里留到 GC。
                 // 导出器**不会**替我们擦（那是调用方的缓冲区，导出器无权改）。
                 (encryption as? BackupEncryption.Passphrase)?.wipe()
+            }
+            // ⚠️ 导出成功但内容不完整时（超限被跳过的大附件）也要留痕 ——
+            // 自动备份没人盯着 UI，日志是唯一的线索。
+            if (result is BackupResult.Success && result.value.hasSkippedAttachments) {
+                Log.w(
+                    TAG,
+                    "自动备份完成，但有 ${result.value.skippedAttachments.size} 个附件超过单文件上限未包含",
+                )
             }
             if (result is BackupResult.Failure) {
                 // 导出失败时把已经建出来的空文件删掉 —— 留个 0 字节的 .zip 在目录里

@@ -168,4 +168,127 @@ class DailyPoolRefreshSchedulerTest {
     fun `Work tag 保持不变（它是取消的依据）`() {
         assertEquals("finance-daily-pool", DailyPoolRefreshScheduler.WORK_TAG)
     }
+
+    // ===== Phase 32：续约目标日的不变量 =====
+
+    @Test
+    fun `续约目标日是自己的目标日加一天（正常情况）`() {
+        // Worker 在目标日 D 的 00:01 跑完 → 续约排 D+1
+        val ownTarget = LocalDate.of(2026, 11, 27)
+        val now = millisOf(ownTarget, 0, 1)
+
+        assertEquals(
+            LocalDate.of(2026, 11, 28),
+            DailyPoolRefreshScheduler.renewalTargetFor(now, zone, ownTarget),
+        )
+    }
+
+    @Test
+    fun `续约目标日永远不等于自己的目标日`() {
+        // 这条不变量是「KEEP 不会命中自己」的根据 —— 一旦被破坏，
+        // 续约请求会被丢弃 → 零钱池刷新只再跑一次就再也不跑了。
+        val ownTargets = listOf(
+            LocalDate.of(2026, 11, 26),
+            LocalDate.of(2026, 11, 27),
+            LocalDate.of(2026, 12, 31),
+            LocalDate.of(2027, 1, 1),
+        )
+        // 各种「触发时刻」：正常触发、提前触发、延后触发
+        val offsets = listOf(-36, -12, 0, 1, 5, 12, 24, 36)
+
+        for (ownTarget in ownTargets) {
+            for (offsetHours in offsets) {
+                val now = millisOf(ownTarget, 0, 1) + offsetHours * 3_600_000L
+                val renewed = DailyPoolRefreshScheduler.renewalTargetFor(now, zone, ownTarget)
+                assertNotEquals(
+                    "续约目标日不能等于自己的目标日（own=$ownTarget, offset=${offsetHours}h）",
+                    ownTarget,
+                    renewed,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `改时区后在错误的日期触发时 续约目标日仍不等于自己的目标日`() {
+        // 复现 Bug 2 的现场：
+        // 1. 旧任务在 UTC+8 下排的，目标日 = 2026-11-27，触发时刻 = 2026-11-27 00:01 (UTC+8)
+        //    = 2026-11-26 16:01 UTC
+        // 2. 用户飞到 UTC+0 → 这个任务实际在**新时区的 11-26** 触发
+        // 3. Worker 续约时若用「当前时区的今天 + 1」→ 算出来是 2026-11-27
+        //    == 它自己的名字 → KEEP 命中正在运行的自己 → 续约被丢弃 → 链断
+        val utc = ZoneId.of("UTC")
+        val ownTarget = LocalDate.of(2026, 11, 27)
+        // 触发时刻（UTC+8 的 11-27 00:01）
+        val fireAt = millisOf(ownTarget, 0, 1)
+
+        // 旧算法（只看当前时区的今天 + 1）会算出自己的目标日 —— 这就是断链的原因
+        assertEquals(
+            "复现前提：旧算法确实会算出自己的目标日",
+            ownTarget,
+            DailyPoolRefreshScheduler.targetDateFor(fireAt, utc),
+        )
+
+        // 新算法：用自己的目标日 + 1 → 不会命中自己
+        val renewed = DailyPoolRefreshScheduler.renewalTargetFor(fireAt, utc, ownTarget)
+        assertNotEquals(
+            "续约目标日不能等于自己的目标日，否则 KEEP 会命中自己",
+            ownTarget,
+            renewed,
+        )
+        assertEquals(LocalDate.of(2026, 11, 28), renewed)
+    }
+
+    @Test
+    fun `续约目标日不早于当前时区的明天`() {
+        // 触发时刻往前跳很多（时区大幅前移）时，「自己的目标日 + 1」的 00:01
+        // 可能已经过去了 → 取 max 之后目标日不会早于「当前时区的明天」。
+        val ownTarget = LocalDate.of(2026, 11, 27)
+        val now = millisOf(LocalDate.of(2026, 11, 20), 12, 0)
+
+        val renewed = DailyPoolRefreshScheduler.renewalTargetFor(now, zone, ownTarget)
+        assertTrue(
+            "续约目标日 $renewed 不该早于当前时区的明天",
+            !renewed.isBefore(DailyPoolRefreshScheduler.targetDateFor(now, zone)),
+        )
+    }
+
+    @Test
+    fun `没有自己的目标日时退回当前时区的今天加一`() {
+        // 老版本排的任务没有 input data → currentTarget = null
+        val now = millisOf(LocalDate.of(2026, 11, 26), 10, 30)
+
+        assertEquals(
+            LocalDate.of(2026, 11, 27),
+            DailyPoolRefreshScheduler.renewalTargetFor(now, zone, null),
+        )
+    }
+
+    @Test
+    fun `连续续约会一路推进到下一天`() {
+        // 有了 input data 之后，续约不再依赖「当前时区的今天」——
+        // 哪怕中途换了时区，链条也照样一天一天往前走。
+        val utc = ZoneId.of("UTC")
+        var ownTarget = LocalDate.of(2026, 11, 27)
+        val visited = mutableListOf(ownTarget)
+        repeat(3) {
+            val now = millisOf(ownTarget, 0, 1)
+            ownTarget = DailyPoolRefreshScheduler.renewalTargetFor(now, utc, ownTarget)
+            visited += ownTarget
+        }
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 11, 27),
+                LocalDate.of(2026, 11, 28),
+                LocalDate.of(2026, 11, 29),
+                LocalDate.of(2026, 11, 30),
+            ),
+            visited,
+        )
+    }
+
+    @Test
+    fun `input data 的 key 保持稳定（Worker 与调度器要一致）`() {
+        assertEquals("dailyPoolTargetEpochDay", DailyPoolRefreshScheduler.KEY_TARGET_EPOCH_DAY)
+    }
 }

@@ -4590,4 +4590,65 @@ ZIP 新增 `files/attachments/` `files/avatars/`（`manifest` / `checksums` / `d
 - **`clampWeekNumber` 下界保持 0** —— 既有测试坚持「第 0 周 = 学期开始之前那一周」是刻意语义
 - **发布动作（merge / push / tag）未执行** —— 按约定需要单独点头
 
+---
+
+## Phase 31 · 第四批 —— 功能缺口审计收口
+
+前三批做完的是「已知清单里的项」。这一批换了做法：**不按清单查，按「用户会看到什么」倒推回去扫全仓** —— 派三路并行审计（备份/金额链路、课表/日历链路、调度/权限/分享链路），扫出 **19 个确定的缺口**。
+
+### 三个静默错账（最严重）
+
+1. **老备份导入 → 全表金额归零**
+   金额键从 `amount` 改名成 `amountCents`（Phase 31 3.3 整数分），而解码器 `ignoreUnknownKeys = true` 把老键静静跳过了 → 新键缺失 → 落属性默认值 `0L`。
+   9 张表 14 列的余额 / 预算 / 零钱池 / 流水**全部变成 0**，不报错、不崩溃。
+   → 新增 `core/backup/decode/LegacyMoneyDecoder`：按 `manifest.formatVersion` 决定单位，老备份就地改写键名并 ×100 转分。**不新建第二套 Entity** —— 两套 schema 迟早漂。
+
+2. **快照兜底把「读失败」当成「表是空的」**
+   `BackupCurrentSnapshotProvider.snapshot()` 原来有 24 处 `runCatching{}.getOrDefault(emptyList())`：
+   某张表读失败 → 快照里它是空列表 → diff 判定「备份里 500 行、库里 0 行 → 这 500 行要删」→ 导入时 `clearTable` **真的删光**。
+   它防的是「VM 因单个 DAO 异常崩掉」，代价是删数据。
+   → 整体包进 `withTransaction`，读失败直接抛出。
+
+3. **`event_exdates` 不在备份链路 → 排除日残留成孤儿**
+   备份不含这张表；导入时 `events` 被整表清空重建，而 `event_exdates` 不在清表清单里 → 旧行残留；而读的时候排除日取「rrule ∪ 表」的**并集** → 旧库的排除日跟着生效 → **「本来该发生的例会不发生了」**。
+   → 导入时无条件清 `event_exdates` + 按 `events.rrule` 的 `EXDATE=` 段回填（兑现了 `BackupFormatVersion` 里早就写下、却一直没实现的那句承诺）。
+
+### 日历 / 课表（6 个）
+
+- **编辑 occurrence 会把原事件锚点改成 occurrence 日期** → 每周例会的序列整体平移、之前几期消失（静默丢数据）。`Event` 现在分记 `date`（表单那天）与 `anchorDate`（落库那天）。
+- **改重复规则不取消旧 occurrence 闹钟** → 同一事件响两次。改成先 cancel 旧的、再排新的（顺序是硬要求：occurrence 的 data uri 只带日期，新旧同一天时 uri 完全相同，先排后取消会把自己刚排的撤掉）。
+- **日视图丢掉锚点当天的重复事件**（`observeRecurringBefore` 用 `<` 而非 `<=`）。
+- **月视图角标只数原始表行** → 每周例会只有锚点那天有角标，跟月事件列表自相矛盾。
+- **月汇总角标不接课时例外** → 跟日视图互相矛盾（停课那天仍显示有课、挪过去那天不显示）。
+- **`WeeksRule.appliesToWeek` 与 `overlap` 对 `"0"` 结论相反** → 同一份规则串，「显示」与「判冲突」两套答案。
+
+### 调度 / 权限 / 分享（9 个）
+
+- 改时区后零钱池刷新提前 8 小时，且续约撞上自己的唯一工作名 → **链条断掉只跑一次**。
+- 授予精确闹钟权限后已排的闹钟**不升级** → 用户以为修好了，提醒照样迟到。
+- 「重新询问」通知权限时拿到上一次的陈旧结果 → 明明点了允许，却被弹到系统设置页。
+- TAB 前缀的 CSV 公式注入绕过防护（`"\t=cmd|'/c calc'!A0"` 进了 Excel 就是公式）。
+- 导出提示「成功」，但大附件被静默跳过 → 现在 `BackupExportOutcome` 把清单带回 UI。
+- 头像删除失败数**算了但没人读** → 弹窗现在说「有 N 个头像文件未能删除」。
+- 「每天重复」的事件第 31 天起静默失声 → `ScheduleEventReminderResult` 报出丢了多少次。
+- 非法深链只有一行 `Log.w` → 现在 Snackbar 说「这条通知已失效」。
+
+### 文档漂移（顺手订正）
+
+README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（数 `AppDatabase` 注册的 entity 确认）；设置页「正在清空 14 张表」「清除全部数据：24 张表」也全是错的。
+
+### 验证
+
+- `:app:testDebugUnitTest` → **2129 个用例 / 0 失败 / 0 跳过**（188 个测试类）
+- `:app:assembleRelease`（含 lintVital）→ **BUILD SUCCESSFUL**
+
+### 剩余与未做（如实记）
+
+- **schema v27 / v28 的 Room DDL 逐字比对仍需真机** —— 迁移测试已改成不依赖缺失的 `27.json`（用「26.json 建库 + 真跑 26→27」造出货真价实的 v27），但 instrumented 测试**没在设备上跑过**。
+- **`connectedDebugAndroidTest` 没跑** —— 本机无在线设备。
+- **月汇总角标仍用「今天所在周」摊到整月** —— 既有简化，这批只修了例外那条精确路径。
+- **课表网格的同格重叠块仍会互相盖住** —— 不是这批引入的（两门课同时段本来就会重叠），但「同课同天多条改期」会成倍触发；要做宽度分摊或 zIndex。
+- **`TaskDetailScreen` 的「深链指向的任务不存在」仍静默返回** —— 它的 Snackbar 是本屏的，退了就没了；要提示得引入跨屏通道，本批没做。
+- **发布动作（merge / push / tag）未执行** —— 按约定需要单独点头。
+
 

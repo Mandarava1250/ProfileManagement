@@ -8,7 +8,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *
  * ## 目标
  *
- * 把「记账金额」相关的 **14 列 / 10 张表**从 `REAL`（元）改成 `INTEGER`（分）。
+ * 把「记账金额」相关的 **14 列 / 9 张表**从 `REAL`（元）改成 `INTEGER`（分）。
+ *
+ * 9 张表：`tasks` / `user_profiles` / `coin_pools` / `coin_pool_settlements` /
+ * `recurring_expenses` / `transactions` / `category_budgets` / `monthly_budgets` /
+ * `daily_pools`。
+ * 14 列：上面 9 张表里的金额列（`daily_pools` 一张表就占 5 列，
+ * `monthly_budgets` 占 2 列 —— `totalAmount` 与 `warningThreshold`）。
  *
  * 为什么不直接 `ALTER TABLE ... ` 改类型：SQLite **没有**「改列类型」的语法。
  * 唯一的办法是 SQLite 官方文档里的「12 步改表法」：

@@ -174,4 +174,28 @@ class MoneyTest {
         // 9e16 元 = 9e18 分，仍在 Long 范围内 —— 范围检查不能过严
         assertEquals(9000000000000000000L, yuanToCents(9e16))
     }
+
+    // ==================== 倍数相乘的溢出 ====================
+
+    @Test
+    fun `倍数相乘在正常范围内是精确的`() {
+        assertEquals(Money(3000L), Money(1000L) * 3)
+        assertEquals(Money(0L), Money(1000L) * 0)
+        assertEquals(Money(-2000L), Money(1000L) * -2)
+        // 1 分 × Int.MAX_VALUE 仍在 Long 范围内 → 不该抛
+        assertEquals(Money(Int.MAX_VALUE.toLong()), Money(1L) * Int.MAX_VALUE)
+    }
+
+    @Test
+    fun `倍数相乘溢出时必须响亮地失败而不是静默回绕`() {
+        // ⚠️ 以前这里是 `cents * times` —— `Long * Int` 溢出时按补码**静默回绕**，
+        // 得到一个看起来很正常、但完全不相干的数字（比如变成负数）。
+        //
+        // 钱不能这么算：回绕后的金额会被当成真金额写进账里，没有任何异常信号。
+        // 本文件的 [yuanToCents] 早就为超范围抛 [ArithmeticException]，
+        // 这里保持同一口径。
+        assertThrows(ArithmeticException::class.java) { Money(Long.MAX_VALUE) * 2 }
+        assertThrows(ArithmeticException::class.java) { Money(Long.MIN_VALUE) * 2 }
+        assertThrows(ArithmeticException::class.java) { Money(Long.MAX_VALUE / 2 + 1) * 2 }
+    }
 }

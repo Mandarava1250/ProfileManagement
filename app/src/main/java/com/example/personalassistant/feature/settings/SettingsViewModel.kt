@@ -7,6 +7,7 @@ import com.example.personalassistant.core.backup.crypto.BackupEncryptionMode
 import com.example.personalassistant.core.backup.crypto.BackupPassphraseStore
 import com.example.personalassistant.core.backup.di.BackupWorkerScheduler
 import com.example.personalassistant.core.backup.exporter.BackupExporter
+import com.example.personalassistant.core.backup.model.BackupLimits
 import com.example.personalassistant.core.backup.importer.BackupImporter
 import com.example.personalassistant.core.backup.model.BackupResult
 import com.example.personalassistant.core.backup.serializer.BackupSerializer
@@ -468,7 +469,8 @@ class SettingsViewModel @Inject constructor(
             "已清除全部数据，建议重启 App 让闹钟缓存失效"
         } else {
             "部分步骤失败：db=${report.databaseCleared} ds=${report.datastoreCleared} " +
-                "att=${report.attachmentsCleared} avt=${report.avatarsCleared}"
+                "att=${report.attachmentsCleared} avt=${report.avatarsCleared} " +
+                "avtFail=${report.avatarDeleteFailures}"
         }
     }
 
@@ -498,7 +500,17 @@ class SettingsViewModel @Inject constructor(
             when (result) {
                 is BackupResult.Success -> {
                     repository.setLastBackupAt(System.currentTimeMillis())
-                    _statusMessage.value = "备份成功（${payload.totalRecordCount} 条记录）"
+                    // ⚠️ 导出成功**不等于内容完整** —— 超限被跳过的大附件必须说给用户听，
+                    // 否则他换机恢复后才发现附件没了，还会以为备份是全的。
+                    val skipped = result.value.skippedAttachments
+                    val recordCount = payload.totalRecordCount
+                    val skippedCount = skipped.size
+                    val limitText = BackupLimits.describeBytes(BackupLimits.MAX_ATTACHMENT_BYTES)
+                    _statusMessage.value = if (skipped.isEmpty()) {
+                        "备份成功（$recordCount 条记录）"
+                    } else {
+                        "备份成功（$recordCount 条记录），但有 $skippedCount 个附件超过 $limitText，未包含在备份中。可单独分享这些大文件。"
+                    }
                     onComplete(true)
                 }
                 is BackupResult.Failure -> {

@@ -45,13 +45,21 @@ interface EventDao {
     fun observeByDate(date: Long): Flow<List<EventEntity>>
 
     /**
-     * Phase 31：锚点早于 [before] 的**重复事件**
+     * Phase 31：锚点**不晚于** [before] 的**重复事件**
      *
      * 查询层要用它把重复事件展开成「虚拟 occurrence」：
      * 锚点在上个月、但今天正好该发生的重复事件，在 `events` 表里
      * 根本查不到（它的 date 还是上个月）—— 只能靠规则展开。
+     *
+     * ## ⚠️ 为什么是 `<=` 而不是 `<`
+     *
+     * 「锚点正好是这一天」的重复事件，它**自己就是那天的 occurrence**。
+     * 用 `<` 的话它既不在这一路的集合里、又被日视图按「重复事件不直接进结果」滤掉 ——
+     * 两边都没有 → 今天的第一次 occurrence 凭空消失。
+     * 改成 `<=` 让它进这一路，由展开器统一处理：
+     * 规则命中那天就产出一次 occurrence、不命中（BYDAY 不含锚点那天）就不产出。
      */
-    @Query("SELECT * FROM events WHERE rrule IS NOT NULL AND date < :before ORDER BY date ASC")
+    @Query("SELECT * FROM events WHERE rrule IS NOT NULL AND date <= :before ORDER BY date ASC")
     fun observeRecurringBefore(before: Long): Flow<List<EventEntity>>
 
     @Query("SELECT * FROM events WHERE date = :date ORDER BY isAllDay DESC, startTime ASC")
