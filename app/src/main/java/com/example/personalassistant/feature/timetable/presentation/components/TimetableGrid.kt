@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -258,8 +259,16 @@ private fun DayColumn(
     // 记的是**块对象**而不是「第几个」—— 位置会随列表增删漂移，
     // 一漂菜单就开到别的块上，用户会以为点错了。
     var menuSlot by remember { mutableStateOf<Slot?>(null) }
-    Box(modifier = modifier) {
-        slots.forEach { slot ->
+    // Phase 31 第五批：同一时段重叠的块并列宽度，避免后画的盖住先画的。
+    //
+    // 算式放在 [assignSlotColumns]（纯函数，JVM 单测可直接覆盖）。
+    val columns = remember(slots) {
+        assignSlotColumns(slots.map { SlotInterval(it.session.startTime, it.session.endTime) })
+    }
+    BoxWithConstraints(modifier = modifier) {
+        val dayWidth = maxWidth
+        slots.forEachIndexed { slotIndex, slot ->
+            val column = columns[slotIndex]
             val course = slot.course
             val session = slot.session
             // 算式走 courseSlot()，跟 JVM 单测用的是同一份实现。
@@ -287,7 +296,12 @@ private fun DayColumn(
             }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    // Phase 31 第五批：宽度按分栏结果缩、横向偏移到自己那栏。
+                    //
+                    // 之前这里是 `.fillMaxWidth()` —— 每个块都满宽，
+                    // 同时段的两门课后画的完全盖住先画的，被盖的那个点不到。
+                    .width(dayWidth / column.total)
+                    .offset(x = dayWidth * column.index / column.total)
                     .height(heightDp)
                     // Phase 26 修存量 bug：这里原来是 `.padding(top = topDp)`。
                     //
