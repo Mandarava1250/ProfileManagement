@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.mapper
 
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.feature.calendar.domain.util.projectToDay
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseWithSessionRow
@@ -73,6 +74,51 @@ fun buildDayCourses(
     return (fromJoin + fromMirror)
         .mapNotNull { it.projectToDay(dayOfWeek, weekNumber, date, exceptions, semesterStartDate) }
         .sortedBy { it.startTime }
+}
+
+/**
+ * 逐日投影：算出区间内**每一天**各有几门课。
+ *
+ * ## 为什么要逐日
+ *
+ * 月汇总的课程角标以前是「按星期几分桶 + 用**今天所在的周次**摊到整月」——
+ * 月初在第 3 周、月末在第 8 周时，整个月用的是**同一个周次**，
+ * 跨周月份的角标会不准。
+ *
+ * 这里改成**每天单独投影一次**，周次按**那天**算（[SemesterDateResolver.weekNumberOf]）——
+ * 与日视图的口径完全一致（同一个 [buildDayCourses]）。
+ *
+ * ## 性能
+ *
+ * 投影只吃已在内存里的数据（课程 / 镜像 / 例外），**不额外查库**。
+ * 一个月 28~31 天 × 几十门课 = 几百次纯内存计算，毫秒级。
+ *
+ * @param dates 要算的日期（每天 00:00 的毫秒时间戳）
+ * @return 日期 → 当天的课程数
+ */
+fun countCoursesPerDay(
+    joinedRows: List<CourseWithSessionRow>,
+    mirroredCourses: List<CourseEntity>,
+    exceptions: List<CourseSessionException> = emptyList(),
+    semesterStartDate: LocalDate? = null,
+    dates: List<Long>,
+): Map<Long, Int> {
+    // 没有当前学期 → 没有任何课程可属于这个月
+    if (semesterStartDate == null) return dates.associateWith { 0 }
+    return dates.associateWith { dateMillis ->
+        val date = SemesterDateResolver.toLocalDate(dateMillis)
+        // 学期开始之前的日期不属于任何一周 → 那天没课
+        val weekNumber = SemesterDateResolver.weekNumberOf(date, semesterStartDate) ?: return@associateWith 0
+        buildDayCourses(
+            joinedRows = joinedRows,
+            mirroredCourses = mirroredCourses,
+            dayOfWeek = date.dayOfWeek.value,
+            weekNumber = weekNumber,
+            date = date,
+            exceptions = exceptions,
+            semesterStartDate = semesterStartDate,
+        ).size
+    }
 }
 
 /**
