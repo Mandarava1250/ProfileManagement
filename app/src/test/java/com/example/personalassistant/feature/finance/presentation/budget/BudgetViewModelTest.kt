@@ -72,7 +72,6 @@ class BudgetViewModelTest {
             financeDisplayRepository = displayRepo,
             // Phase 30 记账改造：分类预算
             observeCategoryBudgetProgress = ObserveCategoryBudgetProgressUseCase(repo),
-            observeCategories = ObserveCategoriesUseCase(repo),
             setCategoryBudget = SetCategoryBudgetUseCase(repo),
             categoryBudgetSettings = FakeCategoryBudgetSettings(),
         )

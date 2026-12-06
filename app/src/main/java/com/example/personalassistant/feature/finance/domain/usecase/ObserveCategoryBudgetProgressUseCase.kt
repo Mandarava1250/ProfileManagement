@@ -10,13 +10,17 @@ import javax.inject.Inject
 /**
  * 观察某月的**分类预算进度**（Phase 30 记账改造 · 分类预算）
  *
- * 输出 = 该月设了预算的分类，每个分类一行「已花 / 预算」。
+ * 输出 = 该月**全量支出分类**，每个分类一行「已花 / 预算」。
  *
- * ## 为什么只列「设了预算」的分类
+ * ## 为什么是「全量支出分类」而不是「设了预算的分类」（Phase 32 G1）
  *
- * 用户没设预算的分类不该出现在这里 —— 那等于凭空多出一堆「餐饮 0 元」的空行，
- * 看起来像 bug 而不是功能。（要新建预算时，UI 层用
- * `FinanceRepository.observeCategoriesByType(EXPENSE)` 拿全量支出分类。）
+ * 以前这里只输出**设了额度**的分类（[CategoryBudgetProgress.budgetAmount] 非空的那批）。
+ * 上层拿这个列表去和「全量支出分类」做 map，凡是没匹配上的就取 `?: 0L` 当已花 ——
+ * 于是**用户实际花了 300 元的分类，预算页显示「已花 ¥0.00」**。
+ *
+ * 那不是「没设额度」的语义，是**数据缺失被静默补成 0**：用户看到的是一份失真的账。
+ * 所以这里改成：**以全量支出分类为基底**，每个分类都带上真实的已花金额；
+ * 设了额度的再额外带上额度（[CategoryBudgetProgress.budgetAmount] 为 null = 没设额度）。
  *
  * ## 「已花」的口径
  *
@@ -43,13 +47,17 @@ class ObserveCategoryBudgetProgressUseCase @Inject constructor(
             financeRepository.observeExpenseByCategory(yearMonth),
             financeRepository.observeCategoriesByType(TransactionType.EXPENSE),
         ) { budgets, spentByCategory, expenseCategories ->
-            val nameById = expenseCategories.associate { it.id to it.name }
-            budgets.map { budget ->
+            // 额度按分类 id 建索引：同一分类同一月只有一行（表上有 UNIQUE 约束）
+            val budgetByCategoryId = budgets.associateBy { it.categoryId }
+            // 基底 = 全量支出分类（收入/转账分类不给设额度 —— 那不叫「花」）
+            expenseCategories.map { category ->
                 CategoryBudgetProgress(
-                    categoryId = budget.categoryId,
-                    categoryName = nameById[budget.categoryId].orEmpty(),
-                    budgetAmount = budget.amount,
-                    spentAmount = spentByCategory[budget.categoryId] ?: 0L,
+                    categoryId = category.id,
+                    categoryName = category.name,
+                    // 没设额度 = null（不是 0 元 —— 0 在 SetCategoryBudgetUseCase 里表示「清除」）
+                    budgetAmount = budgetByCategoryId[category.id]?.amount,
+                    // 已花是**真实值**：这个分类本月确实花了多少
+                    spentAmount = spentByCategory[category.id] ?: 0L,
                 )
             }
         }

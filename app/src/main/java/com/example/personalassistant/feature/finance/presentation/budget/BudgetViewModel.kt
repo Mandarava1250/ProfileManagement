@@ -10,11 +10,9 @@ import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
-import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryBudgetSettings
 import com.example.personalassistant.feature.finance.domain.repository.FinanceDisplayRepository
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveAllBudgetsUseCase
-import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoryBudgetProgressUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.SetCategoryBudgetUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.SetMonthlyBudgetUseCase
@@ -68,7 +66,6 @@ class BudgetViewModel @Inject constructor(
     private val financeDisplayRepository: FinanceDisplayRepository,
     // Phase 30 记账改造：分类预算
     private val observeCategoryBudgetProgress: ObserveCategoryBudgetProgressUseCase,
-    private val observeCategories: ObserveCategoriesUseCase,
     private val setCategoryBudget: SetCategoryBudgetUseCase,
     private val categoryBudgetSettings: CategoryBudgetSettings,
 ) : ViewModel() {
@@ -183,23 +180,30 @@ class BudgetViewModel @Inject constructor(
      * 分类预算行（开关关时是**空列表**）
      *
      * 每一行 = 一个**支出**分类（收入/转账分类不给设预算 —— 那不叫「花」）。
+     *
+     * ## Phase 32 G1：行**直接**来自进度用例的输出
+     *
+     * 用例已经输出「当月全量支出分类 + 真实已花 + 可选额度」，
+     * 所以这里**不再**另外拉一份全量分类去 map —— 那次 map 的匹配不上就是
+     * 「已花 0 元」（用户看到的失真账）。要显示哪些分类，由用例说了算。
      */
     val categoryBudgetRows: StateFlow<List<CategoryBudgetRow>> = combine(
         categoryBudgetEnabled,
-        observeCategories.byType(TransactionType.EXPENSE),
         yearMonth.flatMapLatest { ym -> observeCategoryBudgetProgress(ym) },
         _categoryBudgetDrafts,
-    ) { enabled, categories, progress, drafts ->
+    ) { enabled, progress, drafts ->
         if (!enabled) return@combine emptyList()
-        val progressById = progress.associateBy { it.categoryId }
-        categories.map { category ->
-            val p = progressById[category.id]
+        progress.map { p ->
             CategoryBudgetRow(
-                categoryId = category.id,
-                categoryName = category.name,
-                amountText = drafts[category.id] ?: p?.budgetAmount?.let { formatAmount(centsToYuan(it)) }.orEmpty(),
-                spentAmount = centsToYuan(p?.spentAmount ?: 0L),
-                budgetAmount = p?.budgetAmount?.let { centsToYuan(it) },
+                categoryId = p.categoryId,
+                categoryName = p.categoryName,
+                // 草稿优先（用户正在改的值）；没动过 → 显示已存的额度；没设额度 → 空
+                amountText = drafts[p.categoryId]
+                    ?: p.budgetAmount?.let { formatAmount(centsToYuan(it)) }.orEmpty(),
+                // 已花是**真实值**（分 → 元）
+                spentAmount = centsToYuan(p.spentAmount),
+                // null = 没设额度（不是 0 元）
+                budgetAmount = p.budgetAmount?.let { centsToYuan(it) },
             )
         }
     }.stateIn(
