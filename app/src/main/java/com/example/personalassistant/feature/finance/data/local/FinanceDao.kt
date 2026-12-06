@@ -841,6 +841,21 @@ interface FinanceDao {
     @Query("DELETE FROM monthly_budgets WHERE accountId = :accountId")
     suspend fun deleteBudgetsByAccount(accountId: Long): Int
 
+    /**
+     * Phase 32 G5：删账户时清分类预算
+     *
+     * `category_budgets` 上有复合外键 `(accountId, categoryId) → categories(accountId, id)`
+     * 且带 ON DELETE CASCADE —— 正常删分类时会连带清掉预算行。
+     *
+     * 但**导入 / 重置路径会临时关掉外键检查**（`PRAGMA foreign_keys = OFF`），
+     * 那条路径下 CASCADE 不触发，分类预算就会变成孤儿行：
+     * accountId 指向已不存在的账户，UI 永远看不到、也删不掉。
+     *
+     * 所以这里显式删一次，与上面几张表保持一致 —— 不把清理寄托在 CASCADE 上。
+     */
+    @Query("DELETE FROM category_budgets WHERE accountId = :accountId")
+    suspend fun deleteCategoryBudgetsByAccount(accountId: Long): Int
+
     @Query("DELETE FROM daily_pools WHERE accountId = :accountId")
     suspend fun deleteDailyPoolsByAccount(accountId: Long): Int
 

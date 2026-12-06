@@ -120,6 +120,13 @@ class AccountRepositoryImpl @Inject constructor(
         // （accountId 指向已不存在的账户，UI 永远看不到也删不掉）。
         financeDao.deleteCoinPoolSettlementsByAccount(accountId)
 
+        // Phase 32 G5：分类预算同理 —— `category_budgets` 的复合外键
+        // `(accountId, categoryId) → categories(accountId, id)` 带 ON DELETE CASCADE，
+        // 正常删分类时会连带清掉；但导入 / 重置路径会临时关掉外键检查，
+        // 那条路径下 CASCADE 不触发，分类预算就会变成孤儿行
+        // （accountId 指向已不存在的账户，UI 永远看不到也删不掉）。
+        financeDao.deleteCategoryBudgetsByAccount(accountId)
+
         // Phase 4：账户头像文件也要跟着清，否则删完账户会在 filesDir/avatars 里
         // 留下永久孤儿（没有任何行引用它，UI 也再看不到，无法通过任何入口删掉）。
         // 放在删行**之前**取 avatarUri：删完行就查不到这个值了。
