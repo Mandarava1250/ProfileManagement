@@ -3,7 +3,11 @@ package com.example.personalassistant.feature.me.data.mapper
 import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.me.domain.model.StudentProfile
+import android.util.Log
 import kotlinx.serialization.json.Json
+
+/** 日志 TAG */
+private const val TAG = "StudentProfileMappers"
 
 /**
  * 解析 GPA 规则 JSON；空串 / null → 默认 4.0 制
@@ -16,7 +20,14 @@ import kotlinx.serialization.json.Json
 private fun parseGpaRule(json: String?): GpaRule = if (json.isNullOrBlank()) {
     GpaRule.DEFAULT
 } else {
-    runCatching { Json.decodeFromString<GpaRule>(json) }.getOrDefault(GpaRule.DEFAULT)
+    // Phase 32 G8：解析失败**不再静默**。
+    //
+    // 用户在 GPA 规则页辛辛苦苦配的百分制→绩点换算表，一旦因为 JSON 损坏
+    // 而悄悄回落到 4.0 制，他看到的 GPA 全变了，却完全找不到原因。
+    // 至少要留下一条痕迹 —— 静默回落是这个功能最坏的失败方式。
+    runCatching { Json.decodeFromString<GpaRule>(json) }
+        .onFailure { Log.w(TAG, "GPA 规则 JSON 解析失败，回落到默认规则（用户自定义的规则已丢失）", it) }
+        .getOrDefault(GpaRule.DEFAULT)
 }
 
 private fun encodeGpaRule(rule: GpaRule): String =
