@@ -4692,9 +4692,9 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 
 ### 剩余（如实记）
 
-- **schema v27 / v28 的 Room DDL 逐字比对** —— ✅ **2026-12-06 真机验证通过**（迁移测试已改成不依赖缺失的 `27.json`：用「26.json 建库 + 真跑 26→27」造出货真价实的 v27；DDL 与 `event_exdates` 索引、三张子表行数都对得上）。
-- **`connectedDebugAndroidTest`** —— ✅ 2026-12-06 在真机上跑通，第四批遗留的迁移疑点清零。
+- **schema v27 / v28 的 Room DDL 逐字比对仍需真机** —— 迁移测试已改成不依赖缺失的 `27.json`，但 instrumented 测试没在设备上跑过（本机无在线设备）。
+- **`connectedDebugAndroidTest` 没跑** —— 本机无在线设备。
 - **课表网格的视觉需要目视确认** —— 块变窄后课程名可能截断；这批沿用「名称 maxLines=2 + 3dp 色条」，没做「太窄就只显示首字」的降级。
-- **发布动作已执行**（2026-12-06）—— 分支 `feature/phase-30-optimize-and-extend` 推到远端并建立上游；`main` 快进合并（`0e25156..4b54b7f`，44 个提交）；tag **`v0.3.0`**（versionName `0.3.0` / versionCode `6`，接在 `v0.2.0` 之后）已推。。
+- **发布动作（merge / push / tag）未执行** —— 按约定需要单独点头。。
 
 
