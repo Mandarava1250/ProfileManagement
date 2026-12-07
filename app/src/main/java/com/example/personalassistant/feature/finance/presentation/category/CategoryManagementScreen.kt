@@ -42,7 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.presentation.components.ColorPickerSheet
 import com.example.personalassistant.feature.finance.presentation.components.IconPickerSheet
@@ -73,12 +73,12 @@ fun CategoryManagementScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showAddDialog by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<Category?>(null) }
-    var iconEditingFor by remember { mutableStateOf<Category?>(null) }
-    var renameTarget by remember { mutableStateOf<Category?>(null) }
-    var colorEditingFor by remember { mutableStateOf<Category?>(null) }
+    var pendingDelete by remember { mutableStateOf<FinanceCategory?>(null) }
+    var iconEditingFor by remember { mutableStateOf<FinanceCategory?>(null) }
+    var renameTarget by remember { mutableStateOf<FinanceCategory?>(null) }
+    var colorEditingFor by remember { mutableStateOf<FinanceCategory?>(null) }
     // Phase 30 记账改造：合并的源分类
-    var mergeSourceFor by remember { mutableStateOf<Category?>(null) }
+    var mergeSourceFor by remember { mutableStateOf<FinanceCategory?>(null) }
 
     LaunchedEffect(feedback) {
         feedback?.let { fb ->
@@ -107,7 +107,7 @@ fun CategoryManagementScreen(
     // ⚠️ 拖拽**结束后**也继续用 localOrder，直到数据库把新顺序送回来。
     // 否则松手那一瞬间画面会「闪回」旧顺序（数据库写入是异步的）——
     // 清单侧的任务列表用 VM 持有 localOrder 解决同一个问题，这里同理。
-    val visibleCategories: List<Category> = if (localOrder.isEmpty()) {
+    val visibleCategories: List<FinanceCategory> = if (localOrder.isEmpty()) {
         categories
     } else {
         localOrder.mapNotNull { byId[it] }
@@ -125,7 +125,7 @@ fun CategoryManagementScreen(
         listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.size ?: 0
     }
 
-    val onRowDragStart: (Category) -> Unit = { cat ->
+    val onRowDragStart: (FinanceCategory) -> Unit = { cat ->
         draggingId = cat.id
         dragOffsetY = 0f
         localOrder = categories.map { it.id }

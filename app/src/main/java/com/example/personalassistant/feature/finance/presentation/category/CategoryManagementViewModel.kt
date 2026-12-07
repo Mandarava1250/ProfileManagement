@@ -2,7 +2,7 @@ package com.example.personalassistant.feature.finance.presentation.category
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
@@ -51,7 +51,7 @@ class CategoryManagementViewModel @Inject constructor(
 ) : ViewModel() {
 
     /** 全部分类 */
-    val categories: StateFlow<List<Category>> = observeCategories.all()
+    val categories: StateFlow<List<FinanceCategory>> = observeCategories.all()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -77,21 +77,21 @@ class CategoryManagementViewModel @Inject constructor(
         addCategory(name, type, iconName = "Category", color = 0xFF6750A4.toInt())
     }
 
-    fun deleteCategory(category: Category) {
+    fun deleteCategory(category: FinanceCategory) {
         process(Intent.DeleteCategory(category))
     }
 
-    fun setIcon(category: Category, iconName: String) {
+    fun setIcon(category: FinanceCategory, iconName: String) {
         process(Intent.SetIcon(category, iconName))
     }
 
     /** C-A：重命名 */
-    fun rename(category: Category, newName: String) {
+    fun rename(category: FinanceCategory, newName: String) {
         process(Intent.Rename(category, newName))
     }
 
     /** C-A：改颜色 */
-    fun changeColor(category: Category, color: Int) {
+    fun changeColor(category: FinanceCategory, color: Int) {
         process(Intent.ChangeColor(category, color))
     }
 
@@ -100,7 +100,7 @@ class CategoryManagementViewModel @Inject constructor(
      *
      * @param renameTargetToSource 是否把目标分类改名成源的名字（默认 false = 保持目标名）
      */
-    fun mergeCategory(source: Category, target: Category, renameTargetToSource: Boolean = false) {
+    fun mergeCategory(source: FinanceCategory, target: FinanceCategory, renameTargetToSource: Boolean = false) {
         process(Intent.MergeCategory(source, target, renameTargetToSource))
     }
 
@@ -120,7 +120,7 @@ class CategoryManagementViewModel @Inject constructor(
             is Intent.AddCategory -> viewModelScope.launch {
                 runCatching {
                     upsertCategory(
-                        Category(
+                        FinanceCategory(
                             id = 0L,
                             name = intent.name.trim(),
                             type = intent.type,
@@ -228,7 +228,7 @@ class CategoryManagementViewModel @Inject constructor(
      */
     private fun mergeRejectionMessage(
         e: CategoryMergeNotAllowedException,
-        source: Category,
+        source: FinanceCategory,
     ): String = when (e.reason) {
         CategoryMergeNotAllowedException.Reason.SAME_CATEGORY ->
             "不能把分类合并到它自己"
@@ -252,13 +252,13 @@ class CategoryManagementViewModel @Inject constructor(
             val iconName: String,
             val color: Int,
         ) : Intent
-        data class DeleteCategory(val category: Category) : Intent
-        data class SetIcon(val category: Category, val iconName: String) : Intent
-        data class Rename(val category: Category, val newName: String) : Intent
-        data class ChangeColor(val category: Category, val color: Int) : Intent
+        data class DeleteCategory(val category: FinanceCategory) : Intent
+        data class SetIcon(val category: FinanceCategory, val iconName: String) : Intent
+        data class Rename(val category: FinanceCategory, val newName: String) : Intent
+        data class ChangeColor(val category: FinanceCategory, val color: Int) : Intent
         data class MergeCategory(
-            val source: Category,
-            val target: Category,
+            val source: FinanceCategory,
+            val target: FinanceCategory,
             val renameTargetToSource: Boolean,
         ) : Intent
         data class ReorderCategories(

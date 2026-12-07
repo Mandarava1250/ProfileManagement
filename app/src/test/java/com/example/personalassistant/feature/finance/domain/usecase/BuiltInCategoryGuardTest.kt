@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
 import kotlinx.coroutines.flow.first
@@ -40,7 +40,7 @@ class BuiltInCategoryGuardTest {
     @Test
     fun `删除内置分类被拒绝`() = runTest {
         val id = repo.upsertCategory(
-            Category(
+            FinanceCategory(
                 id = 0L,
                 name = "餐饮",
                 type = TransactionType.EXPENSE,
@@ -63,7 +63,7 @@ class BuiltInCategoryGuardTest {
     @Test
     fun `删除非内置分类正常`() = runTest {
         val id = repo.upsertCategory(
-            Category(
+            FinanceCategory(
                 id = 0L,
                 name = "奶茶",
                 type = TransactionType.EXPENSE,
@@ -83,7 +83,7 @@ class BuiltInCategoryGuardTest {
         // 删除这边是同一件事（内置分类不可被移除）——
         // 两处都指向 isDefault，不该各讲一套。
         val id = repo.upsertCategory(
-            Category(
+            FinanceCategory(
                 id = 0L,
                 name = "交通",
                 type = TransactionType.EXPENSE,

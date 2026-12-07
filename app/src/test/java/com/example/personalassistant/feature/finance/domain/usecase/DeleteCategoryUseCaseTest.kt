@@ -2,7 +2,7 @@ package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import kotlinx.coroutines.flow.first
@@ -35,7 +35,7 @@ class DeleteCategoryUseCaseTest {
     @Test
     fun `delete unused category returns success`() = runTest {
         val id = repo.upsertCategory(
-            Category(id = 0L, name = "餐饮", type = TransactionType.EXPENSE)
+            FinanceCategory(id = 0L, name = "餐饮", type = TransactionType.EXPENSE)
         )
         val result = useCase(id)
         assertTrue(result.isSuccess)
@@ -45,7 +45,7 @@ class DeleteCategoryUseCaseTest {
     @Test
     fun `delete category with transactions returns CategoryInUseException`() = runTest {
         val id = repo.upsertCategory(
-            Category(id = 0L, name = "餐饮", type = TransactionType.EXPENSE)
+            FinanceCategory(id = 0L, name = "餐饮", type = TransactionType.EXPENSE)
         )
         // 关联一笔交易
         repo.addTransaction(

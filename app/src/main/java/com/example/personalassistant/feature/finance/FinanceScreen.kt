@@ -67,7 +67,7 @@ import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
 import com.example.personalassistant.feature.finance.domain.model.BudgetSummaryTotals
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingResult
@@ -715,7 +715,7 @@ private fun FinanceContent(
 @Composable
 private fun DaySection(
     day: DayGroup,
-    categoryById: Map<Long, Category>,
+    categoryById: Map<Long, FinanceCategory>,
     /** 转账行用（accountId → 账户名）；普通收支行用不到 */
     accountNameById: Map<Long, String> = emptyMap(),
     onTransactionClick: (Transaction) -> Unit,

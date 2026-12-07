@@ -7,7 +7,7 @@ package com.example.personalassistant.feature.task.domain.model
  *
  * Phase 4a 设计取舍：
  * - [ByCategory] 用 String（category 名）而不是 Long id —— 因为 [Task.category] 本身就是 String?，
- *   现有 DB schema（v2）已落库 category 文本。Phase 5 若要 Category 表外键，再升级到 Long id。
+ *   现有 DB schema（v2）已落库 category 文本。Phase 5 若要 FinanceCategory 表外键，再升级到 Long id。
  *
  * Phase 6c 演化（双轨制）：
  * - 旧 [TaskFilter] 不删，继续作为「TaskFilterBar / 老 ViewModel」的入参类型

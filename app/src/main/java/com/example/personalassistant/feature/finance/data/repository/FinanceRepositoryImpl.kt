@@ -20,7 +20,7 @@ import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.finance.domain.model.AccountBalanceSum
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettlement
@@ -349,7 +349,7 @@ class FinanceRepositoryImpl @Inject constructor(
 
     // ===================== 分类 =====================
 
-    override fun observeCategories(): Flow<List<Category>> =
+    override fun observeCategories(): Flow<List<FinanceCategory>> =
         accountIdFlow.flatMapLatest { accountId ->
             financeDao.observeAllCategories(accountId)
         }.map { list ->
@@ -363,25 +363,25 @@ class FinanceRepositoryImpl @Inject constructor(
                 .map { it.toDomain() }
         }
 
-    override fun observeCategoriesByType(type: TransactionType): Flow<List<Category>> =
+    override fun observeCategoriesByType(type: TransactionType): Flow<List<FinanceCategory>> =
         accountIdFlow.flatMapLatest { accountId ->
             financeDao.observeCategoriesByType(accountId, type.storageValue)
         }.map { list -> list.map { it.toDomain() } }
 
-    override fun searchCategories(keyword: String): Flow<List<Category>> =
+    override fun searchCategories(keyword: String): Flow<List<FinanceCategory>> =
         accountIdFlow.flatMapLatest { accountId ->
             financeDao.searchCategories(accountId, LikeEscape.contains(keyword))
         }.map { list -> list.map { it.toDomain() } }
 
     // 指定账户的版本：不走 accountIdFlow —— 调用方已经点名了账户，
     // 再套一层「跟随当前账户」会把语义搅乱（指定 A 账却搜出 B 账的分类）。
-    override fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>> =
+    override fun searchCategories(accountId: Long, keyword: String): Flow<List<FinanceCategory>> =
         financeDao.searchCategories(accountId, LikeEscape.contains(keyword))
             .map { list -> list.map { it.toDomain() } }
 
-    override suspend fun upsertCategory(category: Category): Long = withContext(dispatcher) {
+    override suspend fun upsertCategory(category: FinanceCategory): Long = withContext(dispatcher) {
         val accountId = awaitAccountId()
-        // domain Category 不带 accountId（对 UI 透明），归属在这里注入
+        // domain FinanceCategory 不带 accountId（对 UI 透明），归属在这里注入
         financeDao.insertCategory(category.toEntity().copy(accountId = accountId))
     }
 

@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -34,13 +34,13 @@ class UpsertCategoryUseCaseTest {
     @Test
     fun `blank name is rejected`() = runTest {
         try {
-            useCase(Category(name = "", type = TransactionType.EXPENSE))
+            useCase(FinanceCategory(name = "", type = TransactionType.EXPENSE))
             fail("Expected IllegalArgumentException for empty name")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!.contains("分类名"))
         }
         try {
-            useCase(Category(name = "   ", type = TransactionType.EXPENSE))
+            useCase(FinanceCategory(name = "   ", type = TransactionType.EXPENSE))
             fail("Expected IllegalArgumentException for whitespace name")
         } catch (e: IllegalArgumentException) {
             // expected
@@ -50,7 +50,7 @@ class UpsertCategoryUseCaseTest {
     @Test
     fun `id zero means insert and returns new positive id`() = runTest {
         val id = useCase(
-            Category(
+            FinanceCategory(
                 id = 0L,
                 name = "餐饮",
                 type = TransactionType.EXPENSE,
@@ -64,16 +64,16 @@ class UpsertCategoryUseCaseTest {
 
     @Test
     fun `name is trimmed before persistence`() = runTest {
-        useCase(Category(id = 0L, name = "  餐饮  ", type = TransactionType.EXPENSE))
+        useCase(FinanceCategory(id = 0L, name = "  餐饮  ", type = TransactionType.EXPENSE))
         val list = repo.observeCategories().first()
         assertEquals("餐饮", list[0].name)
     }
 
     @Test
     fun `id positive means update and keeps same id`() = runTest {
-        val firstId = useCase(Category(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
+        val firstId = useCase(FinanceCategory(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
         val secondId = useCase(
-            Category(
+            FinanceCategory(
                 id = firstId,
                 name = "吃饭",
                 type = TransactionType.EXPENSE,
@@ -88,7 +88,7 @@ class UpsertCategoryUseCaseTest {
 
     @Test
     fun `income category can be persisted`() = runTest {
-        useCase(Category(id = 0L, name = "工资", type = TransactionType.INCOME))
+        useCase(FinanceCategory(id = 0L, name = "工资", type = TransactionType.INCOME))
         val list = repo.observeCategoriesByType(TransactionType.INCOME).first()
         assertEquals(1, list.size)
         assertEquals(TransactionType.INCOME, list[0].type)

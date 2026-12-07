@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -38,7 +38,7 @@ class ImportTransactionsUseCaseTest {
 
     private suspend fun seedCategory(): Long {
         return upsertCategory(
-            Category(
+            FinanceCategory(
                 name = "测试分类",
                 type = TransactionType.EXPENSE,
                 iconName = "Restaurant",

@@ -27,7 +27,7 @@ import com.example.personalassistant.core.ui.components.ensureBarContrast
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.LocalAppColors
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.presentation.util.FinanceDateUtils
@@ -62,7 +62,7 @@ import com.example.personalassistant.feature.finance.presentation.util.MoneyForm
 @Composable
 fun TransactionRow(
     transaction: Transaction,
-    category: Category?,
+    category: FinanceCategory?,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     /** 转账对方账户名（Phase 5）；null 时降级为不显示“自/至”部分 */

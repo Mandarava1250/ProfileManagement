@@ -39,7 +39,7 @@ import com.example.personalassistant.R
 import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.core.utils.AmountParser
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
 
@@ -195,7 +195,7 @@ fun RecurringExpenseSheet(
 @Composable
 private fun RecurringExpenseEditorDialog(
     initial: RecurringExpense?,
-    categories: List<Category>,
+    categories: List<FinanceCategory>,
     onDismiss: () -> Unit,
     onConfirm: (RecurringExpense) -> Unit,
 ) {

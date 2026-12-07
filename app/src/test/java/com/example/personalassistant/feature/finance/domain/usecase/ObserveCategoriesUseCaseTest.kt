@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -32,9 +32,9 @@ class ObserveCategoriesUseCaseTest {
 
     @Test
     fun `all emits full list when no filter`() = runTest {
-        repo.upsertCategory(Category(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
-        repo.upsertCategory(Category(id = 0L, name = "交通", type = TransactionType.EXPENSE))
-        repo.upsertCategory(Category(id = 0L, name = "工资", type = TransactionType.INCOME))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "交通", type = TransactionType.EXPENSE))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "工资", type = TransactionType.INCOME))
 
         val all = useCase.all().first()
         assertEquals(3, all.size)
@@ -42,8 +42,8 @@ class ObserveCategoriesUseCaseTest {
 
     @Test
     fun `byType EXPENSE filters out income categories`() = runTest {
-        repo.upsertCategory(Category(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
-        repo.upsertCategory(Category(id = 0L, name = "工资", type = TransactionType.INCOME))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "工资", type = TransactionType.INCOME))
 
         val expenses = useCase.byType(TransactionType.EXPENSE).first()
         assertEquals(1, expenses.size)
@@ -53,9 +53,9 @@ class ObserveCategoriesUseCaseTest {
 
     @Test
     fun `byType INCOME returns only income categories`() = runTest {
-        repo.upsertCategory(Category(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
-        repo.upsertCategory(Category(id = 0L, name = "工资", type = TransactionType.INCOME))
-        repo.upsertCategory(Category(id = 0L, name = "奖金", type = TransactionType.INCOME))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "餐饮", type = TransactionType.EXPENSE))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "工资", type = TransactionType.INCOME))
+        repo.upsertCategory(FinanceCategory(id = 0L, name = "奖金", type = TransactionType.INCOME))
 
         val income = useCase.byType(TransactionType.INCOME).first()
         assertEquals(2, income.size)

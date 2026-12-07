@@ -14,7 +14,7 @@ import javax.inject.Inject
  * ## 为什么校验放在 Repository 而不是这里
  *
  * 「目标分类与源分类是否同账户」这个判断需要 `accountId`，
- * 而领域模型 [com.example.personalassistant.feature.finance.domain.model.Category]
+ * 而领域模型 [com.example.personalassistant.feature.finance.domain.model.FinanceCategory]
  * **刻意不带** `accountId`（对 UI 透明，见 `FinanceRepositoryImpl` 的类注释）。
  * 所以账户隔离相关的校验只能落在能拿到 `accountId` 的那一层 —— Data 层。
  * UseCase 这里只做「把异常包成 Result」这一件事。

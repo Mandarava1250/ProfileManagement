@@ -2,7 +2,7 @@ package com.example.personalassistant.feature.finance.presentation.recurring
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpensePreview
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
@@ -46,7 +46,7 @@ class RecurringExpenseViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** 支出分类（固定支出一定是支出） */
-    val categories: StateFlow<List<Category>> = observeCategories.byType(TransactionType.EXPENSE)
+    val categories: StateFlow<List<FinanceCategory>> = observeCategories.byType(TransactionType.EXPENSE)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** 校验失败时的提示（null = 没有提示） */

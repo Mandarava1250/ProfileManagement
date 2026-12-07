@@ -9,7 +9,7 @@ package com.example.personalassistant.feature.finance.domain.model
  * - [color] ARGB Int（0xFF6750A4 格式）
  * - [sortOrder] 数字越小越靠前
  */
-data class Category(
+data class FinanceCategory(
     val id: Long = 0L,
     val name: String,
     val type: TransactionType,

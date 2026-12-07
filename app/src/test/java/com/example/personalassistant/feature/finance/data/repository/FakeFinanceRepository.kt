@@ -4,7 +4,7 @@ import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.feature.finance.domain.model.AccountBalanceSum
 import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettlement
@@ -62,7 +62,7 @@ import java.time.ZoneId
  */
 class FakeFinanceRepository : FinanceRepository {
 
-    private val categoriesState = MutableStateFlow<List<Category>>(emptyList())
+    private val categoriesState = MutableStateFlow<List<FinanceCategory>>(emptyList())
     private val transactionsState = MutableStateFlow<List<Transaction>>(emptyList())
     private val budgetsState = MutableStateFlow<List<MonthlyBudget>>(emptyList())
     // Phase 30 记账改造：分类预算
@@ -306,26 +306,26 @@ class FakeFinanceRepository : FinanceRepository {
      * 末尾的 `id` 是稳定兜底：`sortOrder` 相同的行在 SQLite 里相对顺序不保证稳定，
      * 加个 id 兜底让 Fake 的行为可预测（且与「按插入顺序」的老行为一致）。
      */
-    override fun observeCategories(): Flow<List<Category>> =
+    override fun observeCategories(): Flow<List<FinanceCategory>> =
         categoriesState.map { list ->
             list.sortedWith(compareBy({ it.type.ordinal }, { it.sortOrder }, { it.id }))
         }
 
-    override fun observeCategoriesByType(type: TransactionType): Flow<List<Category>> =
+    override fun observeCategoriesByType(type: TransactionType): Flow<List<FinanceCategory>> =
         categoriesState.map { list -> list.filter { it.type == type } }
 
     /** 全局搜索：按分类名子串匹配（去掉调用方包好的 % 通配符） */
-    override fun searchCategories(keyword: String): Flow<List<Category>> =
+    override fun searchCategories(keyword: String): Flow<List<FinanceCategory>> =
         categoriesState.map { list ->
             val needle = LikeEscape.contains(keyword)
             list.filter { LikeEscape.matches(needle, it.name) }
         }
 
     /** Fake 是单账本内存模型，不区分账户 —— 指定账户的版本直接转发。 */
-    override fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>> =
+    override fun searchCategories(accountId: Long, keyword: String): Flow<List<FinanceCategory>> =
         searchCategories(keyword)
 
-    override suspend fun upsertCategory(category: Category): Long {
+    override suspend fun upsertCategory(category: FinanceCategory): Long {
         val list = categoriesState.value
         return if (category.id == 0L) {
             val id = nextCategoryId++
@@ -358,7 +358,7 @@ class FakeFinanceRepository : FinanceRepository {
      * （`categories.id` 跨账户会重复，只按 id 查会拿错账户的分类）。
      * 要在 JVM 里测「跨账户合并被拒」，Fake 就必须能表达「这个分类属于别的账户」。
      *
-     * 做法：单独记一份 `分类 id → 账户 id` 的映射（领域模型 [Category] 不带 accountId）。
+     * 做法：单独记一份 `分类 id → 账户 id` 的映射（领域模型 [FinanceCategory] 不带 accountId）。
      */
     private val categoryAccountById = mutableMapOf<Long, Long>()
 
@@ -374,7 +374,7 @@ class FakeFinanceRepository : FinanceRepository {
         sortOrder: Int = 0,
     ): Long {
         val id = nextCategoryId++
-        categoriesState.value = categoriesState.value + Category(
+        categoriesState.value = categoriesState.value + FinanceCategory(
             id = id,
             name = name,
             type = type,
@@ -485,7 +485,7 @@ class FakeFinanceRepository : FinanceRepository {
     private fun requireMergeCategory(
         id: Long,
         notFoundReason: CategoryMergeNotAllowedException.Reason,
-    ): Category {
+    ): FinanceCategory {
         val category = categoriesState.value.firstOrNull { it.id == id }
             ?: throw CategoryMergeNotAllowedException(notFoundReason, "分类 $id 不存在")
         val owner = categoryAccountById[id] ?: currentAccountId
@@ -814,7 +814,7 @@ class FakeFinanceRepository : FinanceRepository {
         isDefault: Boolean = false,
     ): Long {
         val id = nextCategoryId++
-        categoriesState.value = categoriesState.value + Category(
+        categoriesState.value = categoriesState.value + FinanceCategory(
             id = id,
             name = name,
             type = TransactionType.EXPENSE,
@@ -833,7 +833,7 @@ class FakeFinanceRepository : FinanceRepository {
         sortOrder: Int = 0,
     ): Long {
         val id = nextCategoryId++
-        categoriesState.value = categoriesState.value + Category(
+        categoriesState.value = categoriesState.value + FinanceCategory(
             id = id,
             name = name,
             type = TransactionType.INCOME,

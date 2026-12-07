@@ -20,7 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.presentation.util.IconRegistry
 import com.example.personalassistant.core.ui.theme.onColorFor
 
@@ -32,7 +32,7 @@ import com.example.personalassistant.core.ui.theme.onColorFor
  */
 @Composable
 fun CategoryChip(
-    category: Category,
+    category: FinanceCategory,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -69,7 +69,7 @@ fun CategoryChip(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryChipRow(
-    categories: List<Category>,
+    categories: List<FinanceCategory>,
     selectedId: Long?,
     onSelect: (Long) -> Unit,
     modifier: Modifier = Modifier,

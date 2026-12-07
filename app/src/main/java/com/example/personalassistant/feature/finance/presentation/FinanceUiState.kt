@@ -1,6 +1,6 @@
 package com.example.personalassistant.feature.finance.presentation
 
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.DailyPool
 import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.MonthlyReport
@@ -19,13 +19,13 @@ data class FinanceUiState(
     val dailyPool: DailyPool? = null,
     val monthBudget: MonthlyBudget? = null,
     val monthExpense: Double? = null,
-    val categories: List<Category> = emptyList(),
+    val categories: List<FinanceCategory> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
     val monthReport: MonthlyReport? = null,
     // 注：searchKeyword 7b 从独立的 StateFlow 注入（Kotlin Flow.combine 限 5 个 flow）
 ) {
     /** 按 categoryId 查分类 */
-    val categoryById: Map<Long, Category> by lazy {
+    val categoryById: Map<Long, FinanceCategory> by lazy {
         categories.associateBy { it.id }
     }
 

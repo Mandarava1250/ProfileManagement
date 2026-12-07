@@ -1,6 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import javax.inject.Inject
 
@@ -13,7 +13,7 @@ import javax.inject.Inject
 class UpsertCategoryUseCase @Inject constructor(
     private val repository: FinanceRepository,
 ) {
-    suspend operator fun invoke(category: Category): Long {
+    suspend operator fun invoke(category: FinanceCategory): Long {
         require(category.name.isNotBlank()) { "分类名不能为空" }
         return repository.upsertCategory(category.copy(name = category.name.trim()))
     }

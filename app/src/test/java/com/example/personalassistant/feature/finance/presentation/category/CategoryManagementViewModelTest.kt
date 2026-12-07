@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.presentation.category
 
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteCategoryUseCase
@@ -102,7 +102,7 @@ class CategoryManagementViewModelTest {
 
         vm.deleteCategory(cat)
         advanceUntilIdle()
-        assertTrue("Category should still exist", repo.observeCategories().first().any { it.id == catId })
+        assertTrue("FinanceCategory should still exist", repo.observeCategories().first().any { it.id == catId })
         // 业务上"还能被引用"是 Warning，不是 Error
         val fb = vm.feedback.value
         assertNotNull(fb)
@@ -128,7 +128,7 @@ class CategoryManagementViewModelTest {
     @Test
     fun `categories flow eventually reflects upserts`() = runTest(testDispatcher) {
         advanceUntilIdle()
-        assertEquals(emptyList<Category>(), vm.categories.value)
+        assertEquals(emptyList<FinanceCategory>(), vm.categories.value)
 
         repo.seedExpenseCategory("A")
         advanceUntilIdle()

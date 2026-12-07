@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.R
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.presentation.util.IconRegistry
 import com.example.personalassistant.core.ui.theme.onColorFor
@@ -63,7 +63,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun CategoryRow(
-    category: Category,
+    category: FinanceCategory,
     onDelete: () -> Unit,
     onEditIcon: () -> Unit,
     onRename: () -> Unit,

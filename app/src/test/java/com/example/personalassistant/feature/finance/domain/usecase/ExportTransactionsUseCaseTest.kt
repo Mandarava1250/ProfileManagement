@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -36,7 +36,7 @@ class ExportTransactionsUseCaseTest {
     }
 
     private suspend fun seedCategory(name: String, id: Long? = null): Long {
-        val cat = Category(
+        val cat = FinanceCategory(
             id = id ?: 0L,
             name = name,
             type = TransactionType.EXPENSE,

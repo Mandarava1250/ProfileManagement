@@ -8,7 +8,7 @@ import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.core.storage.AttachmentStore
 import com.example.personalassistant.core.utils.AmountParser
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.usecase.AddTransactionUseCase
@@ -64,7 +64,7 @@ class AddTransactionViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     /** 分类列表：跟随 state.type 变化，自动按当前类型过滤 */
-    val categories: StateFlow<List<Category>> = _state
+    val categories: StateFlow<List<FinanceCategory>> = _state
         .map { it.type }
         .distinctUntilChanged()
         .flatMapLatest { type -> observeCategories.byType(type) }

@@ -6,7 +6,7 @@ import com.example.personalassistant.feature.calendar.data.repository.FakeEventC
 import com.example.personalassistant.feature.calendar.data.repository.FakeHabitRepository
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.globalsearch.domain.model.GlobalSearchHitType
 import com.example.personalassistant.feature.globalsearch.domain.model.GlobalSearchResult
@@ -106,10 +106,10 @@ class GlobalSearchRepositoryTest {
             title = "同花会",
             date = 1_700_000_000_000L,
         )
-        // Finance 需要先有 Category 才能新建 Transaction
+        // Finance 需要先有 FinanceCategory 才能新建 Transaction
         // 这个分类本身也是一条「同花」命中（记账分类那一路）
         val categoryId = financeRepo.upsertCategory(
-            Category(id = 0L, name = "同花", type = TransactionType.EXPENSE, sortOrder = 1)
+            FinanceCategory(id = 0L, name = "同花", type = TransactionType.EXPENSE, sortOrder = 1)
         )
         financeRepo.addTransaction(
             type = TransactionType.EXPENSE,

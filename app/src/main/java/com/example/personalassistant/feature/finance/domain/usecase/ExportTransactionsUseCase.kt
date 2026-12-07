@@ -2,7 +2,7 @@ package com.example.personalassistant.feature.finance.domain.usecase
 
 import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.share.CsvEscape
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import kotlinx.coroutines.flow.first
@@ -54,7 +54,7 @@ class ExportTransactionsUseCase @Inject constructor(
 
     private fun toCsv(
         transactions: List<Transaction>,
-        categories: Map<Long, Category>,
+        categories: Map<Long, FinanceCategory>,
     ): String {
         val header = "date,type,amount,categoryId,categoryName,note,source"
         val rows = transactions.map { tx ->

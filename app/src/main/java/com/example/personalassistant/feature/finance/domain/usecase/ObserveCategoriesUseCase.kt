@@ -1,6 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.usecase
 
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import javax.inject.Inject
@@ -14,7 +14,7 @@ import javax.inject.Inject
 class ObserveCategoriesUseCase @Inject constructor(
     private val repository: FinanceRepository,
 ) {
-    fun all(): kotlinx.coroutines.flow.Flow<List<Category>> = repository.observeCategories()
-    fun byType(type: TransactionType): kotlinx.coroutines.flow.Flow<List<Category>> =
+    fun all(): kotlinx.coroutines.flow.Flow<List<FinanceCategory>> = repository.observeCategories()
+    fun byType(type: TransactionType): kotlinx.coroutines.flow.Flow<List<FinanceCategory>> =
         repository.observeCategoriesByType(type)
 }

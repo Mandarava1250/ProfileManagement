@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.R
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 
 /**
  * Phase 30 记账改造：分类合并对话框。
@@ -42,10 +42,10 @@ import com.example.personalassistant.feature.finance.domain.model.Category
  */
 @Composable
 internal fun MergeCategoryDialog(
-    source: Category,
-    candidates: List<Category>,
+    source: FinanceCategory,
+    candidates: List<FinanceCategory>,
     onDismiss: () -> Unit,
-    onConfirm: (target: Category, renameTargetToSource: Boolean) -> Unit,
+    onConfirm: (target: FinanceCategory, renameTargetToSource: Boolean) -> Unit,
 ) {
     var selectedId by remember { mutableStateOf<Long?>(null) }
     // 默认**保持目标名**（改名是可选动作，不是默认动作）

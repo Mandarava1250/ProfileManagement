@@ -6,7 +6,7 @@ import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.calendar.domain.repository.CalendarRepository
 import com.example.personalassistant.feature.calendar.domain.repository.EventCategoryRepository
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
@@ -218,7 +218,7 @@ private sealed interface SearchBucket {
     data class Habits(val items: List<Habit>) : SearchBucket
     data class TaskLists(val items: List<TaskList>) : SearchBucket
     data class Tags(val items: List<Tag>) : SearchBucket
-    data class FinanceCategories(val items: List<Category>) : SearchBucket
+    data class FinanceCategories(val items: List<FinanceCategory>) : SearchBucket
     data class EventCategories(val items: List<EventCategory>) : SearchBucket
 }
 

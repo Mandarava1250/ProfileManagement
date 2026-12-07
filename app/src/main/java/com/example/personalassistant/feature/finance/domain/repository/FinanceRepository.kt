@@ -1,6 +1,6 @@
 package com.example.personalassistant.feature.finance.domain.repository
 
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.CoinPoolSettlement
@@ -169,10 +169,10 @@ interface FinanceRepository {
     // ===== 分类 =====
 
     /** 全部分类（按 type, sortOrder） */
-    fun observeCategories(): Flow<List<Category>>
+    fun observeCategories(): Flow<List<FinanceCategory>>
 
     /** 按类型过滤的分类 */
-    fun observeCategoriesByType(type: TransactionType): Flow<List<Category>>
+    fun observeCategoriesByType(type: TransactionType): Flow<List<FinanceCategory>>
 
     /**
      * 关键字搜索分类（按分类名模糊匹配，**当前账户**）。
@@ -182,7 +182,7 @@ interface FinanceRepository {
      *
      * @param keyword 已包好 `%...%` 的关键字（与 searchTasks / searchEvents 同款约定）
      */
-    fun searchCategories(keyword: String): Flow<List<Category>>
+    fun searchCategories(keyword: String): Flow<List<FinanceCategory>>
 
     /**
      * 关键字搜索分类（按分类名模糊匹配，**指定账户**）。
@@ -193,14 +193,14 @@ interface FinanceRepository {
      * @param accountId 目标账户 id
      * @param keyword 已包好 `%...%` 的关键字（与 searchTasks / searchEvents 同款约定）
      */
-    fun searchCategories(accountId: Long, keyword: String): Flow<List<Category>>
+    fun searchCategories(accountId: Long, keyword: String): Flow<List<FinanceCategory>>
 
     /**
      * 新增或更新分类（id=0 时新增；id>0 时更新）。
      *
      * 返回落库后的 category id。
      */
-    suspend fun upsertCategory(category: Category): Long
+    suspend fun upsertCategory(category: FinanceCategory): Long
 
     /**
      * 删除分类。

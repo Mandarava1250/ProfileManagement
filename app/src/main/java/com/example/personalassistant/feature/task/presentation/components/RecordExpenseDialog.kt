@@ -19,7 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
 import com.example.personalassistant.feature.task.domain.model.Task
 
@@ -33,7 +33,7 @@ import com.example.personalassistant.feature.task.domain.model.Task
 @Composable
 fun RecordExpenseDialog(
     task: Task,
-    categories: List<Category>,
+    categories: List<FinanceCategory>,
     onConfirm: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {

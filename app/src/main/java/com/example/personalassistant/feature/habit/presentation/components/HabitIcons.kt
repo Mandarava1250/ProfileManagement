@@ -32,9 +32,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
  * 2. **依赖方向**：habit 是叶子模块（只有 calendar 的日历同屏反过来读它的 domain），
  *    让它反向依赖 finance 的**表现层**会把两个 feature 绑死 ——
  *    finance 那边一旦挪动 IconRegistry，习惯页就编译不过。
- * 3. **兜底语义不同**：记账的 fallback 是通用的 Category 图标；
+ * 3. **兜底语义不同**：记账的 fallback 是通用的 FinanceCategory 图标；
  *    习惯的默认是 Star（`habits.iconKey` 的历史默认值就是 "star"），
- *    用 Category 兜底会让老用户看到的图标突然全变了。
+ *    用 FinanceCategory 兜底会让老用户看到的图标突然全变了。
  *
  * ## 为什么必须兜底
  *

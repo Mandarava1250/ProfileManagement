@@ -19,7 +19,7 @@ import com.example.personalassistant.feature.task.domain.model.parseQuickInput
 import com.example.personalassistant.feature.task.domain.model.toExpression
 import com.example.personalassistant.feature.task.domain.model.toSpec
 import com.example.personalassistant.feature.task.presentation.util.DefaultTagPalette
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.task.domain.repository.ChecklistDefaultsRepository
@@ -186,7 +186,7 @@ class ChecklistViewModel @Inject constructor(
     val pendingExpenseTask: StateFlow<Task?> = pendingExpenseTaskState
 
     /** 支出分类（弹窗里让用户选一个）。 */
-    val expenseCategories: StateFlow<List<Category>> = financeRepository
+    val expenseCategories: StateFlow<List<FinanceCategory>> = financeRepository
         .observeCategoriesByType(TransactionType.EXPENSE)
         .stateIn(
             scope = viewModelScope,

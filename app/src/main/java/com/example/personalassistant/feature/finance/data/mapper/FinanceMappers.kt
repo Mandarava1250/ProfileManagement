@@ -7,7 +7,7 @@ import com.example.personalassistant.feature.finance.data.local.DailyPoolEntity
 import com.example.personalassistant.feature.finance.data.local.MonthlyBudgetEntity
 import com.example.personalassistant.feature.finance.data.local.RecurringExpenseEntity
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.CategoryBudget
 import com.example.personalassistant.feature.finance.domain.model.CategoryExpenseSum
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
@@ -59,9 +59,9 @@ internal fun Transaction.toEntity(): TransactionEntity = TransactionEntity(
     linkedTaskId = linkedTaskId,
 )
 
-// ===== Category =====
+// ===== FinanceCategory =====
 
-internal fun CategoryEntity.toDomain(): Category = Category(
+internal fun CategoryEntity.toDomain(): FinanceCategory = FinanceCategory(
     id = id,
     name = name,
     type = TransactionType.fromStorageValue(type),
@@ -71,7 +71,7 @@ internal fun CategoryEntity.toDomain(): Category = Category(
     sortOrder = sortOrder,
 )
 
-internal fun Category.toEntity(): CategoryEntity = CategoryEntity(
+internal fun FinanceCategory.toEntity(): CategoryEntity = CategoryEntity(
     id = id,
     name = name,
     type = type.storageValue,

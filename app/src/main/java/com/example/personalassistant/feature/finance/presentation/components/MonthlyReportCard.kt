@@ -31,7 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.personalassistant.feature.finance.domain.model.Category
+import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.LocalAppColors
@@ -52,14 +52,14 @@ import com.example.personalassistant.core.ui.theme.onColorFor
  *
  * 7b 范围克制：纯 Compose + Canvas，零依赖。
  *
- * @param categoryById 分类 id → Category（用于解析 icon + 颜色）
+ * @param categoryById 分类 id → FinanceCategory（用于解析 icon + 颜色）
  * @param billingRangeText 账期区间副标题（如 "10-15 ~ 11-14"）；null 则不显示
  * @param onDayBucketClick 可选：点击折线上某一天 → 跳明细（7b 暂不接，留接口）
  */
 @Composable
 fun MonthlyReportCard(
     report: MonthlyReport?,
-    categoryById: Map<Long, Category>,
+    categoryById: Map<Long, FinanceCategory>,
     modifier: Modifier = Modifier,
     billingRangeText: String? = null,
 ) {
