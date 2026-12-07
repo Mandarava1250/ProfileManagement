@@ -159,6 +159,15 @@ interface FinanceDao {
     fun observeAllCategories(accountId: Long): Flow<List<CategoryEntity>>
 
     /**
+     * 按名字找**同一组**（同 type）里的分类（Phase 32 C3：给记账侧补重名校验用）
+     *
+     * ⚠️ **必须带 accountId**：分类 id 跨账户重复，只按 id 查会拿错账户的分类。
+     * ⚠️ **必须带 type**：支出组和收入组各自独立 —— 支出有个「餐饮」、收入也有个「餐饮」是正常用法。
+     */
+    @Query("SELECT * FROM categories WHERE accountId = :accountId AND type = :type AND name = :name LIMIT 1")
+    suspend fun getCategoryByName(accountId: Long, type: Int, name: String): CategoryEntity?
+
+    /**
      * 全局搜索：按分类名模糊匹配。
      *
      * ⚠️ **必须带 accountId**：分类 id 跨账户重复（见 [getCategoryById] 的注释），

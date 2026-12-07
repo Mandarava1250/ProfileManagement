@@ -386,6 +386,14 @@ class FinanceRepositoryImpl @Inject constructor(
         financeDao.insertCategory(category.toEntity().copy(accountId = accountId))
     }
 
+    override suspend fun findCategoryByName(
+        type: TransactionType,
+        name: String,
+    ): FinanceCategory? = withContext(dispatcher) {
+        val accountId = awaitAccountId()
+        financeDao.getCategoryByName(accountId, type.storageValue, name)?.toDomain()
+    }
+
     override suspend fun deleteCategory(id: Long): Unit = withContext(dispatcher) {
         val accountId = awaitAccountId()
         // 1. 检查引用数（按账户统计：别的账户引用同一 categoryId 不该挡住本账户删分类）

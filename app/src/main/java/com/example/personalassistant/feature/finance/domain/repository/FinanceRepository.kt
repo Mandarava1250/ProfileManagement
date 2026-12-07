@@ -203,6 +203,13 @@ interface FinanceRepository {
     suspend fun upsertCategory(category: FinanceCategory): Long
 
     /**
+     * 按名字找**同一组**（同 [type]）里的分类（Phase 32 C3）
+     *
+     * 用途：建 / 改分类时的重名校验。找不到返回 null。
+     */
+    suspend fun findCategoryByName(type: TransactionType, name: String): FinanceCategory?
+
+    /**
      * 删除分类。
      *
      * - 若分类下还有交易记录，抛 [CategoryInUseException]

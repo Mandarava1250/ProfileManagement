@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.domain.usecase
 
+import com.example.personalassistant.core.category.CategoryNaming
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 import com.example.personalassistant.feature.calendar.domain.repository.EventCategoryRepository
 import javax.inject.Inject
@@ -15,14 +16,12 @@ class UpsertEventCategoryUseCase @Inject constructor(
     private val repository: EventCategoryRepository,
 ) {
     suspend operator fun invoke(category: EventCategory): Long {
-        val trimmed = category.copy(name = category.name.trim())
-        require(trimmed.name.isNotBlank()) { "分类名不能为空" }
+        // Phase 32 C3：名字规则改走 core/category/CategoryNaming（与记账侧同一份）
+        val trimmed = category.copy(name = CategoryNaming.requireValidName(category.name))
 
         // 重名校验：查找同名分类，若存在且不是自身 id → 拒绝
         val existing = repository.findByName(trimmed.name)
-        if (existing != null && existing.id != trimmed.id) {
-            throw IllegalArgumentException("已存在同名分类：${trimmed.name}")
-        }
+        CategoryNaming.requireUniqueName(trimmed.name, existing?.id, trimmed.id)
 
         return if (trimmed.id == 0L) {
             repository.insert(trimmed)

@@ -1,0 +1,65 @@
+package com.example.personalassistant.core.category
+
+/**
+ * 分类命名的**公共规则**（Phase 32 C3）
+ *
+ * ## 为什么要抽到 core
+ *
+ * App 里有两套能建分类的功能：记账的分类（[com.example.personalassistant.feature.finance.domain.model.FinanceCategory]）
+ * 和日历的分类（`EventCategory`）。它们的领域模型不同、表不同、Repository 不同，
+ * 但「分类叫什么名字」的规则**本来就该是同一套**：
+ *
+ * - 名字不能是空 / 纯空白
+ * - 同一个分组里不能有重名
+ *
+ * 之前两边的规则各写各的，结果是：**日历有重名校验，记账没有** ——
+ * 用户在记账里能建出两个都叫「餐饮」的分类，界面上一片「餐饮」分不清谁是谁。
+ *
+ * 现在规则收敛到这里，谁要用都调同一份，口径不会再漂。
+ *
+ * ## 「同一分组」的含义
+ *
+ * 记账的分类分**支出组**和**收入组**，界面上也是分开显示的 ——
+ * 支出有个「餐饮」、收入也有个「餐饮」，互不干扰，是正常用法。
+ * 所以判重**按组判**，不是全局判。
+ * 日历只有一类分类，等价于「全局唯一」，两边的语义因此一致。
+ */
+object CategoryNaming {
+
+    /**
+     * 规范化并校验分类名。
+     *
+     * @param raw 用户输入的原始名字
+     * @return 去掉首尾空白后的名字
+     * @throws IllegalArgumentException 名字为空或纯空白时抛出
+     */
+    fun requireValidName(raw: String): String {
+        val trimmed = raw.trim()
+        require(trimmed.isNotEmpty()) { "分类名不能为空" }
+        return trimmed
+    }
+
+    /**
+     * 重名校验。
+     *
+     * @param name 规范化后的名字
+     * @param existingId 同名分类的 id；null = 没有同名分类
+     * @param selfId 当前正在保存的分类 id（新建时是 0）
+     * @throws DuplicateCategoryNameException 同名且不是自己时抛出
+     */
+    fun requireUniqueName(name: String, existingId: Long?, selfId: Long) {
+        if (existingId != null && existingId != selfId) {
+            throw DuplicateCategoryNameException(name)
+        }
+    }
+}
+
+/**
+ * 分类重名（同一个分组内已有同名分类）
+ *
+ * 继承 [IllegalArgumentException]：日历那边原来就抛这个，
+ * 换成子类后既统一了类型，又不会破坏调用方既有的 `catch (e: IllegalArgumentException)`。
+ */
+class DuplicateCategoryNameException(
+    val categoryName: String,
+) : IllegalArgumentException("已存在同名分类：$categoryName")
