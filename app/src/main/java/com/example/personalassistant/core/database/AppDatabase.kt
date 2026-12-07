@@ -60,7 +60,7 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 28
+const val APP_DATABASE_VERSION = 29
 
 /**
  * App 主数据库
@@ -172,6 +172,8 @@ const val APP_DATABASE_VERSION = 28
     // courseId 外键 → courses，删课连带删；**刻意不外键 course_sessions** ——
     // 那张表每次保存课程都「全删再全插」，外键过去必成静默的孤儿）。
     // 同时 events 加 linkedCourseId / linkedCourseDate 两列（可空）——「课程 → 日历事件」的幂等键。
+    // v29（Phase 32 B1）：user_profiles 加 categoryBudgetEnabled 一列 —— 分类预算总开关从 DataStore 迁进 Room
+    // （DataStore 的内容不进备份，开关会静默丢失；挪进 Room 后它跟着备份走）。
     version = APP_DATABASE_VERSION,
     exportSchema = true
 )
@@ -237,6 +239,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_25_26,
                 MIGRATION_26_27,
                 MIGRATION_27_28,
+                MIGRATION_28_29,
             )
     }
 }

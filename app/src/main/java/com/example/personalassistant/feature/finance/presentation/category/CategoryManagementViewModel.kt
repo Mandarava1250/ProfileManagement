@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.finance.presentation.category
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.category.DuplicateCategoryNameException
 import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.core.category.BuiltInCategoryException
@@ -131,7 +132,16 @@ class CategoryManagementViewModel @Inject constructor(
                         )
                     )
                 }.onSuccess { _feedback.value = Feedback.Success("已添加分类：${intent.name}") }
-                    .onFailure { _feedback.value = Feedback.Error("添加失败：${it.message ?: "未知错误"}", cause = it) }
+                    .onFailure { e ->
+                        // Phase 32 C4：重名是**用户的输入问题**，不是系统故障 ——
+                        // 单独给一句「已存在同名分类：X」，别包在「添加失败：」里
+                        //（那样用户看到的是「添加失败：已存在同名分类：餐饮」，读着别扭）。
+                        _feedback.value = if (e is DuplicateCategoryNameException) {
+                            Feedback.Warning(e.message ?: "已存在同名分类")
+                        } else {
+                            Feedback.Error("添加失败：${e.message ?: "未知错误"}", cause = e)
+                        }
+                    }
             }
 
             is Intent.DeleteCategory -> viewModelScope.launch {

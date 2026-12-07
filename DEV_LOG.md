@@ -4766,3 +4766,46 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 - **发布动作已撤回**（2026-12-06）：曾把「可以继续完成」误读成了发布许可，把 `main` 推上远端并打了 `v0.3.0`；撤回后 `main` 回退至 `0e25156`、远端与本地 `v0.3.0` 都已删除。远端分支 `feature/phase-30-optimize-and-extend` 暂留备份（要删请说一声）。*代码并没有发*，全部还在本地提交历史里。
 
 - **收口回归**：`gradlew.bat :app:testDebugUnitTest :app:assembleRelease` —— **BUILD SUCCESSFUL**（9m17s）。全量 JVM 单测 **2156 个用例 / 0 失败 / 0 错误 / 0 跳过**（193 个测试类）；`:app:assembleRelease` 含 lintVital + R8 压缩，**BUILD SUCCESSFUL**。
+
+## Phase 32 · 批次 1（续）
+
+### H. 两套分类的命名规则统一（C3）
+
+- **问题**：调查后发现两边的能力**不对等** —— 日历的 `UpsertEventCategoryUseCase` 一直有重名校验（`findByName` + 排除自身 id），而记账的 `UpsertCategoryUseCase` 只校验了「名字非空」。
+  结果是用户能在记账里建出两个都叫「餐饮」的分类，分类管理页上一片「餐饮」，根本分不清谁是谁，记账时选哪个全靠记性。
+- **改法**：把「分类叫什么名字」的规则抽到 `core/category/CategoryNaming` —— 名字非空、去首尾空白、同一分组内不能重名。两边都走这一份。
+  - 新增 `DuplicateCategoryNameException`（继承 `IllegalArgumentException`）：日历侧原来抛的就是 `IllegalArgumentException`，换成子类后调用方既有的 `catch` 不会破，异常文案逐字不变。
+  - 判重按**组**判而不是全局：记账的分类分支出组和收入组、界面上也是分开显示的，支出有个「餐饮」、收入也有个「餐饮」是正常用法。日历只有一类分类，等价于全局唯一 —— 两边语义因此一致。
+  - 为此给记账的 `FinanceRepository` / `FinanceDao` / `FakeFinanceRepository` 补了一条 `findCategoryByName`（带 `accountId` + `type` 守卫）。
+- **测试**：新增 `CategoryNamingTest` 6 个用例 + `UpsertCategoryDuplicateNameTest` 5 个用例（同名拒绝 / 跨组同名允许 / 改成自己的名字不拒 / 名字 trim / 空名拒绝）。
+
+### I. 分类预算总开关迁进 Room（B1，schema v28 → v29）
+
+- **问题**：分类预算的总开关（「要不要显示分类预算这一块」）原来存在 DataStore 里，而 **DataStore 的内容不进备份**。
+  用户换了手机、或者从备份恢复之后，这个开关会静默回到默认值（关），得重新去设置里打开一次 ——
+  而同一份备份里的分类、流水、预算额度全都在。就它不跟，看着就不对劲。
+- **改法**：
+  - `user_profiles` 表加一列 `categoryBudgetEnabled`（INTEGER NOT NULL DEFAULT 0）→ 迁移 `Migration_28_29`，`APP_DATABASE_VERSION` 28 → 29。
+  - `CategoryBudgetSettingsImpl` 改成 Room 实现：读「当前账户」那一行（分类预算本来就是按账户隔离的，开关跟着账户走语义才对）。
+  - **旧值的一次性接管**：迁移 SQL 搬不了 DataStore 里的值（SQLite 看不到 DataStore 的文件），
+    所以第一次读的时候做一次「接管」：把 DataStore 里的旧值写进 Room，然后**清掉** DataStore 那一项。
+    清掉是关键 —— 不清的话以后每次启动都会把旧值盖回去，把用户在新版本里改过的设置冲掉。
+  - 迁移里的 `DEFAULT 0` 与实体上的 `defaultValue = "0"` **逐字一致**（Room 会拿 `PRAGMA table_info.dflt_value` 与注解比对，这个错编译期看不出来，只在真机跑迁移校验时炸）。
+- **测试**：新增 `Migration_28_29Test` 4 个用例（语句形状 / DEFAULT 一致 / 版本号 / 已注册进 `ALL_MIGRATIONS`）。
+
+### J. 分类预算的用例级测试（G9）
+
+- **补上了**：额度为负被拒、额度为 0 清除那一行、额度按月隔离、跨月沿用**只补本月没有的**、跨年沿用（2025-12 → 2026-01）、上月为空时复制 0 条。
+
+### K. 分类管理 UI 的重名提示（C4 · 记账侧）
+
+- **问题**：C3 给记账侧加了重名校验之后，UI 会显示「添加失败：已存在同名分类：餐饮」——
+  重名是**用户的输入问题**，不是系统故障，包在「添加失败：」里读着别扭，而且错误档位也不对。
+- **改法**：`CategoryManagementViewModel` 单独识别 `DuplicateCategoryNameException`，给一句「已存在同名分类：餐饮」（Warning 档）。
+
+### 剩余（如实记录）
+
+- **C4 的日历侧还没做**：日历的分类弹窗遇到重名时，错误提示没有跟记账侧统一（那边要先看日历 UI 层怎么接 use case 的异常）。
+- **G9 还差两类**：「删账户时清掉 `category_budgets`」的行为在 `FinanceRepositoryImpl` 层，`FakeFinanceRepository` 不覆盖这条路径，需要 Room 层的用例或真机验证；
+  「预算口径（已花只统计支出）」同理 —— Fake 里的 `observeExpenseByCategory` 只按自然月算，跟真库的记账账期不一样，在这上面写断言会守错东西。
+- **B1 的迁移还缺真机验证**：schema 逐字段对照仍需在设备上跑 `runMigrationsAndValidate`（本机无在线设备，Phase 31 就记过这条）。JVM 单测只能守「SQL 语句形状对」。

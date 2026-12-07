@@ -70,4 +70,27 @@ data class UserProfileEntity(
     @ColumnInfo(name = "initialBalance", defaultValue = "0")
     @SerialName("initialBalanceCents")
     val initialBalance: Long = 0L,
+
+    /**
+     * 分类预算总开关（Phase 32 B1）——「这个账户要不要显示分类预算」。
+     *
+     * ## 为什么在账户表上
+     *
+     * 分类预算的数据（`category_budgets`）本来就按账户隔离，
+     * 开关跟着同一个账户走，语义才对得上。
+     *
+     * ## 为什么从 DataStore 挪过来
+     *
+     * DataStore 的内容**不进备份** —— 用户换手机或从备份恢复后，
+     * 这个开关会静默回到默认值（关），得重新去设置里打开一次。
+     * 别的设置都跟着备份走，就它不跟，看着就不对劲。
+     *
+     * ## ⚠️ `defaultValue = "0"` 必须与迁移里的 `DEFAULT 0` 逐字一致
+     *
+     * 见 [com.example.personalassistant.core.database.Migration_28_29] 的说明 ——
+     * 写成 `"0.0"` 或不写都会在真机跑迁移校验时被判 schema 不匹配，**编译期看不出来**。
+     */
+    @ColumnInfo(name = "categoryBudgetEnabled", defaultValue = "0")
+    @SerialName("categoryBudgetEnabled")
+    val categoryBudgetEnabled: Boolean = false,
 )

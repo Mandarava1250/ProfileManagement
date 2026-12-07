@@ -36,6 +36,15 @@ interface UserProfileDao {
     @Query("SELECT * FROM user_profiles WHERE id = :id")
     suspend fun getById(id: Long): UserProfileEntity?
 
+    /**
+     * 观察某个账户的行（Phase 32 B1：分类预算开关跟着账户走）
+     *
+     * 用整行而不是单列查询：Room 对单列的 Flow 支持要绕开「行不存在就不发射」的坑，
+     * 整行查询返回 nullable，行不存在时发 null，调用方自己兜默认值。
+     */
+    @Query("SELECT * FROM user_profiles WHERE id = :id")
+    fun observeById(id: Long): Flow<UserProfileEntity?>
+
     /** 账户总数（UI 用于「仅剩 1 个账户时禁删」判断） */
     @Query("SELECT COUNT(*) FROM user_profiles")
     suspend fun count(): Int
@@ -87,4 +96,13 @@ interface UserProfileDao {
      */
     @Query("UPDATE user_profiles SET initialBalance = :balance WHERE id = :id")
     suspend fun updateInitialBalance(id: Long, balance: Long)
+
+    /**
+     * Phase 32 B1：单独更新分类预算总开关。
+     *
+     * 与 [rename] / [updateAvatar] / [updateInitialBalance] 同一取向：
+     * 列级 UPDATE 只动这一列，不用先查后写（那个会覆盖掉中间窗口里别人的改动）。
+     */
+    @Query("UPDATE user_profiles SET categoryBudgetEnabled = :enabled WHERE id = :id")
+    suspend fun updateCategoryBudgetEnabled(id: Long, enabled: Boolean)
 }
