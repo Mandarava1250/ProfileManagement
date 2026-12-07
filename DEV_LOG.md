@@ -4895,3 +4895,54 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 - **G9 的「预算口径」**（分类预算的已花只算支出）那条 SQL 还没单独验：
   `FinanceDaoTest` 里已有 `incomeIsNotCountedAsExpense` 守着 Top 分类汇总那条，
   分类预算的已花走的是另一条口径，需要连设备才能确认。
+
+## Phase 32 · 批次 1（续四）
+
+### P. androidTest **第一次真的在设备上跑起来**
+
+- **镜像挡路**：阿里云三个仓库（public / gradle-plugin / google）对 KSP plugin marker
+  的请求全 502（HEAD 与 GET 都试过，是那个 artifact 整体坏了）。
+  Gradle 一遇到某仓库出错就把**整个仓库**禁用，于是连 UTP 那套 host 依赖也取不到。
+- **实测各源**（KSP marker，`pom` 才是真正的 artifact —— jar 本来就不存在，404 是正常的）：
+
+  | 源 | 结果 |
+  |---|---|
+  | maven.aliyun.com/{public,gradle-plugin,google} | 502 |
+  | repo.huaweicloud.com | 403 |
+  | mirrors.ustc.edu.cn | 404 |
+  | **mirrors.cloud.tencent.com/nexus/repository/maven-public** | **200 ✓** |
+  | repo1.maven.org / plugins.gradle.org | 200（慢，之前超时） |
+
+- **做法**：用 `--init-script` 把腾讯云顶到最前，其余依赖仍走阿里云。
+  不改项目文件（`settings.gradle.kts` 一个字没动），脚本是临时的。
+  ⚠️ 项目开了「prefer settings repositories」→ 依赖仓库只能在
+  `settings.dependencyResolutionManagement` 里改，用 `allprojects { repositories { } }` 会被 Gradle 拒绝。
+
+### Q. 真机实测数据（`pm_ui36(AVD) - 16`）
+
+- **本轮新增的 7 条全过**（单独跑，`BUILD SUCCESSFUL`，0 失败）：
+  - `Migration_28_29Test`（B1）4 条 —— 含 `runMigrationsAndValidate(name, 29, …)`，
+    也就是 **schema 逐字段对照通过**：`DEFAULT 0` 与实体上的 `defaultValue = "0"` 逐字一致，
+    确认了。之前 JVM 那侧只能守「SQL 语句形状对」。
+  - `CategoryBudgetCascadeTest`（G9）3 条 —— 删分类带走预算行 / 按账户清理只碰本账户 / 重复清理幂等。
+- **androidTest 全量：139 条，10 条失败**。这 10 条**都不在本轮改动范围内**，是既有失败：
+
+  | 测试 | 失败原因 |
+  |---|---|
+  | `BackupImporterTest` ×2 | `FOREIGN KEY constraint failed` |
+  | `Migration_20_21Test` | 课时数应与课程数一致（expected 2 / was 3） |
+  | `Migration_22_23Test` ×2 | `NOT NULL constraint failed: courses.teacher` |
+  | `Migration_25_26Test` | 列 `id` 不得带 DEFAULT（expected null / was (1, null)） |
+  | `FinanceDaoTest.otherAccountsAreExcluded` | `FOREIGN KEY constraint failed` |
+  | `TaskDetailScreenTest` ×3 | `LocalSnackbarMessenger 未提供`（UI 测试环境缺 CompositionLocal） |
+
+  ⚠️ 这些**第一次被看见** —— 它们藏在「androidTest 压根跑不起来」这个更大的破口后面。
+  逐条查清是 Phase 33 的活，本轮只记录，不动。
+
+### 剩余（如实记录）
+
+- **G9 的「预算口径」**（分类预算的已花只统计支出）还没单独验：
+  `FinanceDaoTest` 里已有 `incomeIsNotCountedAsExpense` 守着 Top 分类汇总那条 SQL，
+  分类预算的已花走的是另一条口径 —— 现在设备在了，可以补一条 androidTest。
+- **那 10 条既有失败**待查（Phase 33）。
+- 临时 init script 不进版本库；阿里云恢复后可直接用原命令跑。
