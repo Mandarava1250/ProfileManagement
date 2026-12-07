@@ -65,10 +65,7 @@ open class CalculateGpaUseCase @Inject constructor() {
         rule: GpaRule = GpaRule.DEFAULT,
         recordsByCourse: Map<Long, List<CourseRecord>> = emptyMap(),
     ): GpaSummary? {
-        val eligible = courses.asSequence()
-            .filter { course -> excludedSemester == null || course.semester != excludedSemester }
-            .mapNotNull { it.toEligiblePair(rule, recordsByCourse) }
-            .toList()
+        val eligible = eligibleContributions(courses, excludedSemester, rule, recordsByCourse)
 
         if (eligible.isEmpty()) return null
 
@@ -84,6 +81,37 @@ open class CalculateGpaUseCase @Inject constructor() {
             courseCount = eligible.size,
         )
     }
+
+    /**
+     * 每门课参与 GPA 计算的 (学分, 绩点) 二元组
+     *
+     * Phase 32 G2：抽成公共函数是为了让**GPA 与加权统计用同一份课集**。
+     *
+     * 以前两边各写一套：GPA 用「有记录优先 + 没记录回落到课程自己的绩点」，
+     * 加权统计只用「有记录的课」—— 同一屏上两个数来自**不同课集**，
+     * 学生核对不上。
+     *
+     * 现在这里是唯一真相源：两边都调它，口径不会再漂移。
+     *
+     * ⚠️ 它是**成员函数**而不是 companion 的静态方法 ——
+     * [toEligiblePair] 是成员扩展函数，在 companion object 里调用时**没有隐式的分派接收者**，会报
+     * 「Unresolved reference」。放在类体里才有 `this`。
+     *
+     * @param courses 全部课程
+     * @param excludedSemester 要排除的学期（在修的课还没出分）；null = 不排除
+     * @param rule 绩点换算规则（记录侧的绩点按它**实时换算**）
+     * @param recordsByCourse courseId → 该课的全部成绩记录
+     * @return 参与计算的 (学分, 绩点) 列表（不满足条件的课已被过滤）
+     */
+    fun eligibleContributions(
+        courses: List<Course>,
+        excludedSemester: String?,
+        rule: GpaRule,
+        recordsByCourse: Map<Long, List<CourseRecord>>,
+    ): List<Pair<Double, Double>> = courses.asSequence()
+        .filter { course -> excludedSemester == null || course.semester != excludedSemester }
+        .mapNotNull { it.toEligiblePair(rule, recordsByCourse) }
+        .toList()
 
     /**
      * 把课程转成可纳入计算的 (credit, gradePoint) 二元组

@@ -217,6 +217,8 @@
     <string name="me_weighted_grade_point">加权绩点</string>
     <string name="me_weighted_empty">暂无</string>
     <string name="me_weighted_desc">按学分加权，只统计录了成绩记录的课程</string>
+    <!-- Phase 32 G3：GPA 空状态的出口（成绩在课表里录） -->
+    <string name="me_gpa_go_record">去课表录入学分和成绩</string>
     <string name="me_weighted_score_value">%1$.2f</string>
     <string name="me_weighted_grade_point_value">%1$.2f</string>
 

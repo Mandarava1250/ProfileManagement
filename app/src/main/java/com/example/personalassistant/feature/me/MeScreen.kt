@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.personalassistant.R
+import com.example.personalassistant.navigation.BottomTab
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.core.ui.components.SectionLabel
@@ -138,6 +140,8 @@ fun MeScreen(
             onResumeChange = viewModel::updateResumeText,
             onAppearanceClick = { navController.navigate(Screen.Appearance.route) },
             onGpaRuleClick = { navController.navigate(Screen.EditGpaRule.route) },
+            // Phase 32 G3：GPA 空状态的出口（成绩在课表里录）
+            onGoTimetable = { navController.navigate(BottomTab.Timetable.screen.route) },
             onSettingsClick = { navController.navigate(Screen.Settings.route) },
         )
     }
@@ -157,6 +161,8 @@ private fun MeContent(
     onResumeChange: (String) -> Unit,
     onAppearanceClick: () -> Unit,
     onGpaRuleClick: () -> Unit,
+    /** Phase 32 G3：跳课表（在课表里录入学分与成绩） */
+    onGoTimetable: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     Column(
@@ -169,7 +175,7 @@ private fun MeContent(
         ProfileCard(name = accountName, avatarUri = avatarUri)
 
         // ===== GPA 区块 =====
-        GpaBlock(state = state)
+        GpaBlock(state = state, onGoTimetable = onGoTimetable)
 
         // ===== 学业 =====
         SectionLabel("学业")
@@ -188,13 +194,24 @@ private fun MeContent(
             Spacer(Modifier.height(12.dp))
 
             // ===== Phase 30：加权统计 =====
+            // Phase 32 G2：只留「加权平均分」。
+            //
+            // 原来这张卡片上两个数：加权平均分 + 加权绩点。但「加权绩点」就是
+            // 「GPA」本身（两者都是 Σ(学分×绩点) / Σ学分）——并排两个一样的数，
+            // 用户会怀疑「它们为什么不一样」，而两者实际上根本就是同一个数。
+            // 而原来的口径还真的不一样（GPA 含没录成绩的课，加权统计只含录了的）——
+            // 那两个数对不上，用户无从核对。
             WeightedStatsCard(
                 averageScore = state.weightedAverageScore,
-                gradePoint = state.weightedGradePoint,
             )
 
-            Spacer(Modifier.height(12.dp))
-            ReverseResultCard(result = state.reverseResult, hasGpa = state.gpaSummary != null)
+            // Phase 32 G7：GF 反推那一栏隐藏。
+            //
+            // 反推需要「未来纳入绩点的学分数」，而 App 里根本没有「计划修的课」这个实体。
+            // 原来的实现永远传 `futureCredits = 0.0` → 恒定返回「无未来学分」，
+            // 界面上长年挂着一个永远没有内容的卡片 —— 信息量为零，只会误导。
+            // 当前不展示。若未来要做「目标 GPA 倒推」，得先有「计划修的课」这个实体，
+            // 那时再把 [ReverseCalculateGpaUseCase] 接回来。
         }
 
         // ===== 外观 =====
@@ -302,6 +319,7 @@ private fun ProfileCard(
 @Composable
 private fun GpaBlock(
     state: MeUiState,
+    onGoTimetable: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val summary = state.gpaSummary
@@ -345,14 +363,29 @@ private fun GpaBlock(
                 .fillMaxWidth()
                 .padding(top = 6.dp),
         ) {
-            Text(
-                text = summary?.let {
-                    "已修 ${"%.1f".format(it.totalCredits)} 学分 · ${it.courseCount} 门"
-                } ?: "在课程里填入学分和成绩后会自动计算",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
+            if (summary != null) {
+                Text(
+                    text = "已修 ${"%.1f".format(summary.totalCredits)} 学分 · ${summary.courseCount} 门",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                // Phase 32 G3：空状态给出口。
+                //
+                // 原来只是一句「在课程里填入学分和成绩」——用户看了不知道
+                // 得去哪儿填（GPA 在「我」页，而成绩在**课表**里），那段文字等于没有出口。
+                // 直接给一个能点的入口。
+                TextButton(
+                    onClick = onGoTimetable,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.me_gpa_go_record),
+                        fontSize = 11.sp,
+                    )
+                }
+            }
             Text(
                 text = if (summary == null) {
                     ""
@@ -437,9 +470,12 @@ private fun formatGpaText(v: Double): String {
  *
  * ## 为什么文案要说清是「加权」
  *
- * 上面的「当前 GPA」是**算术平均**（绩点 ÷ 门数），
- * 这里两个数都是**按学分加权**的 —— 4 学分的课比 1 学分的课说话更响。
- * 口径不同，名字就得不同，否则用户会以为这两个数应该相等。
+ * Phase 32 G2：原来这里写的是「上面的当前 GPA 是**算术平均**（绩点 ÷ 门数）」——
+ * **那句话写错了**：GPA 从来就是学分加权的（Σ(学分×绩点) / Σ学分），
+ * 不是算术平均。用户看的文案跟实现对不上，是误导。
+ *
+ * 现在这张卡片只展示「加权平均分」一个数 —— 它的口径是「只统计录了成绩的课」，
+ * 和 GPA（含没录成绩但填了绩点的课）本来就是不同的两个口径，不应该并排着放。
  *
  * ## 没有数据时显示「暂无」而不是 0
  *
@@ -449,7 +485,6 @@ private fun formatGpaText(v: Double): String {
 @Composable
 private fun WeightedStatsCard(
     averageScore: Double?,
-    gradePoint: Double?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -472,13 +507,6 @@ private fun WeightedStatsCard(
                 label = stringResource(R.string.me_weighted_average_score),
                 value = averageScore?.let {
                     stringResource(R.string.me_weighted_score_value, it)
-                } ?: stringResource(R.string.me_weighted_empty),
-                modifier = Modifier.weight(1f),
-            )
-            WeightedValue(
-                label = stringResource(R.string.me_weighted_grade_point),
-                value = gradePoint?.let {
-                    stringResource(R.string.me_weighted_grade_point_value, it)
                 } ?: stringResource(R.string.me_weighted_empty),
                 modifier = Modifier.weight(1f),
             )
