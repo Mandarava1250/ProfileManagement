@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
-import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
+import com.example.personalassistant.core.category.BuiltInCategoryException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteCategoryUseCase

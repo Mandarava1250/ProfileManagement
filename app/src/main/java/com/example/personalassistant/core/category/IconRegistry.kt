@@ -1,4 +1,4 @@
-package com.example.personalassistant.feature.finance.presentation.util
+package com.example.personalassistant.core.category
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -21,11 +21,20 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
- * Phase 7b：分类 icon 名称 → ImageVector 映射
+ * 分类 icon 名称 → ImageVector 映射（Phase 7b 建立，Phase 32 C2 搬到 core）
  *
  * - 默认内置分类的 iconName 字符串（如 "Restaurant"）→ Material Icons ImageVector
  * - 用户自定义分类若 iconName 未知 → fallback 到 [DEFAULT_ICON]
  * - 共 16 个 icon 供 IconPickerSheet 选择
+ *
+ * ## 为什么在 core（Phase 32 C2）
+ *
+ * 原来它住在 `feature/finance/presentation/util/` 下，但**日历、任务也各有一套分类图标**
+ * —— 习惯页的 `HabitIcons` 就明确写了「不复用记账的 IconRegistry」，理由是
+ * 「让 habit 反向依赖 finance 的表现层会把两个 feature 绑死，finance 那边一挪动就编译不过」。
+ *
+ * 放到 `core/category/` 正是解这个结：core 是所有 feature 都可以依赖的层，
+ * 谁要用谁 import，不再互相牵扯。
  *
  * ## 扩展点
  * - 加新 icon：在 [ICONS] 加一行

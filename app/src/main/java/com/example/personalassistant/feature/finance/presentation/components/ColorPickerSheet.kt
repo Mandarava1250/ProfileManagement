@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.category.CategoryPalette
 
 /**
  * C 重构阶段 6：分类颜色选择 Sheet
@@ -87,13 +88,5 @@ fun ColorPickerSheet(
 /** 8 色预设，与 IconRegistry 一致保持视觉统一 */
 private data class ColorEntry(val color: Int)
 
-private val ColorPresetPalette = listOf(
-    ColorEntry(0xFFE57373.toInt()), // 红
-    ColorEntry(0xFFBA68C8.toInt()), // 紫
-    ColorEntry(0xFF7986CB.toInt()), // 蓝紫
-    ColorEntry(0xFF4FC3F7.toInt()), // 蓝
-    ColorEntry(0xFF4DB6AC.toInt()), // 青
-    ColorEntry(0xFF81C784.toInt()), // 绿
-    ColorEntry(0xFFFFD54F.toInt()), // 黄
-    ColorEntry(0xFFFF8A65.toInt()), // 橙
-)
+// Phase 32 C2：色值收到 core/category/CategoryPalette，这里不再自己抄一份
+private val ColorPresetPalette = CategoryPalette.FINANCE_PRESET.map { ColorEntry(it) }

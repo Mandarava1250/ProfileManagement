@@ -3,7 +3,7 @@ package com.example.personalassistant.feature.finance.domain.usecase
 import com.example.personalassistant.feature.finance.data.repository.FakeFinanceRepository
 import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
-import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
+import com.example.personalassistant.core.category.BuiltInCategoryException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

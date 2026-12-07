@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.category.CategoryPalette
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 
 /**
@@ -341,18 +342,8 @@ private fun ColorPickerRow(
     selected: Int,
     onSelect: (Int) -> Unit,
 ) {
-    val colors = remember {
-        listOf(
-            0xFF1976D2.toInt(),  // 蓝
-            0xFF388E3C.toInt(),  // 绿
-            0xFFE91E63.toInt(),  // 粉
-            0xFFE53935.toInt(),  // 红
-            0xFF00897B.toInt(),  // 青
-            0xFF8E24AA.toInt(),  // 紫
-            0xFFFF6F00.toInt(),  // 橙
-            0xFF6750A4.toInt(),  // 主色
-        )
-    }
+    // Phase 32 C2：色值收到 core/category/CategoryPalette，这里不再自己抄一份
+    val colors = remember { CategoryPalette.EVENT_PRESET }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -1,4 +1,4 @@
-package com.example.personalassistant.feature.finance.domain.repository
+package com.example.personalassistant.core.category
 
 /**
  * 内置分类不可删除
@@ -14,6 +14,11 @@ package com.example.personalassistant.feature.finance.domain.repository
  *
  * 所以数据层要有一道兜底。跟分类合并的 `SOURCE_IS_DEFAULT` 是**同一件事**
  * （内置分类不可被移除），只是入口不同 —— 说法保持一致，别让两处各讲一套。
+ *
+ * ## 为什么在 core（Phase 32 C2）
+ *
+ * 三套分类都有「内置分类不可删除」这条规则，这一条规则不该散在三个 feature 里各写一遍。
+ * 放在 `core/category/`，谁要拦就用同一个异常，语义一致。
  *
  * @param categoryId 被拒绝删除的分类 id
  * @param categoryName 分类名（用于 UI 提示）

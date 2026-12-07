@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.calendar.data.seed
 
+import com.example.personalassistant.core.category.CategoryPalette
 import com.example.personalassistant.feature.calendar.data.local.EventCategoryEntity
 
 /**
@@ -14,56 +15,56 @@ object DefaultEventCategories {
     fun build(): List<EventCategoryEntity> = listOf(
         EventCategoryEntity(
             name = "工作",
-            color = 0xFF1976D2.toInt(),       // 蓝
+            color = CategoryPalette.EVENT_BLUE,       // 蓝
             iconKey = "Work",
             sortOrder = 10,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "学习",
-            color = 0xFF388E3C.toInt(),       // 绿
+            color = CategoryPalette.EVENT_GREEN,       // 绿
             iconKey = "School",
             sortOrder = 20,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "生活",
-            color = 0xFFE91E63.toInt(),       // 粉
+            color = CategoryPalette.EVENT_PINK,       // 粉
             iconKey = "Home",
             sortOrder = 30,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "健康",
-            color = 0xFFE53935.toInt(),       // 红
+            color = CategoryPalette.EVENT_RED,       // 红
             iconKey = "LocalHospital",
             sortOrder = 40,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "财务",
-            color = 0xFF00897B.toInt(),       // 青
+            color = CategoryPalette.EVENT_TEAL,       // 青
             iconKey = "AccountBalanceWallet",
             sortOrder = 50,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "社交",
-            color = 0xFF8E24AA.toInt(),       // 紫
+            color = CategoryPalette.EVENT_PURPLE,       // 紫
             iconKey = "People",
             sortOrder = 60,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "生日",
-            color = 0xFFFF6F00.toInt(),       // 橙
+            color = CategoryPalette.EVENT_ORANGE,       // 橙
             iconKey = "Cake",
             sortOrder = 70,
             isDefault = true,
         ),
         EventCategoryEntity(
             name = "其他",
-            color = 0xFF6750A4.toInt(),       // 主色（与 Event 默认色一致）
+            color = CategoryPalette.EVENT_PRIMARY,       // 主色（与 Event 默认色一致）
             iconKey = "Label",
             sortOrder = 999,
             isDefault = true,

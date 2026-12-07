@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.finance.data.repository
 
+import com.example.personalassistant.core.category.CategoryReorder
 import androidx.room.withTransaction
 import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.utils.LikeEscape
@@ -30,7 +31,7 @@ import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.RecurringExpense
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
-import com.example.personalassistant.feature.finance.domain.repository.BuiltInCategoryException
+import com.example.personalassistant.core.category.BuiltInCategoryException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryInUseException
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
@@ -631,13 +632,11 @@ class FinanceRepositoryImpl @Inject constructor(
         val group = financeDao.getCategoriesByType(accountId, type.storageValue)
         if (group.isEmpty()) return@withContext
 
-        val groupIds = group.map { it.id }
-        val groupIdSet = groupIds.toSet()
-        // 只接受属于本组的 id（防调用方传了别的组/别的账户的 id）
-        val known = orderedIds.filter { it in groupIdSet }
-        // 本轮没被拖到的分类按原相对顺序补到末尾（保证一个都不丢）
-        val missing = groupIds.filter { it !in known.toSet() }
-        val finalOrder = known + missing
+        // Phase 32 C2：排序规则抽到 core/category/CategoryReorder（纯函数，可脱离 DB 验证）
+        val finalOrder = CategoryReorder.resolveFinalOrder(
+            groupIds = group.map { it.id },
+            orderedIds = orderedIds,
+        )
         if (finalOrder.isEmpty()) return@withContext
 
         val orders = finalOrder.mapIndexed { index, id -> CategorySortOrder(id = id, sortOrder = index) }

@@ -19,7 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.personalassistant.feature.finance.presentation.util.IconRegistry
+import com.example.personalassistant.core.category.IconRegistry
 
 /**
  * Phase 7b：分类图标选择 Sheet

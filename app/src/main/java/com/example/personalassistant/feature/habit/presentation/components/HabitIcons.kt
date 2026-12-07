@@ -31,7 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
  *    习惯这套要的是「背单词 / 喝水 / 早睡」这种日常语义。
  * 2. **依赖方向**：habit 是叶子模块（只有 calendar 的日历同屏反过来读它的 domain），
  *    让它反向依赖 finance 的**表现层**会把两个 feature 绑死 ——
- *    finance 那边一旦挪动 IconRegistry，习惯页就编译不过。
+ *    finance 那边一旦挪动 IconRegistry，习惯页就编译不过。（Phase 32 C2 之后 IconRegistry 已经搬进 core/category/，这条顾虑解开了 —— 但习惯图标与记账图标是两套语义，各自维护仍然是对的。）
  * 3. **兜底语义不同**：记账的 fallback 是通用的 FinanceCategory 图标；
  *    习惯的默认是 Star（`habits.iconKey` 的历史默认值就是 "star"），
  *    用 FinanceCategory 兜底会让老用户看到的图标突然全变了。

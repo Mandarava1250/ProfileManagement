@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.example.personalassistant.R
 import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
-import com.example.personalassistant.feature.finance.presentation.util.IconRegistry
+import com.example.personalassistant.core.category.IconRegistry
 import com.example.personalassistant.core.ui.theme.onColorFor
 import kotlin.math.roundToInt
 

@@ -39,7 +39,7 @@ import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.feature.finance.domain.model.CategoryTrend
 import com.example.personalassistant.feature.finance.domain.model.ExpenseComparison
 import com.example.personalassistant.feature.finance.domain.model.MonthlyReport
-import com.example.personalassistant.feature.finance.presentation.util.IconRegistry
+import com.example.personalassistant.core.category.IconRegistry
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
 import com.example.personalassistant.core.ui.theme.onColorFor
 
