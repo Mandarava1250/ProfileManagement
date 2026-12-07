@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.category.CategoryNaming
 import com.example.personalassistant.core.category.CategoryPalette
 import com.example.personalassistant.feature.calendar.domain.model.EventCategory
 
@@ -304,18 +305,20 @@ fun CategoryEditDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    // Phase 32 C4：校验规则收到 core/category/CategoryNaming，
+                    // 跟记账侧用同一份 —— 两边的提示文案也就跟着一致了。
+                    // 这里本来就有本地校验，只是自己抄了一份规则；
+                    // 现在连规则带文案一起共用，UI 放行的名字领域层一定收得下。
+                    val error = CategoryNaming.validateName(
+                        raw = name,
+                        existingNames = existingNames,
+                        selfName = initial?.name,
+                    )
+                    if (error != null) {
+                        validationError = error
+                        return@Button
+                    }
                     val trimmedName = name.trim()
-                    if (trimmedName.isBlank()) {
-                        validationError = "名称不能为空"
-                        return@Button
-                    }
-                    // 重名校验：新建/编辑都查（编辑时排除自身）
-                    if (existingNames.contains(trimmedName) &&
-                        trimmedName != initial?.name
-                    ) {
-                        validationError = "已存在同名分类"
-                        return@Button
-                    }
                     val newCategory = EventCategory(
                         id = initial?.id ?: 0L,
                         name = trimmedName,

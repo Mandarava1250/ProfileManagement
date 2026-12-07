@@ -52,6 +52,44 @@ object CategoryNaming {
             throw DuplicateCategoryNameException(name)
         }
     }
+
+    /**
+     * UI 层的**本地校验**：在用户点「保存」之前就告诉他这个名字行不行。
+     *
+     * ## 为什么要有这一份
+     *
+     * 领域层抛异常是**最后一道防线**（提交之后才发现），但用户已经输了半天字了。
+     * 日历那边一直有「输入时就红字提示」，记账这边却只有提交后才报错 ——
+     * 两边的分类管理 UI 行为不一致，用起来像两个产品。
+     *
+     * 这一份就是给 UI 用的：**返回错误文案**而不是抛异常，
+     * 因为 UI 要把文案贴在输入框下面，而不是弹一个全局错误。
+     *
+     * 规则与领域层完全一致（判重按组、trim 后比较），所以 UI 放行的名字
+     * 领域层一定会收下，不会出现「界面说没问题、提交却说不行」。
+     *
+     * @param raw 用户输入的原始名字
+     * @param existingNames **同一组**里已有的名字（已 trim）
+     * @param selfName 当前正在编辑的那个分类的名字；null = 新建
+     * @return 错误文案；null = 通过
+     */
+    fun validateName(
+        raw: String,
+        existingNames: Set<String>,
+        selfName: String? = null,
+    ): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return "分类名不能为空"
+        val self = selfName?.trim()
+        // existingNames 也 trim 一遍：库里可能有历史脏数据（老版本建分类时没 trim），
+        // 界面上看着一样的两个名字，不该一个能存一个不能。
+        // 排除自己时也比 trim 过的值 —— 否则「自己的旧名带空白」会把自己当成冲突。
+        val conflict = existingNames.any { it.trim() == trimmed && it.trim() != self }
+        if (conflict) {
+            return "已存在同名分类：$trimmed"
+        }
+        return null
+    }
 }
 
 /**

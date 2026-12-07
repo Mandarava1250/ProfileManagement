@@ -4809,3 +4809,50 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 - **G9 还差两类**：「删账户时清掉 `category_budgets`」的行为在 `FinanceRepositoryImpl` 层，`FakeFinanceRepository` 不覆盖这条路径，需要 Room 层的用例或真机验证；
   「预算口径（已花只统计支出）」同理 —— Fake 里的 `observeExpenseByCategory` 只按自然月算，跟真库的记账账期不一样，在这上面写断言会守错东西。
 - **B1 的迁移还缺真机验证**：schema 逐字段对照仍需在设备上跑 `runMigrationsAndValidate`（本机无在线设备，Phase 31 就记过这条）。JVM 单测只能守「SQL 语句形状对」。
+
+## Phase 32 · 批次 1（续二）
+
+### L. 两边的分类管理 UI 统一到同一份校验（C4 · 完成）
+
+- **调研结论（跟原以为的不一样）**：日历的分类弹窗**本来就有**本地重名校验
+  （`existingNames` 传给编辑弹窗，输入框下面红字提示「已存在同名分类」）；
+  而记账这边只有「名字非空才让点添加」，重名要等**提交之后**才由 ViewModel 报错。
+  两边的分类管理 UI 行为对不上，用起来像两个产品 —— 这才是 C4 真正要修的东西。
+- **改法**：
+  - `core/category/CategoryNaming` 新增 `validateName(raw, existingNames, selfName)`：
+    **返回错误文案**而不是抛异常 —— UI 要把文案贴在输入框下面，不是弹全局错误。
+    规则与领域层那份完全一致（判重按组、trim 后比较），所以 UI 放行的名字领域层一定收得下，
+    不会出现「界面说没问题、点保存却说不行」。
+  - 日历的 `CategoryEditDialog` 改成调它 —— 连文案一起共用（原来「名称不能为空」「已存在同名分类」，
+    现在统一成「分类名不能为空」「已存在同名分类：餐饮」，跟记账侧一致）。
+  - 记账的 `AddCategoryDialog` 新增 `existingNames: Map<TransactionType, Set<String>>`，
+    新增分类时当场提示；`RenameCategoryDialog` 同样接上。
+  - 判重**按组**给名字：支出组有个「餐饮」、收入组也有个「餐饮」是正常用法，不会被拦。
+- **测试**：新增 `CategoryNamingValidateTest` 7 个用例，其中一条专门断言
+  「UI 的红字」与「领域层抛出的异常文案」逐字相同 —— 不一致的话用户会先看到一句话、
+  提交后看到另一句话。
+
+### M. 分类预算的级联删除（G9 · 完成）
+
+- **落点**：`AccountRepositoryImpl.deleteAccount` 里有一行显式清理
+  （`financeDao.deleteCategoryBudgetsByAccount`），跟零钱池那几张表一个写法。
+  这是 Phase 32 G5 补的：导入 / 重置路径会临时关掉外键检查，那条路径下 CASCADE 不触发，
+  分类预算会变成孤儿行（accountId 指向已不存在的账户，UI 永远看不到也删不掉）。
+- **测试形态**：这一条**只能 instrumented 真跑** —— 外键与 CASCADE 是 SQLite 的行为，
+  JVM 的 Fake 模拟不出来（Fake 没有外键，也没有「外键检查开关被关掉」这种路径）。
+  新增 `CategoryBudgetCascadeTest`（androidTest，Room in-memory）：
+  1. 删分类 → 复合外键 CASCADE 把预算行一起带走（显式清理时返回 0 = 没有残留）
+  2. 按账户清理只碰本账户的，别人的那份不动
+  3. 重复清理是幂等的
+- **断言技巧**：不依赖任何查询方法，只看 DAO 的**返回值**（删除行数）——
+  这样少写一个查询方法，也少一处可能写错的 SQL。
+- **⚠️ 还没跑过**：本机没有在线设备（`adb devices` 找不到 adb），这枚测试**代码写完了但没真跑过**。
+  跑法见类注释：AVD 需 `pm_api34` 已启动，然后
+  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=...CategoryBudgetCascadeTest`。
+
+### 剩余（如实记录）
+
+- **B1 的迁移还缺真机验证**：schema 逐字段对照需在设备上跑 `runMigrationsAndValidate`（Phase 31 就记过这条）。
+- **G9 的「预算口径（已花只统计支出）」**：`FinanceDaoTest` 里已有 `incomeIsNotCountedAsExpense`
+  守着 Top 分类汇总那条 SQL；分类预算的已花走的是另一条口径，需要连设备才能确认，
+  本轮没补（没有设备，写了也验证不了）。

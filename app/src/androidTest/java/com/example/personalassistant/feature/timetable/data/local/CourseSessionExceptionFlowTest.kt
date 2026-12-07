@@ -89,6 +89,10 @@ class CourseSessionExceptionFlowTest {
             courseSessionDao = db.courseSessionDao(),
             courseSessionExceptionDao = db.courseSessionExceptionDao(),
             semesterDao = db.semesterDao(),
+            // Phase 32：TimetableRepositoryImpl 后来加了 ioDispatcher，这个 androidTest
+            // 没跟着改 —— 结果是**整个 androidTest 源码集**编译不过，
+            // 新加的 instrumented 测试全被它挡住。这里补上。
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         recordUseCase = RecordCourseSessionExceptionUseCase(repository)
         removeUseCase = RemoveCourseSessionExceptionUseCase(repository)

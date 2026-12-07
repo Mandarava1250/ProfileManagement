@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.personalassistant.core.category.CategoryNaming
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.AppTopBar
 import androidx.compose.runtime.Composable
@@ -279,6 +280,11 @@ fun CategoryManagementScreen(
 
     if (showAddDialog) {
         AddCategoryDialog(
+            // Phase 32 C4：判重按组，所以这里按 type 分组给名字 ——
+            // 支出组和收入组分开显示，两个组各有一个「餐饮」是正常用法。
+            existingNames = categories
+                .groupBy { it.type }
+                .mapValues { (_, list) -> list.map { it.name }.toSet() },
             onDismiss = { showAddDialog = false },
             onConfirm = { name, type, iconName, color ->
                 viewModel.addCategory(name, type, iconName, color)
@@ -318,6 +324,12 @@ fun CategoryManagementScreen(
     renameTarget?.let { cat ->
         RenameCategoryDialog(
             initialName = cat.name,
+            // 判重按组：只看**同一组**里的分类。
+            // 支出组有个「餐饮」、收入组也有个「餐饮」，改其中一个不碍着另一个。
+            existingNames = categories
+                .filter { it.type == cat.type }
+                .map { it.name }
+                .toSet(),
             onDismiss = { renameTarget = null },
             onConfirm = { newName ->
                 viewModel.rename(cat, newName)
@@ -357,25 +369,46 @@ fun CategoryManagementScreen(
 @Composable
 private fun RenameCategoryDialog(
     initialName: String,
+    existingNames: Set<String>,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
+    var validationError by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("重命名分类") },
         text = {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = {
+                    name = it
+                    // 一改字就撤掉红字 —— 边输边提示的规矩
+                    validationError = null
+                },
                 label = { Text("新名称") },
                 singleLine = true,
+                isError = validationError != null,
+                supportingText = validationError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(name) },
+                onClick = {
+                    // Phase 32 C4：跟新增分类用同一份规则（core/category/CategoryNaming）——
+                    // 改名撞名当场就提示，不用等提交后才被 ViewModel 拦下。
+                    val error = CategoryNaming.validateName(
+                        raw = name,
+                        existingNames = existingNames,
+                        selfName = initialName,
+                    )
+                    if (error != null) {
+                        validationError = error
+                        return@TextButton
+                    }
+                    onConfirm(name.trim())
+                },
                 enabled = name.isNotBlank(),
             ) { Text("保存") }
         },
