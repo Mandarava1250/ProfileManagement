@@ -25,13 +25,13 @@ data class MonthlyReport(
     /** 当月结余 = 收入 - 支出 */
     val balance: Long get() = totalIncome - totalExpense
 
-    /** 已用预算比例（0..1+）；预算为 null 或 0 时返回 0 */
+    /**
+     * 已用预算比例（0..1+）；预算为 null 或 0 时返回 0
+     *
+     * Phase 32 B2：推导统一走 [BudgetUsage]，这里不再自己算一遍。
+     */
     val usedRatio: Double
-        get() {
-            val total = budget?.totalAmount ?: return 0.0
-            if (total <= 0L) return 0.0
-            return totalExpense.toDouble() / total.toDouble()
-        }
+        get() = BudgetUsage(budgetAmount = budget?.totalAmount, spentAmount = totalExpense).ratio ?: 0.0
 }
 
 /**

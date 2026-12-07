@@ -54,9 +54,13 @@ data class BudgetSummaryTotals(
     /** 合计口径下的剩余（只统计**有预算**的账户） */
     val totalRemaining: Long get() = totalBudget - totalExpense
 
-    /** 已用比例；预算全为空时 0 */
+    /**
+     * 已用比例；预算全为空时 0
+     *
+     * Phase 32 B2：推导统一走 [BudgetUsage]，这里不再自己算一遍。
+     */
     val usedRatio: Double
-        get() = if (totalBudget <= 0L) 0.0 else totalExpense.toDouble() / totalBudget.toDouble()
+        get() = BudgetUsage(budgetAmount = totalBudget, spentAmount = totalExpense).ratio ?: 0.0
 
     /**
      * 当月转账总额（取转入侧）。

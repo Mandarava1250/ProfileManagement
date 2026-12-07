@@ -26,7 +26,9 @@ object CategoryReorder {
         if (groupIds.isEmpty()) return emptyList()
         val groupIdSet = groupIds.toSet()
         // 只接受属于本组的 id
-        val known = orderedIds.filter { it in groupIdSet }
+        // distinct：同一个 id 传两次不能出现两次 —— 落库时是按位置编号 sortOrder，
+        // 重复 id 会让同一条分类拿到两个 sortOrder，顺序就乱了。
+        val known = orderedIds.filter { it in groupIdSet }.distinct()
         val knownSet = known.toSet()
         // 本轮没被拖到的分类按原相对顺序补到末尾
         val missing = groupIds.filter { it !in knownSet }

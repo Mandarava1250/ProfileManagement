@@ -41,33 +41,24 @@ data class CategoryBudgetProgress(
     val spentAmount: Long,
 ) {
     /**
-     * 已用比例（可 > 1 = 超支）
+     * 预算使用情况（Phase 32 B2）—— **推导都在 [BudgetUsage] 里**，这里只做转发。
      *
-     * - **没设额度 → null**：没有额度就没有「比例」这回事，
-     *   返回 0 会让上层误以为「设了 0 元额度且没花钱」。
-     * - 额度 ≤ 0 → 0.0：除零保护（与 `BudgetProgress.ratio` 同一套）。
+     * 口径只有一处：`MonthlyReport` / `AccountSummary` / 分类预算都走它。
      */
-    val ratio: Double?
-        get() {
-            val budget = budgetAmount ?: return null
-            if (budget <= 0L) return 0.0
-            return spentAmount.toDouble() / budget.toDouble()
-        }
+    val usage: BudgetUsage get() = BudgetUsage(budgetAmount = budgetAmount, spentAmount = spentAmount)
+
+    /** 已用比例（可 > 1 = 超支）；没设额度 → null。推导见 [BudgetUsage.ratio] */
+    val ratio: Double? get() = usage.ratio
 
     /** 进度条填充比例（钳制到 0..1，条形本身不会溢出）；没设额度 → 0 */
-    val clampedRatio: Float get() = (ratio ?: 0.0).coerceIn(0.0, 1.0).toFloat()
+    val clampedRatio: Float get() = usage.clampedRatio
 
     /** 百分比文案（超支时可能 > 100%）；没设额度 → null（UI 整块不显示） */
-    val percentText: String? get() = ratio?.let { "${(it * 100).toInt()}%" }
+    val percentText: String? get() = usage.percentText
 
     /** 剩余预算（超支为负）；没设额度 → null */
-    val remaining: Long? get() = budgetAmount?.let { it - spentAmount }
+    val remaining: Long? get() = usage.remaining
 
-    /**
-     * 是否超支
-     *
-     * **没设额度 → false**：没有额度就不存在「超支」这回事
-     * （没设额度 ≠ 超支 0 元）。设了额度时，已花严格大于额度才算超支。
-     */
-    val isOverBudget: Boolean get() = budgetAmount != null && spentAmount > budgetAmount
+    /** 是否超支；没设额度 → false。推导见 [BudgetUsage.isOverBudget] */
+    val isOverBudget: Boolean get() = usage.isOverBudget
 }
