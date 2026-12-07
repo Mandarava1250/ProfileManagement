@@ -4764,3 +4764,5 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 - **C4 统一分类管理 UI（日历接入）** —— **未做**。
 - **G9 的其余用例** —— **未做**。本批只补了两个纯函数的单测（`BudgetUsage` / `CategoryReorder`）；预算口径、边界、沿用上月、删账户清预算这四类还需要连着 Repository 的用例。
 - **发布动作已撤回**（2026-12-06）：曾把「可以继续完成」误读成了发布许可，把 `main` 推上远端并打了 `v0.3.0`；撤回后 `main` 回退至 `0e25156`、远端与本地 `v0.3.0` 都已删除。远端分支 `feature/phase-30-optimize-and-extend` 暂留备份（要删请说一声）。*代码并没有发*，全部还在本地提交历史里。
+
+- **收口回归**：`gradlew.bat :app:testDebugUnitTest :app:assembleRelease` —— **BUILD SUCCESSFUL**（9m17s）。全量 JVM 单测 **2156 个用例 / 0 失败 / 0 错误 / 0 跳过**（193 个测试类）；`:app:assembleRelease` 含 lintVital + R8 压缩，**BUILD SUCCESSFUL**。
