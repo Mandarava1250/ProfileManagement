@@ -84,6 +84,44 @@ data class BudgetProgress(
 }
 
 /**
+ * 轻量比例条（Phase 32 G4）：只有一根细条，用于**分类行**里。
+ *
+ * ## 为什么不直接复用 [BudgetProgressBar]
+ *
+ * [BudgetProgressBar] 是给**总额度**用的：它带「本月预算」标题、百分比文案、「已用 / 总额」摘要，
+ * 还能点展开。拿它放进分类行里，每个分类都要重复一遍「本月预算」这个标题 —— 很所以另做一个。
+ *
+ * @param ratio 已用比例（0..1）；null = 这个分类**没设额度** → 整条不渲染（不显示空壳）
+ * @param isOverBudget 是否超支（条形变红）
+ */
+@Composable
+fun BudgetRatioBar(
+    ratio: Float?,
+    isOverBudget: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (ratio == null) return
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .clip(RoundedCornerShape(1.5.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(ratio.coerceIn(0f, 1f))
+                .height(3.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(
+                    if (isOverBudget) LocalAppColors.current.expenseInk
+                    else MaterialTheme.colorScheme.primary,
+                ),
+        )
+    }
+}
+
+/**
  * 预算执行条（无状态）：进度条 + 百分比 + 已用/总额；点击展开明细。
  *
  * @param progress null 表示未设预算 —— 整个组件不渲染（不显示空壳）

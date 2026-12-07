@@ -14,7 +14,9 @@ import com.example.personalassistant.feature.finance.domain.repository.CategoryB
 import com.example.personalassistant.feature.finance.domain.repository.FinanceDisplayRepository
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveAllBudgetsUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoryBudgetProgressUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.CopyPrevMonthCategoryBudgetsUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.SetCategoryBudgetUseCase
+import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
 import com.example.personalassistant.feature.finance.domain.usecase.SetMonthlyBudgetUseCase
 import com.example.personalassistant.feature.finance.presentation.util.Feedback
 import com.example.personalassistant.feature.settings.FinanceCutoffSettings
@@ -68,6 +70,8 @@ class BudgetViewModel @Inject constructor(
     private val observeCategoryBudgetProgress: ObserveCategoryBudgetProgressUseCase,
     private val setCategoryBudget: SetCategoryBudgetUseCase,
     private val categoryBudgetSettings: CategoryBudgetSettings,
+    // Phase 32 G6：把上月的分类额度复制到本月
+    private val copyPrevMonthCategoryBudget: CopyPrevMonthCategoryBudgetsUseCase,
 ) : ViewModel() {
 
     /** 时区（账期按本地时区切；集中一处，避免各处各自 ZoneId.systemDefault()） */
@@ -226,6 +230,42 @@ class BudgetViewModel @Inject constructor(
         _feedback.value = null
     }
 
+    /**
+     * 分类额度合计与月度总额度的对比（Phase 32 G4）
+     *
+     * ## 为什么要提醒
+     *
+     * 分类额度与月度总额度是**并列**的两份额度（调用手册里的「分类额度不要求等于总额度」），
+     * 但它们若加起来超过了总额度，用户会形成「我给各分类都分了钱，总额度却只有这么多」的误解 ——
+     * 页面上得看出来。
+     *
+     * 只**提醒**不**拦截**：用户可能就是想看哪个分类超了、准备压缩其他的预算。
+     *
+     * 口径：用户正在输入的草稿优先（“拖动后的值”），会计入合计。
+     */
+    val categoryBudgetWarning: StateFlow<String?> = combine(categoryBudgetRows, editing) { rows, ed ->
+        val totalCents = rows.sumOf { row ->
+            val text = row.amountText.trim()
+            if (text.isEmpty()) {
+                0L
+            } else {
+                AmountParser.parse(text, allowNegative = false)?.let { yuanToCents(it) } ?: 0L
+            }
+        }
+        val monthlyCents = AmountParser.parse(ed.totalAmountText, allowNegative = false)
+            ?.let { yuanToCents(it) } ?: 0L
+        if (totalCents > 0L && monthlyCents > 0L && totalCents > monthlyCents) {
+            "分类额度合计 ${MoneyFormat.formatPlain(centsToYuan(totalCents))} 已超过本月可用金额 ${MoneyFormat.formatPlain(centsToYuan(monthlyCents))}"
+        } else {
+            null
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
+
     // ============ 公开方法（旧签名 + 新增 C 方法） ============
 
     fun loadFromPersisted(budget: MonthlyBudget?) {
@@ -273,6 +313,34 @@ class BudgetViewModel @Inject constructor(
     /** C：下个月 */
     fun goNextMonth() {
         setYearMonth(YearMonth.parse(yearMonth.value).plusMonths(1).toString())
+    }
+
+    /**
+     * 把上个月的分类额度沿用到本月（Phase 32 G6）
+     *
+     * 只**补本月没有的**：本月已设过额度的分类不动——
+     * 那是用户刚输的，覆盖掉就丢了他的输入。
+     *
+     * 显式按钮而非自动：用户可能就想每个月重新规划。
+     */
+    fun copyPrevMonthCategoryBudgets() {
+        viewModelScope.launch {
+            val ym = yearMonth.value
+            runCatching { copyPrevMonthCategoryBudget(ym) }
+                .onSuccess { copied ->
+                    _feedback.value = if (copied > 0) {
+                        Feedback.Success("已沿用上个月的 $copied 项分类额度")
+                    } else {
+                        Feedback.Warning("上个月没有可沿用的分类额度")
+                    }
+                }
+                .onFailure { e ->
+                    _feedback.value = Feedback.Error(
+                        message = "沿用失败：${e.message ?: "未知错误"}",
+                        cause = e,
+                    )
+                }
+        }
     }
 
     // ============ Phase 30 记账改造：分类预算的公开方法 ============

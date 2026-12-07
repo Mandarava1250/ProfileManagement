@@ -7,6 +7,7 @@ import com.example.personalassistant.feature.finance.domain.model.MonthlyBudget
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
 import com.example.personalassistant.feature.finance.domain.repository.CategoryBudgetSettings
 import com.example.personalassistant.feature.finance.domain.repository.FinanceDisplayRepository
+import com.example.personalassistant.feature.finance.domain.usecase.CopyPrevMonthCategoryBudgetsUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveAllBudgetsUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoryBudgetProgressUseCase
@@ -74,6 +75,8 @@ class BudgetViewModelTest {
             observeCategoryBudgetProgress = ObserveCategoryBudgetProgressUseCase(repo),
             setCategoryBudget = SetCategoryBudgetUseCase(repo),
             categoryBudgetSettings = FakeCategoryBudgetSettings(),
+            // Phase 32 G6：沿用上月额度的用例
+            copyPrevMonthCategoryBudget = CopyPrevMonthCategoryBudgetsUseCase(repo),
         )
     }
 

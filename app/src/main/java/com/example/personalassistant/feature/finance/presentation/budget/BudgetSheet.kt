@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +35,7 @@ import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
+import com.example.personalassistant.feature.finance.presentation.components.BudgetRatioBar
 import com.example.personalassistant.feature.finance.presentation.util.MoneyFormat
 
 /**
@@ -93,6 +95,8 @@ fun BudgetForm(
     val categoryBudgetEnabled by viewModel.categoryBudgetEnabled.collectAsStateWithLifecycle()
     // Phase 30 记账改造：分类预算行（开关关时是空列表 → UI 整块不渲染）
     val categoryBudgetRows by viewModel.categoryBudgetRows.collectAsStateWithLifecycle()
+    // Phase 32 G4：分类额度合计超过月度总额度时的提醒（null = 没超）
+    val categoryBudgetWarning by viewModel.categoryBudgetWarning.collectAsStateWithLifecycle()
 
     // B 修复：只在**首次**有 persisted 时加载；后续 persisted 流更新不再覆盖 _editing
     var loaded by remember { mutableStateOf(false) }
@@ -244,6 +248,23 @@ fun BudgetForm(
                 text = stringResource(R.string.finance_category_budget_section),
                 style = MaterialTheme.typography.titleSmall,
             )
+            // Phase 32 G4：分类额度合计超过月度总额度 —— 只提醒不拦截（用户可能就是想看哪个分类超了）
+            categoryBudgetWarning?.let { warning ->
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalAppColors.current.expenseInk,
+                )
+            }
+
+            // Phase 32 G6：沿用上月额度——显式按钮，不点就不动（用户可能想每月重新规划）。
+            TextButton(onClick = { viewModel.copyPrevMonthCategoryBudgets() }) {
+                Text(
+                    text = "沿用上个月的分类额度",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
             categoryBudgetRows.forEach { row ->
                 CategoryBudgetRowItem(
                     row = row,
@@ -326,6 +347,22 @@ private fun CategoryBudgetRowItem(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
+        )
+
+        // Phase 32 G4：超支预警 —— 只写「已花」用户得自己算，明说超了多少才是有用的信息。
+        if (row.isOverBudget && row.budgetAmount != null) {
+            Text(
+                text = "已超支 ${MoneyFormat.formatPlain(row.budgetAmount - row.spentAmount)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalAppColors.current.expenseInk,
+            )
+        }
+
+        // Phase 32 G4：分类行的额度比例条。
+        // 没设额度（ratio == null）时整条不渲染 —— 不显示空壳。
+        BudgetRatioBar(
+            ratio = row.ratio?.toFloat(),
+            isOverBudget = row.isOverBudget,
         )
     }
 }
