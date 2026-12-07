@@ -170,7 +170,7 @@ class Migration_27_28Test {
     }
 
     @Test
-    fun `迁移后列的声明类型是 INTEGER`() {
+    fun `迁移后列的声明类型是INTEGER`() {
         val db = createV27Database(TEST_DB_2)
         db.execSQL(
             "INSERT INTO `user_profiles` (`id`, `name`, `createdAt`, `initialBalance`) " +
@@ -218,7 +218,7 @@ class Migration_27_28Test {
      * Room 的 schema 校验会红，但**只有这条断言**能说清「丢的是哪张表」。
      */
     @Test
-    fun `v27 建的 event_exdates 表在 v28 仍然存在且索引完好`() {
+    fun `v27建的event_exdates表在v28仍然存在且索引完好`() {
         val db = createV27Database(TEST_DB_4)
         db.execSQL(
             "INSERT INTO `user_profiles` (`id`, `name`, `createdAt`, `initialBalance`) " +

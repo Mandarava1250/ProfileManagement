@@ -4856,3 +4856,42 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 - **G9 的「预算口径（已花只统计支出）」**：`FinanceDaoTest` 里已有 `incomeIsNotCountedAsExpense`
   守着 Top 分类汇总那条 SQL；分类预算的已花走的是另一条口径，需要连设备才能确认，
   本轮没补（没有设备，写了也验证不了）。
+
+## Phase 32 · 批次 1（续三）
+
+### N. androidTest 源码集**从来没真正跑起来过**（真机才发现）
+
+- **两个破口叠在一起**：
+  1. `TimetableRepositoryImpl` 后来加了 `ioDispatcher` 构造参数，
+     `CourseSessionExceptionFlowTest` 没跟着改 → **整个 androidTest 源码集编译不过**。
+  2. `Migration_27_28Test` 里两个测试方法名**含空格**（`迁移后列的声明类型是 INTEGER`），
+     DEX 035（minSdk 26）不允许 SimpleName 里有空格 → **dex 打包阶段炸**
+     （R8: Space characters in SimpleName ... are not allowed prior to DEX version 040）。
+- **为什么之前一直没发现**：`compileDebugAndroidTestKotlin` 只管到 Kotlin 编译，
+  dex 打包在它**之后**。所以「androidTest 源码集编译通过」这件事，
+  完全不代表 androidTest 真能跑起来 —— 这条盲区藏了很久。
+- **修法**：补 `ioDispatcher = Dispatchers.Unconfined`；两个方法名去掉空格
+  （中文名可以留，只是不能有空格）。类注释里的「风格守则」也一并改成与实际一致。
+- 修完之后 `dexBuilderDebugAndroidTest` 与 `packageDebugAndroidTest` **都过了** ——
+  这是 androidTest 第一次真正具备「装到设备上跑」的资格。
+
+### O. B1 的迁移验证（instrumented）
+
+- 新增 `Migration_28_29Test`（androidTest），四条：
+  1. **`runMigrationsAndValidate(name, 29, …)` 通过** —— Room 拿 `29.json` 逐表逐列比对，
+     列名、列序、声明类型、NOT NULL、DEFAULT、外键、索引，任何一处对不上都红。
+     ⚠️ 迁移里的 `DEFAULT 0` 与实体上的 `defaultValue = "0"` 必须逐字一致，
+     这个错 JVM 侧看不出来。
+  2. 老账户行的其它列迁移后值不变。
+  3. 新列对老行来说是「关」（旧值由 `CategoryBudgetSettingsImpl` 首次读时从 DataStore 接管）。
+  4. 列的声明形状：NOT NULL + `dflt_value` 逐字等于 `0`。
+
+### 剩余（如实记录）
+
+- **connectedDebugAndroidTest 还没跑成**：依赖下载被镜像挡了 ——
+  阿里云 `maven.aliyun.com` 返回 **502 Bad Gateway**（`kotlin-stdlib-common:2.2.0` /
+  `com.google.devtools.ksp.gradle.plugin`）。这是网络问题，不是代码问题；
+  dex 打包已经过了，APK 也打出来了，只差 UTP 那个 host 包下载。
+- **G9 的「预算口径」**（分类预算的已花只算支出）那条 SQL 还没单独验：
+  `FinanceDaoTest` 里已有 `incomeIsNotCountedAsExpense` 守着 Top 分类汇总那条，
+  分类预算的已花走的是另一条口径，需要连设备才能确认。
