@@ -4946,3 +4946,30 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
   分类预算的已花走的是另一条口径 —— 现在设备在了，可以补一条 androidTest。
 - **那 10 条既有失败**待查（Phase 33）。
 - 临时 init script 不进版本库；阿里云恢复后可直接用原命令跑。
+
+## Phase 32 · 批次 1（续五）
+
+### R. G9 的最后一块：预算口径（转账不计入已花）
+
+- 分类预算的「已花」走 `FinanceDao.getExpenseByCategory`，SQL 里写死 `type = 0`，
+  所以收入（type=1）与转账（type=2/3）天然不进来。
+  收入那条本来就有 `incomeIsNotCountedAsExpense` 守着，**转账没人守** ——
+  补了 `transfersAreNotCountedAsExpense`（androidTest，Room in-memory）。
+- 为什么要单独守：要是哪天 SQL 改成 `type IN (0, 2)`，预算会凭空多出一截，
+  用户看到「明明没花那么多，怎么就超支了」，而界面上完全看不出哪儿不对。
+
+### S. 那 10 条既有失败逐条查清（都是**测试自己**的问题，不是生产代码的 bug）
+
+之前 androidTest 压根跑不起来，这些失败就一直藏着。现在逐条看下来：
+
+| 测试 | 真正的原因 |
+|---|---|
+| `FinanceDaoTest.otherAccountsAreExcluded` | `transactions.categoryId` 是对 `categories(accountId, id)` 的**复合外键**。测试的 `tx()` helper 把 accountId 写死成自己那个账户，插「对方账户的流水」时复合键对不上 → 外键失败。helper 改成可传 accountId。 |
+| `BackupImporterTest` ×2 | `courses.semester` 有外键指向 `semesters(name)`，而这两条测试造的备份里**只有 courses 没有 semesters** → 插课程时外键失败，整个导入报错。补上学期行（导入器本身有 `mergeSemesters`，顺序还在 courses 之前，没问题）。 |
+| `Migration_22_23Test` ×2 | 课 3 / 课 4 的 `teacher`、`location` 传了 NULL，而这两列是 NOT NULL → 插入阶段就炸。这两门课要验的是「没学分 / 没绩点就不生成记录」，teacher 与被验行为无关，给占位值即可。 |
+| `Migration_25_26Test` / `Migration_22_23Test` 的「列不得带 DEFAULT」 | 断言**解构错了**：`columns` 的值是 `Pair(notNull, dflt_value)`，`forEach { (name, dflt) -> }` 解构出来的 `dflt` 是**整个 Pair**，拿它跟 null 比当然不等。改成取 `.second`。 |
+| `Migration_20_21Test` | 断言「课时数应与课程数一致」**本身就不成立** —— 一门课可以有多个课时（那批数据是 2 门课 3 个课时）。改成断具体数字。 |
+| `TaskDetailScreenTest` ×3 | `LocalSnackbarMessenger` 是 `staticCompositionLocalOf`，**没提供时读取就抛异常**。生产环境由 AppNavHost 提供，测试直接渲染页面绕过了那一层 → 页面一读就炸。加了个 `withSnackbar {}` 包一层。 |
+
+⚠️ 这批的共同点：**全都是测试自己的写法问题**，生产代码没一个是错的 ——
+但没有设备就永远发现不了。「编译通过」跟「测试真的跑过」之间隔着一整个 dex 打包阶段。

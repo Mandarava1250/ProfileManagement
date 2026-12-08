@@ -138,7 +138,11 @@ class Migration_20_21Test {
             val sessionCount = c.getInt(0)
             db21.query("SELECT COUNT(*) FROM courses").use { c2 ->
                 assertTrue(c2.moveToFirst())
-                assertEquals("课时数应与课程数一致", c2.getInt(0), sessionCount)
+                // 一门课可以有多个课时（这批数据里：课 1 两个课时、课 2 一个课时），
+                // 所以「课时数 == 课程数」这个断言本身就不成立 ——
+                // 该断的是「每门课至少一个课时」，以及具体数字对得上。
+                assertEquals("2 门课共 3 个课时", 3, sessionCount)
+                assertEquals("课程数", 2, c2.getInt(0))
             }
         }
 

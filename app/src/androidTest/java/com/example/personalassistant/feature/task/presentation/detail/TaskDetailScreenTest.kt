@@ -1,6 +1,10 @@
 package com.example.personalassistant.feature.task.presentation.detail
 
 import androidx.activity.ComponentActivity
+import com.example.personalassistant.navigation.LocalSnackbarMessenger
+import com.example.personalassistant.navigation.SnackbarMessenger
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -41,6 +45,22 @@ import org.junit.Test
  * 2. 任务变 null 时：自动回调 onBack（删除场景）
  */
 class TaskDetailScreenTest {
+
+    /**
+     * 提供跨屏提示通道。
+     *
+     * `LocalSnackbarMessenger` 是 `staticCompositionLocalOf`，**没提供时读取就抛异常**
+     * （`error("LocalSnackbarMessenger 未提供 —— 页面必须在 AppNavHost 的 CompositionLocalProvider 里")`）。
+     * 生产环境由 AppNavHost 提供；测试直接渲染页面就绕过了那一层，
+     * 页面一读这个 local 就炸 —— 三条用例全挂在这上面。
+     */
+    @Composable
+    private fun withSnackbar(content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalSnackbarMessenger provides SnackbarMessenger(),
+            content = content,
+        )
+    }
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
@@ -176,12 +196,14 @@ class TaskDetailScreenTest {
         )
 
         composeTestRule.setContent {
-            TaskDetailScreen(
-                taskId = 1L,
-                onBack = {},
-                onEdit = {},
-                viewModel = fakeVm,
-            )
+            withSnackbar {
+                TaskDetailScreen(
+                    taskId = 1L,
+                    onBack = {},
+                    onEdit = {},
+                    viewModel = fakeVm,
+                )
+            }
         }
         composeTestRule.waitForIdle()
 
@@ -207,12 +229,14 @@ class TaskDetailScreenTest {
         var onBackCalled = false
 
         composeTestRule.setContent {
-            TaskDetailScreen(
-                taskId = 1L,
-                onBack = { onBackCalled = true },
-                onEdit = {},
-                viewModel = fakeVm,
-            )
+            withSnackbar {
+                TaskDetailScreen(
+                    taskId = 1L,
+                    onBack = { onBackCalled = true },
+                    onEdit = {},
+                    viewModel = fakeVm,
+                )
+            }
         }
         composeTestRule.waitForIdle()
 
@@ -228,12 +252,14 @@ class TaskDetailScreenTest {
         )
 
         composeTestRule.setContent {
-            TaskDetailScreen(
-                taskId = 1L,
-                onBack = {},
-                onEdit = {},
-                viewModel = fakeVm,
-            )
+            withSnackbar {
+                TaskDetailScreen(
+                    taskId = 1L,
+                    onBack = {},
+                    onEdit = {},
+                    viewModel = fakeVm,
+                )
+            }
         }
         composeTestRule.waitForIdle()
 

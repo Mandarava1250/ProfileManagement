@@ -82,14 +82,14 @@ class Migration_22_23Test {
             execSQL(
                 "INSERT INTO courses (id, name, teacher, location, dayOfWeek, startTime, endTime, " +
                     "color, semester, weeks, reminderMinutes, note, credit, gradePoint, createdAt, updatedAt) " +
-                    "VALUES (3, '讲座', NULL, NULL, 5, 600, 645, 4280391411, " +
+                    "VALUES (3, '讲座', '钱老师', '报告厅', 5, 600, 645, 4280391411, " +
                     "NULL, NULL, 15, NULL, NULL, 3.0, 3000, 3000)",
             )
             // 课 4：**没有绩点** → 不应生成记录
             execSQL(
                 "INSERT INTO courses (id, name, teacher, location, dayOfWeek, startTime, endTime, " +
                     "color, semester, weeks, reminderMinutes, note, credit, gradePoint, createdAt, updatedAt) " +
-                    "VALUES (4, '还没出分', NULL, NULL, 2, 700, 745, 4280391411, " +
+                    "VALUES (4, '还没出分', '孙老师', '实验楼', 2, 700, 745, 4280391411, " +
                     "'2025-2026-1', NULL, 15, NULL, 3.0, NULL, 4000, 4000)",
             )
         }
@@ -120,8 +120,11 @@ class Migration_22_23Test {
             assertEquals("recordedAt 必须是 NOT NULL", 1, columns.getValue("recordedAt").first)
             assertEquals("note 必须可空", 0, columns.getValue("note").first)
             // Room 拿 PRAGMA 的 dflt_value 与实体的 defaultValue 比对 —— 两侧都必须没有
-            columns.forEach { (name, dflt) ->
-                assertEquals("列 $name 不得带 DEFAULT", null, dflt)
+            // columns 的值是 Pair(notNull, dflt_value) ——
+            // 解构出来的第二个分量是**整个 Pair**，不是 dflt_value 本身。
+            // 跟 null 比当然不等：那是断言写错了，不是 schema 有问题。
+            columns.forEach { (name, notNullAndDefault) ->
+                assertEquals("列 $name 不得带 DEFAULT", null, notNullAndDefault.second)
             }
         }
 
@@ -219,7 +222,7 @@ class Migration_22_23Test {
         db22.execSQL(
             "INSERT INTO courses (id, name, teacher, location, dayOfWeek, startTime, endTime, " +
                 "color, semester, weeks, reminderMinutes, note, credit, gradePoint, createdAt, updatedAt) " +
-                "VALUES (1, '没归学期的课', NULL, NULL, 1, 480, 525, 4280391411, " +
+                "VALUES (1, '没归学期的课', '周老师', '教学楼', 1, 480, 525, 4280391411, " +
                 "NULL, NULL, 15, NULL, 2.0, 4.0, 1000, 1000)",
         )
         db22.close()

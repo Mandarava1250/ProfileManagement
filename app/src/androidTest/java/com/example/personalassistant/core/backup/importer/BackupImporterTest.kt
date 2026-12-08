@@ -29,6 +29,7 @@ import com.example.personalassistant.feature.task.data.local.TagEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
+import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
 import kotlinx.coroutines.flow.Flow
@@ -307,6 +308,16 @@ class BackupImporterTest {
         )
         val payload = BackupPayload(
             userProfiles = listOf(UserProfileEntity(id = 1L, name = "默认账户")),
+            // ⚠️ courses.semester 有外键指向 semesters(name)。
+            // 备份里必须**带着**学期行 —— 否则导入器插课程时外键失败，整个导入直接报错。
+            semesters = listOf(
+                SemesterEntity(
+                    name = "2026 秋",
+                    startDate = 1_700_000_000_000L,
+                    endDate = 1_800_000_000_000L,
+                    isCurrent = true,
+                )
+            ),
             courses = listOf(course),
             courseRecords = listOf(record),
         )
@@ -347,6 +358,15 @@ class BackupImporterTest {
     @Test
     fun importClearsOldCourseRecordsBeforeWriting(): Unit = runBlocking {
         // 预置：课程 id=1「旧课程」+ 一条旧成绩
+        // ⚠️ 先插学期 —— courses.semester 有外键指向 semesters(name)，没有父行插不进去。
+        db.semesterDao().insert(
+            SemesterEntity(
+                name = "2026 秋",
+                startDate = 1_700_000_000_000L,
+                endDate = 1_800_000_000_000L,
+                isCurrent = true,
+            )
+        )
         db.courseDao().insert(
             CourseEntity(
                 id = 1L,
@@ -374,6 +394,14 @@ class BackupImporterTest {
         // 导入一份新备份：同 id 的课程（内容换了）+ 新成绩
         val payload = BackupPayload(
             userProfiles = listOf(UserProfileEntity(id = 1L, name = "默认账户")),
+            semesters = listOf(
+                SemesterEntity(
+                    name = "2026 秋",
+                    startDate = 1_700_000_000_000L,
+                    endDate = 1_800_000_000_000L,
+                    isCurrent = true,
+                )
+            ),
             courses = listOf(
                 CourseEntity(
                     id = 1L,

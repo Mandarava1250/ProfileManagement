@@ -144,7 +144,10 @@ class FinanceDaoTest {
         val mine = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
         val theirs = dao.insertCategory(category(OTHER_ACCOUNT_ID, "餐饮", 0))
         dao.insertTransaction(tx(mine, 10000L, type = 0, date = DAY_1))
-        dao.insertTransaction(tx(theirs, 50000L, type = 0, date = DAY_1))
+        // 对方的流水：accountId 必须是 OTHER_ACCOUNT_ID（复合外键要求）
+        dao.insertTransaction(
+            tx(theirs, 50000L, type = 0, date = DAY_1, accountId = OTHER_ACCOUNT_ID)
+        )
 
         val sums = dao.getExpenseByCategory(ACCOUNT_ID, START, END).first()
         assertEquals(1, sums.size)
@@ -168,6 +171,34 @@ class FinanceDaoTest {
         assertTrue("支出汇总里不该出现收入分类的影子", sums.all { it.total > 0 })
     }
 
+    /**
+     * Phase 32 G9：**转账不计入已花**。
+     *
+     * 转出（type=2）/ 转入（type=3）只是钱在账户间搬家 —— 不是消费。
+     * 口径由 `FinanceDao.getExpenseByCategory` 里写死的 `type = 0` 保证。
+     *
+     * 为什么要单独守这一条：分类预算的「已花」直接吃这条 SQL 的结果。
+     * 要是哪天有人把 SQL 改成 `type IN (0, 2)`，预算会凭空多出一截，
+     * 用户看到「明明没花那么多，怎么就超支了」。
+     *
+     * 收入那条已经有 `incomeIsNotCountedAsExpense` 守着，转账这条之前没人守。
+     */
+    @Test
+    fun transfersAreNotCountedAsExpense(): Unit = runBlocking {
+        val food = dao.insertCategory(category(ACCOUNT_ID, "餐饮", 0))
+        dao.insertTransaction(tx(food, 10000L, type = 0, date = DAY_1))
+        // 转出 888 元 + 转入 666 元 —— 都不是支出
+        dao.insertTransaction(tx(food, 88800L, type = 2, date = DAY_1))
+        dao.insertTransaction(tx(food, 66600L, type = 3, date = DAY_1))
+
+        val sums = dao.getExpenseByCategory(ACCOUNT_ID, START, END).first()
+        assertEquals(
+            "转账只是钱在账户间搬家，不该计入已花",
+            10000L,
+            sums.sumOf { it.total },
+        )
+    }
+
     // ===== helpers =====
 
     private fun category(accountId: Long, name: String, sortOrder: Int) = CategoryEntity(
@@ -181,8 +212,24 @@ class FinanceDaoTest {
     )
 
     // Phase 31 3.3：Entity 金额存**分**（Long）—— 100.0 元 = 10000 分。
-    private fun tx(categoryId: Long, amount: Long, type: Int, date: Long) = TransactionEntity(
-        accountId = ACCOUNT_ID,
+    /**
+     * [accountId] 可传 —— 因为 `transactions` 的 `categoryId` 是对
+     * `categories(accountId, id)` 的**复合外键**：
+     * 插「别的账户的流水」时，accountId 必须跟那条 category 的账户一致，
+     * 否则复合键对不上，SQLite 直接报 FOREIGN KEY constraint failed。
+     *
+     * 之前这里把 accountId 写死成 ACCOUNT_ID，于是 `otherAccountsAreExcluded`
+     * 插「对方账户的流水」时必然对不上 —— 那条用例从来没跑过（androidTest
+     * 之前压根跑不起来），所以这个错一直藏着。
+     */
+    private fun tx(
+        categoryId: Long,
+        amount: Long,
+        type: Int,
+        date: Long,
+        accountId: Long = ACCOUNT_ID,
+    ) = TransactionEntity(
+        accountId = accountId,
         amount = amount,
         type = type,
         categoryId = categoryId,

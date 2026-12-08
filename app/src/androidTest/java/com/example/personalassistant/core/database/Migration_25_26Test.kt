@@ -112,8 +112,11 @@ class Migration_25_26Test {
             assertEquals("movedEndTime 必须可空", 0, columns.getValue("movedEndTime").first)
             assertEquals("note 必须可空", 0, columns.getValue("note").first)
             // Room 拿 PRAGMA 的 dflt_value 与实体的 defaultValue 比对 —— 两侧都必须没有
-            columns.forEach { (name, dflt) ->
-                assertEquals("列 $name 不得带 DEFAULT", null, dflt)
+            // columns 的值是 Pair(notNull, dflt_value) ——
+            // 解构出来的第二个分量是**整个 Pair**，不是 dflt_value 本身。
+            // 跟 null 比当然不等：那是断言写错了，不是 schema 有问题。
+            columns.forEach { (name, notNullAndDefault) ->
+                assertEquals("列 $name 不得带 DEFAULT", null, notNullAndDefault.second)
             }
         }
 
