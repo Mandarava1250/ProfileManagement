@@ -176,8 +176,19 @@ object BackupFormatVersion {
      *
      * ⚠️ 向后兼容：`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
      * 所以升到 8 之后 **formatVersion ≤ 8 的备份依然能读**。
+     *
+     * Phase 32 B1：**升到 9**。理由是 `user_profiles` 表**新增了一列**
+     * （`categoryBudgetEnabled` —— 分类预算总开关从 DataStore 迁进 Room）。
+     *
+     * 按 [BackupManifest] 的增量规则「字段变更：FORMAT_VERSION + 1」
+     * （与 Phase 28 P10 给 `course_sessions` 加两列时一样）：
+     * 导入端要能识别出「这份备份来自开关还在 DataStore 的年代」。
+     *
+     * ⚠️ 向后兼容：`[UserProfileEntity.categoryBudgetEnabled]` 有默认值 `false`，
+     * 老备份解出来自然是「关」；`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
+     * 所以升到 9 之后 **formatVersion ≤ 9 的备份依然能读**。
      */
-    const val FORMAT_VERSION: Int = 8
+    const val FORMAT_VERSION: Int = 9
 
     /**
      * App 数据库 schema version（备份时的 schema 版本）

@@ -48,9 +48,13 @@ class BackupFormatVersionTest {
         // Phase 31 3.2：**升到 v7** —— events.rrule 多了 EXDATE 段（重复事件的排除日期），
         // 老备份里没有这一段，解出来是空集 = 行为与改造前完全一致。
         //
-        // Phase 31 3.3：**再升到 v8** —— 记账金额的单位从「元」变成「分」，
+        // Phase 31 3.3：**升到 v8** —— 记账金额的单位从「元」变成「分」，
         // 备份 JSON 的金额键也跟着改名（amount → amountCents 等）。
-        assertEquals(8, BackupFormatVersion.FORMAT_VERSION)
+        //
+        // Phase 32 B1：**再升到 v9** —— `user_profiles` 新增了一列
+        // （`categoryBudgetEnabled`，分类预算总开关从 DataStore 迁进 Room）。
+        // 按「字段变更：FORMAT_VERSION + 1」的规则走。
+        assertEquals(9, BackupFormatVersion.FORMAT_VERSION)
     }
 
     @Test
