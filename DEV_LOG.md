@@ -4973,3 +4973,30 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 
 ⚠️ 这批的共同点：**全都是测试自己的写法问题**，生产代码没一个是错的 ——
 但没有设备就永远发现不了。「编译通过」跟「测试真的跑过」之间隔着一整个 dex 打包阶段。
+
+## Phase 32 · 批次 1 收口（实测数据）
+
+一条命令同时跑完三件事（`gradlew.bat :app:testDebugUnitTest :app:assembleRelease
+:app:connectedDebugAndroidTest`），**BUILD SUCCESSFUL in 22m 57s**：
+
+| 项目 | 结果 |
+|---|---|
+| JVM 单测 | **2185 个全绿**（本轮 UP-TO-DATE —— 主源码自上轮跑绿后没动过） |
+| androidTest（`pm_ui36(AVD) - 16`） | **140 条，0 失败**（1 skipped） |
+| release | `app-release.apk` 4,658,147 字节，R8 混淆 + lintVital 通过 |
+
+### 本阶段一共做了什么
+
+- **C3**：抽出 `core/category/CategoryNaming`，统一两套分类的命名规则；给记账侧补上缺失的重名校验。
+- **C4**：两边分类管理 UI 统一到同一份校验（`validateName`）—— 日历本来就有本地重名校验，记账没有，
+  现在两边都是「边输边提示」，文案也一致。
+- **B1**：分类预算总开关从 DataStore 迁进 Room（schema v28 → v29），
+  跟着数据库一起备份、一起恢复；旧值一次性接管。
+- **G9**：分类预算的用例级测试 + 真机级联删除测试 + 转账口径。
+- **顺手**：修掉两个让 androidTest **从来没真正跑起来**的破口，
+  以及它们背后藏着的 10 条既有失败（详见上一节 S）。
+
+### 一句话留档
+
+「androidTest 源码集编译通过」跟「androidTest 真的跑过」之间，隔着一整个 dex 打包阶段 ——
+这条盲区，是一台真实设备才照得出来的。
