@@ -605,7 +605,7 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color): List<WeekBlock> {
                 title = task.title,
                 startMinute = segment.startMinute,
                 endMinute = segment.endMinute,
-                color = primary,
+                color = taskScheduleColor(task, primary),
                 task = task,
                 isCompleted = task.isCompleted,
                 crossesMidnight = segment.crossesMidnight,
@@ -619,7 +619,7 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color): List<WeekBlock> {
             startMinute = minute,
             // 任务没有时长概念，统一按 1 小时占位
             endMinute = minute + 60,
-            color = primary,
+            color = taskScheduleColor(task, primary),
             task = task,
             isCompleted = task.isCompleted,
         )

@@ -132,7 +132,8 @@ fun EditEventSheet(
         ) {
             // 顶部标题
             Text(
-                text = if (state.isNew) "新建事件" else "编辑事件",
+                // Phase 33：日历不再新建事件，这个 sheet 只服务「编辑已有事件」
+                text = "编辑事件",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -214,6 +215,9 @@ fun EditEventSheet(
                 selectedCategoryId = state.categoryId,
                 onSelect = onCategoryChange,
                 onManageCategories = onManageCategories,
+                // 修复：这里原本漏传了 availableCategories —— 子组件默认值是 emptyList()，
+                // 导致分类 chip 行永远只渲染出「无」一个，用户一个分类都选不了。
+                availableCategories = availableCategories,
             )
             Spacer(Modifier.height(12.dp))
 

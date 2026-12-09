@@ -290,7 +290,7 @@ internal fun buildTimelineBlocks(
                 subtitle = task.priority.label,
                 startMinute = segment.startMinute,
                 endMinute = segment.endMinute,
-                color = primaryColor,
+                color = taskScheduleColor(task, primaryColor),
                 isCompleted = task.isCompleted,
                 crossesMidnight = segment.crossesMidnight,
             )
@@ -305,7 +305,7 @@ internal fun buildTimelineBlocks(
             startMinute = minute,
             // 任务没有时长概念，统一按 1 小时占位
             endMinute = minute + TimeBlockLayout.MINUTES_PER_ROW,
-            color = primaryColor,
+            color = taskScheduleColor(task, primaryColor),
             // Phase 15 P0-1.3：完成态透传到卡片 —— 之前这里没带，
             // 时间轴上的任务块就永远不变灰
             isCompleted = task.isCompleted,

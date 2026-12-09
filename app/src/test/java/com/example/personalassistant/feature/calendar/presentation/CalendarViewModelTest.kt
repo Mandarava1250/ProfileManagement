@@ -475,29 +475,9 @@ class CalendarViewModelTest {
         assertNull(vm.editorError.value)
     }
 
-    @Test
-    fun `startAddEvent falls back to today when nothing selected`() = runTest(testDispatcher) {
-        vm.startAddEvent()
-        val state = vm.editingState.value
-        assertNotNull(state)
-        assertTrue(state!!.isNew)
-        assertEquals(DateUtils.todayStartMillis(), state.date)
-    }
-
-    @Test
-    fun `startAddEvent uses explicit date`() = runTest(testDispatcher) {
-        val date = 1_700_000_000_000L
-        vm.startAddEvent(date)
-        assertEquals(date, vm.editingState.value!!.date)
-    }
-
-    @Test
-    fun `startAddEvent uses selectedDate when no explicit date`() = runTest(testDispatcher) {
-        val date = 1_700_000_000_000L
-        vm.onDateClick(date)
-        vm.startAddEvent()
-        assertEquals(date, vm.editingState.value!!.date)
-    }
+    // Phase 33：日历不再新建事件（`CalendarViewModel.startAddEvent` 与
+    // `EventEditState.newOnDate` 一起删掉了）—— 日历的「新建」按钮改走「新建任务」，
+    // 日程由任务的起止时段表达。对应这三个「新建事件」的用例一并移除。
 
     @Test
     fun `startEditEvent maps existing event into edit state`() = runTest(testDispatcher) {
@@ -512,7 +492,7 @@ class CalendarViewModelTest {
 
     @Test
     fun `clearEditor resets editingState and error`() = runTest(testDispatcher) {
-        vm.startAddEvent()
+        vm.updateEditingState(draftState())
         vm.clearEditor()
         assertNull(vm.editingState.value)
         assertNull(vm.editorError.value)
@@ -529,7 +509,7 @@ class CalendarViewModelTest {
 
     @Test
     fun `saveEvent with blank title surfaces error and keeps editor open`() = runTest(testDispatcher) {
-        vm.startAddEvent()
+        vm.updateEditingState(draftState())
         vm.saveEvent(draftState(title = "   "))
         advanceUntilIdle()
         assertEquals(0, repo.addCount)
@@ -550,7 +530,7 @@ class CalendarViewModelTest {
 
     @Test
     fun `clearError only clears error`() = runTest(testDispatcher) {
-        vm.startAddEvent()
+        vm.updateEditingState(draftState())
         vm.saveEvent(draftState(title = ""))
         advanceUntilIdle()
         assertNotNull(vm.editorError.value)
@@ -573,7 +553,7 @@ class CalendarViewModelTest {
 
     @Test
     fun `deleteEventFromEditor on draft just closes editor`() = runTest(testDispatcher) {
-        vm.startAddEvent()
+        vm.updateEditingState(draftState())
         vm.deleteEventFromEditor()
         advanceUntilIdle()
         assertEquals(0, repo.deleteCount)
@@ -684,7 +664,7 @@ class CalendarViewModelTest {
 
     @Test
     fun `deleteEventFromEditor on draft does not trigger cancel`() = runTest(testDispatcher) {
-        vm.startAddEvent()
+        vm.updateEditingState(draftState())
         vm.deleteEventFromEditor()
         advanceUntilIdle()
 

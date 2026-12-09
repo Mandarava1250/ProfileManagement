@@ -9,8 +9,12 @@ import com.example.personalassistant.feature.task.domain.model.TaskSort
 import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
+import com.example.personalassistant.feature.task.data.repository.FakeTaskListRepository
+import com.example.personalassistant.feature.task.data.repository.FakeTaskRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
@@ -165,7 +169,87 @@ class TaskEditViewModelTest {
             scheduleReminder = scheduleReminderUseCase,
             cancelReminder = cancelReminderUseCase,
             notificationPermissionRequester = permissionRequester,
+            observeTaskCategories = ObserveTaskCategoriesUseCase(FakeTaskRepository()),
+            observeTaskLists = ObserveTaskListsUseCase(FakeTaskListRepository()),
         )
+    }
+
+    // ===== Phase 33：自定义分类 / 日程时段 / 所属清单 =====
+
+    @Test
+    fun `onCategoryCreate sets the category and closes the sheet`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.toggleCategorySheet()
+        vm.onCategoryCreate("  健身  ")
+        advanceUntilIdle()
+
+        assertEquals("健身", vm.uiState.value.category)
+        assertFalse(vm.uiState.value.showCategorySheet)
+        // 新建出来的分类要进候选列表 —— 下次不用重打一遍
+        assertTrue(vm.uiState.value.categoryChips.any { it.name == "健身" })
+    }
+
+    @Test
+    fun `onCategoryCreate ignores blank name`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onCategoryCreate("   ")
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.category)
+    }
+
+    @Test
+    fun `onStartAtChange auto fills the end one hour later`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        val start = 1_700_000_000_000L
+        vm.onStartAtChange(start)
+        advanceUntilIdle()
+
+        assertEquals(start, vm.uiState.value.startAt)
+        assertEquals(start + 3_600_000L, vm.uiState.value.endAt)
+        assertTrue(vm.uiState.value.hasTimeRange)
+    }
+
+    @Test
+    fun `save persists the time range so the task shows as a schedule block`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onTitleChange("周会")
+        val start = 1_700_000_000_000L
+        vm.onStartAtChange(start)
+        vm.onEndAtChange(start + 3_600_000L)
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        val saved = upsertTaskUseCase.lastTask!!
+        assertEquals(start, saved.startAt)
+        assertEquals(start + 3_600_000L, saved.endAt)
+    }
+
+    @Test
+    fun `save drops a half filled time range`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onTitleChange("半截日程")
+        vm.onStartAtChange(1_700_000_000_000L)
+        vm.onEndAtChange(null)
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        val saved = upsertTaskUseCase.lastTask!!
+        assertNull(saved.startAt)
+        assertNull(saved.endAt)
+    }
+
+    @Test
+    fun `onListChange picks the owning list`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onListChange(7L)
+        advanceUntilIdle()
+
+        assertEquals(7L, vm.uiState.value.listId)
     }
 
     // ===== 测试用例 =====

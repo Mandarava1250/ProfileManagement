@@ -261,6 +261,16 @@ interface TaskDao {
     @Query("SELECT * FROM tasks")
     suspend fun getAllTasks(): List<TaskEntity>
 
+    /**
+     * 已经在任务里用过的分类名（去重、非空）。
+     *
+     * 任务分类是自由文本（`tasks.category`），用户可以自建 ——
+     * 新建任务页要把「用过的分类」并进候选列表，
+     * 否则用户每建一个任务都得重新手打一遍分类名。
+     */
+    @Query("SELECT DISTINCT category FROM tasks WHERE category IS NOT NULL AND TRIM(category) != ''")
+    fun observeDistinctCategories(): Flow<List<String>>
+
     // ==================== 备份导入批量操作 ====================
     //
     // 导入备份时整表清空 + 整表灌入，原来走的是「读回全表 → 逐行删 / 逐行插」，

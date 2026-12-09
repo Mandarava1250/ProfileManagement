@@ -132,6 +132,12 @@ class FakeChecklistTaskDao : TaskDao {
             rows.filter { it.parentTaskId == null && it.category == category }.sortedByManualOrder()
         }
 
+    /** Phase 33：已经在用过的分类名（去重、非空） */
+    override fun observeDistinctCategories(): Flow<List<String>> =
+        tasksState.map { rows ->
+            rows.mapNotNull { it.category?.trim() }.filter { it.isNotEmpty() }.distinct()
+        }
+
     override fun observeTopLevelByPriority(priority: Int): Flow<List<TaskEntity>> =
         tasksState.map { rows ->
             rows.filter { it.parentTaskId == null && it.priority == priority }.sortedByManualOrder()

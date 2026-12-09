@@ -319,6 +319,12 @@ fun CategoryEditDialog(
                         return@Button
                     }
                     val trimmedName = name.trim()
+                    // EventCategory 的 init 里有 require(name.isNotBlank()) ——
+                    // 这里再兜一次底，免得构造对象时抛未捕获异常。
+                    if (trimmedName.isBlank()) {
+                        validationError = "分类名不能为空"
+                        return@Button
+                    }
                     val newCategory = EventCategory(
                         id = initial?.id ?: 0L,
                         name = trimmedName,

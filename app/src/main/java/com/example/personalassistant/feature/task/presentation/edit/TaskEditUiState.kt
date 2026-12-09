@@ -4,6 +4,7 @@ import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
+import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import java.time.Instant
 import java.time.LocalDate
@@ -39,6 +40,41 @@ data class TaskEditUiState(
     val category: String? = null,
     /** 可选的预设分类（用于编辑 chip） */
     val categoryChips: List<TaskCategory> = TaskCategory.PRESETS,
+
+    // ===== Phase 33 新增 =====
+
+    /**
+     * 任务归属的清单 id（`tasks.listId`）。
+     *
+     * 之前这个字段根本不存在 —— FAB 新建的任务一律落进收集箱（id=1），
+     * 用户自建的清单选不到。编辑时保留原值，新建时用路由传进来的清单。
+     */
+    val listId: Long? = TaskList.INBOX_ID,
+
+    /** 可选的清单（抽屉里那一排） */
+    val taskLists: List<TaskList> = emptyList(),
+
+    /** 是否显示清单选择 sheet */
+    val showListPicker: Boolean = false,
+
+    // ===== Phase 33：日程时段（吸收原「新建事件」的能力）=====
+
+    /**
+     * 日程起点（绝对毫秒时间戳）。
+     *
+     * 与 [endAt] **同时有值** = 这是一个日程，在日历里占一段真实时段；
+     * 只有一列有值当作没填（跟日历侧 `SetTaskTimeRangeUseCase` 同一口径）。
+     */
+    val startAt: Long? = null,
+
+    /** 日程终点（绝对毫秒时间戳） */
+    val endAt: Long? = null,
+
+    /** 是否显示开始时间 picker */
+    val showStartPicker: Boolean = false,
+
+    /** 是否显示结束时间 picker */
+    val showEndPicker: Boolean = false,
     /** 重复规则 */
     val repeatRule: RepeatRule = RepeatRule.None,
     /** 提醒时间戳（null = 未设置） */
@@ -83,6 +119,18 @@ data class TaskEditUiState(
     val reminderLabel: String
         get() = reminderTime?.let { formatReminderLabel(it) } ?: "未设置"
 
+    /** 日程起点文案（Phase 33） */
+    val startAtLabel: String
+        get() = startAt?.let { formatDateTimeLabel(it) } ?: "未设置"
+
+    /** 日程终点文案（Phase 33） */
+    val endAtLabel: String
+        get() = endAt?.let { formatDateTimeLabel(it) } ?: "未设置"
+
+    /** 是否构成一个完整日程（起止都有） */
+    val hasTimeRange: Boolean
+        get() = startAt != null && endAt != null
+
     val repeatRuleLabel: String
         get() = when (repeatRule) {
             RepeatRule.None -> "不重复"
@@ -115,11 +163,24 @@ data class TaskEditUiState(
         get() = repeatRule != RepeatRule.None
 }
 
+/** 一天的毫秒数 —— 用来判断一个时间戳是不是「正好在 UTC 零点」 */
+private const val MILLIS_PER_DAY = 86_400_000L
+
+/**
+ * 截止日期文案。
+ *
+ * Phase 33：截止时间现在能选到具体时刻了，所以文案带上时间。
+ *
+ * 老数据（Phase 33 之前建的）存的是 DatePicker 给的 **UTC 零点** ——
+ * 在 UTC+8 看起来是早上 8 点，平白多个「08:00」很吵。
+ * 用「是不是正好落在 UTC 零点」判断，把这类老数据按纯日期显示。
+ */
 private fun formatDueDateLabel(millis: Long): String {
     val zone = ZoneId.systemDefault()
-    val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    val dateTime = Instant.ofEpochMilli(millis).atZone(zone)
+    val date = dateTime.toLocalDate()
     val today = LocalDate.now(zone)
-    return when (date) {
+    val dayText = when (date) {
         today -> "今天"
         today.plusDays(1) -> "明天"
         today.minusDays(1) -> "昨天"
@@ -129,6 +190,19 @@ private fun formatDueDateLabel(millis: Long): String {
             "${date.year}/${date.monthValue}/${date.dayOfMonth}"
         }
     }
+    // 正好落在 UTC 零点 → 老数据，只显示日期
+    if (millis % MILLIS_PER_DAY == 0L) return dayText
+    val time = dateTime.toLocalTime()
+    return "$dayText ${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"
+}
+
+/** 「12/9 15:30」这种日期 + 时刻的文案（Phase 33：日程起止用） */
+private fun formatDateTimeLabel(millis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(millis).atZone(zone)
+    return "${dateTime.monthValue}/${dateTime.dayOfMonth} " +
+        "${dateTime.hour.toString().padStart(2, '0')}:" +
+        "${dateTime.minute.toString().padStart(2, '0')}"
 }
 
 private fun formatReminderLabel(millis: Long): String {

@@ -218,8 +218,16 @@ fun CalendarScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { viewModel.startAddEvent() }) {
-                Icon(Icons.Rounded.Add, contentDescription = "新建事件")
+            // Phase 33：日历不再单独建「事件」——统一走「新建任务」，
+            // 把选中日期带过去；任务填了起止时段就以日程块出现在日历上。
+            FloatingActionButton(
+                onClick = {
+                    navController.navigate(
+                        Screen.EditTask.build(date = selectedDate ?: DateUtils.todayStartMillis())
+                    )
+                }
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "新建任务")
             }
         },
     ) { padding ->

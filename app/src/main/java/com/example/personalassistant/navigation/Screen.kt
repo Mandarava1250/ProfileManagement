@@ -40,9 +40,21 @@ sealed class Screen(val route: String) {
         const val ARG_COURSE_ID = "courseId"
     }
 
-    data object EditTask : Screen("tasks/edit/{taskId}") {
-        fun build(taskId: Long? = null) = "tasks/edit/${taskId ?: -1L}"
+    /**
+     * 任务编辑页（新建 / 编辑复用）
+     *
+     * Phase 33：加了可选的 `date` 查询参数 ——
+     * 日历的「新建」按钮从这里进来，把选中日期带过来当日程的默认日期。
+     * 不传 date 就退化成原来的纯新建任务。
+     */
+    data object EditTask : Screen("tasks/edit/{taskId}?date={date}") {
+        fun build(taskId: Long? = null, date: Long? = null): String {
+            val id = taskId ?: -1L
+            // date 不给就不带查询串 —— 路由里 date 有默认值，不传 = 不预填
+            return if (date == null) "tasks/edit/$id" else "tasks/edit/$id?date=$date"
+        }
         const val ARG_TASK_ID = "taskId"
+        const val ARG_DATE = "date"
     }
 
     /**

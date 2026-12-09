@@ -87,6 +87,12 @@ class TaskRepositoryImpl @Inject constructor(
         dao.observeAll().map { list -> list.map { it.toDomain() } }
 
     /**
+     * 已经在任务里用过的分类名 —— 新建任务页的分类候选靠它把用户自建的分类捞回来。
+     */
+    override fun observeDistinctCategories(): Flow<List<String>> =
+        dao.observeDistinctCategories()
+
+    /**
      * Phase 6b：观察任务下的子项（详情页 SubTaskSection 用）
      */
     override fun observeSubTasks(parentId: Long): Flow<List<Task>> =

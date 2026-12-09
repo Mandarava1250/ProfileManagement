@@ -3,24 +3,19 @@ package com.example.personalassistant.feature.task.domain.model
 /**
  * 任务分类。
  *
- * colorHex 例如 "#FFCDD2"（粉红）。Phase 4a 由代码内置几组预设分类。
+ * colorHex 例如 "#FFCDD2"（粉红）。
  *
- * ## ⚠️ 当前的限制（Phase 32 C6 记录在案）
+ * ## 分类可以自建（Phase 33）
  *
- * **任务分类只有这 4 个写死的预设，用户还不能自建分类。**
+ * 分类是**自由文本** —— 落在 `tasks.category` 这一列上，没有独立的分类表。
+ * 用户在新建任务页可以直接输入一个新分类名；[candidates] 会把「已经在任务里
+ * 用过的分类」并进候选列表，下次就不用重新手打一遍。
  *
- * KDoc 里原来写的是「Phase 5 接入用户自定义」，但那件事并没有做完 ——
- * [PRESETS] 到今天仍是这份写死的列表，没有对应的数据库表、没有增删改入口。
- * 写「Phase 5 接入」会让人以为已经能用，其实是句空话，所以改成把现状说清楚。
+ * ## 为什么不建 `task_categories` 表
  *
- * 这次 Phase 32 把记账、日历、任务的分类公共部分收进了 `core/category/`
- * （色板、图标注册表、内置分类保护、排序算法），但**任务侧仍然保持 UI 预设**：
- * - 任务分类是**跟任务绑死**的（一个任务一个分类 id），没有独立的分类表
- * - 记账和日历的分类都存在自己的表里，改成可自建要动 schema；任务这边动不了同样的成本
- * - 现在把任务分类改成数据库表，收益（用户多几个自定义分类）远小于代价（迁移 + 改任务读写路径）
- *
- * 什么时候该做：用户开始频繁抱怨「任务分类不够用」，或者「任务分类」要跟
- * 记账/日历的分类打通（那才是真正的统一分类管理，属于 C3/C4 那一层的更大重构）。
+ * `tasks.category` 已经被筛选、色块、备份这几条链路用成了自由文本列。
+ * 改成 id 引用要动整条读写路径，收益（几个自定义分类）远小于代价
+ * （迁移 + 全链路改造）。等任务分类真要跟记账/日历的分类打通时再统一处理。
  */
 data class TaskCategory(
     val id: Long,
@@ -28,12 +23,39 @@ data class TaskCategory(
     val colorHex: String
 ) {
     companion object {
-        /** 内置预设（Phase 4a 写死） */
+        /** 内置预设 */
         val PRESETS: List<TaskCategory> = listOf(
             TaskCategory(1L, "工作", "#FFCDD2"),
             TaskCategory(2L, "学习", "#C5CAE9"),
             TaskCategory(3L, "生活", "#C8E6C9"),
             TaskCategory(4L, "其他", "#FFE0B2")
         )
+
+        /** 自定义分类的默认色（用户自建的分类没有专属色，用一个中性色） */
+        const val CUSTOM_COLOR_HEX = "#E8EAF6"
+
+        /** 自定义分类的 id 起点（跟预设的 1..4 隔开，避免撞号） */
+        private const val CUSTOM_ID_BASE = 1000L
+
+        /**
+         * 候选分类 = 内置预设 + 已经在任务里用过的自定义分类。
+         *
+         * @param usedNames 数据库里已经出现过的分类名（来自 `tasks.category`）
+         */
+        fun candidates(usedNames: List<String>): List<TaskCategory> {
+            val presetNames = PRESETS.map { it.name }.toSet()
+            val custom = usedNames
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it !in presetNames }
+                .distinct()
+                .mapIndexed { index, name ->
+                    TaskCategory(
+                        id = CUSTOM_ID_BASE + index,
+                        name = name,
+                        colorHex = CUSTOM_COLOR_HEX,
+                    )
+                }
+            return PRESETS + custom
+        }
     }
 }

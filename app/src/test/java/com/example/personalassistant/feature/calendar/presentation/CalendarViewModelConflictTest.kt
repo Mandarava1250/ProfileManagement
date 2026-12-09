@@ -244,10 +244,31 @@ class CalendarViewModelConflictTest {
      * - debounce 后 liveConflictInfo.conflictingCourses.size == 1
      * - weekNumber == 1（学期第一周）
      */
+    /**
+     * Phase 33：`EventEditState.newOnDate()` 随「新建事件」一起删掉了 ——
+     * 日历的「新建」改走「新建任务」。这里直接构造等价的编辑态（当天 9:00–10:00）。
+     */
+    private fun newDraft(
+        date: Long,
+        title: String = "",
+        isAllDay: Boolean = false,
+        hasTime: Boolean = true,
+    ) = EventEditState(
+        originalId = 0L,
+        title = title,
+        date = date,
+        isAllDay = isAllDay,
+        hasTime = hasTime,
+        startHour = if (hasTime) 9 else null,
+        startMinute = if (hasTime) 0 else null,
+        endHour = if (hasTime) 10 else null,
+        endMinute = if (hasTime) 0 else null,
+    )
+
     @Test
     fun `liveConflictInfo reflects conflicts when editor opens with overlap`() = runTest(testDispatcher) {
         courseDao.seed(courseEntity(name = "高数", dayOfWeek = 1, startMin = 540, endMin = 600))
-        vm.startAddEvent(date = semesterStart) // 默认 9:00–10:00，title="" 是草稿态
+        vm.updateEditingState(newDraft(date = semesterStart)) // 默认 9:00–10:00，title="" 是草稿态
         vm.updateEditingState(vm.editingState.value!!.copy(title = "晨读高数")) // title 非空才触发 detect
         // 等待 debounce(150ms) 触发
         advanceTimeBy(200L)
@@ -267,7 +288,7 @@ class CalendarViewModelConflictTest {
      */
     @Test
     fun `liveConflictInfo isAllDay true for all-day event`() = runTest(testDispatcher) {
-        val allDay = EventEditState.newOnDate(semesterStart).copy(
+        val allDay = newDraft(date = semesterStart).copy(
             title = "全天讲座",  // 非空触发 detect；toEvent() 时 isAllDay=true 让 start/end = null
             isAllDay = true,
             hasTime = false,
@@ -296,7 +317,7 @@ class CalendarViewModelConflictTest {
         courseDao.seed(courseEntity(name = "高数"))
         repeat(5) { i ->
             vm.updateEditingState(
-                EventEditState.newOnDate(semesterStart).copy(title = "edit-$i"),
+                newDraft(date = semesterStart).copy(title = "edit-$i"),
             )
             // 每次间隔 30ms（< 150ms），debounce 不应触发
             advanceTimeBy(30L)
@@ -327,7 +348,7 @@ class CalendarViewModelConflictTest {
         courseDao.seed(courseEntity(name = "高数"))
         // 学期前一天（早于 startDate）
         val beforeSemester = semesterStart - DAY
-        vm.startAddEvent(date = beforeSemester)
+        vm.updateEditingState(newDraft(date = beforeSemester))
         vm.updateEditingState(vm.editingState.value!!.copy(title = "假期活动"))
         advanceTimeBy(200L)
         runCurrent()

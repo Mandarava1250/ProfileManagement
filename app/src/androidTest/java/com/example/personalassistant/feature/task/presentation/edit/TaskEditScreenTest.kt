@@ -9,14 +9,19 @@ import com.example.personalassistant.core.notification.FakeNotificationPermissio
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskFilter
+import com.example.personalassistant.feature.task.domain.model.TaskList
+import com.example.personalassistant.feature.task.domain.model.TaskListWithCount
 import com.example.personalassistant.feature.task.domain.model.TaskSort
 import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
+import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpsertTaskUseCase
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +68,25 @@ class TaskEditScreenTest {
             MutableStateFlow<List<Task>>(emptyList())
     }
 
+    /**
+     * Phase 33：新建任务页要能选所属清单 → VM 多了一个 ObserveTaskListsUseCase 依赖。
+     * 这里给一个空实现的仓库（androidTest 看不到 src/test 里的 FakeTaskListRepository）。
+     */
+    private object NoopTaskListRepository : TaskListRepository {
+        override fun observeListsWithPendingCount(): Flow<List<TaskListWithCount>> =
+            MutableStateFlow<List<TaskListWithCount>>(emptyList())
+        override suspend fun getList(id: Long): TaskList? = null
+        override suspend fun createList(displayName: String, colorHex: Long, iconKey: String): Long = -1L
+        override suspend fun renameList(id: Long, displayName: String) {}
+        override suspend fun updateAppearance(id: Long, colorHex: Long?, iconKey: String?) {}
+        override suspend fun deleteListAndHandleTasks(id: Long, moveTasksToInbox: Boolean): Int = 0
+        override suspend fun setArchived(id: Long, archived: Boolean) {}
+        override suspend fun reorderLists(orderedIds: List<Long>) {}
+        override suspend fun moveTasksToList(toListId: Long, taskIds: List<Long>): Int = 0
+        override fun searchTaskLists(keyword: String): Flow<List<TaskList>> =
+            MutableStateFlow<List<TaskList>>(emptyList())
+    }
+
     private object NoopReminderScheduler : ReminderScheduler {
         override suspend fun schedule(info: ReminderInfo) {}
         override suspend fun cancel(taskId: Long) {}
@@ -105,6 +129,8 @@ class TaskEditScreenTest {
         scheduleReminder = NoopScheduleReminder(),
         cancelReminder = NoopCancelReminder(),
         notificationPermissionRequester = FakeNotificationPermissionRequester(),
+        observeTaskCategories = ObserveTaskCategoriesUseCase(NoopTaskRepository),
+        observeTaskLists = ObserveTaskListsUseCase(NoopTaskListRepository),
     ) {
         init {
             _uiState.value = initialState

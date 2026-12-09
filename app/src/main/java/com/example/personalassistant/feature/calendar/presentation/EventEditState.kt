@@ -234,25 +234,5 @@ data class EventEditState(
             )
         }
 
-        /**
-         * 新建模式入口：给定日期（当天 00:00 时间戳）+ 默认时长
-         */
-        fun newOnDate(
-            date: Long,
-            startHour: Int = 9,
-            startMinute: Int = 0,
-            endHour: Int = 10,
-            endMinute: Int = 0,
-        ): EventEditState = EventEditState(
-            originalId = 0L,
-            title = "",
-            date = date,
-            isAllDay = false,
-            hasTime = true,
-            startHour = startHour,
-            startMinute = startMinute,
-            endHour = endHour,
-            endMinute = endMinute,
-        )
     }
 }

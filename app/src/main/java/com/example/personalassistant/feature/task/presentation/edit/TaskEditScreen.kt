@@ -23,8 +23,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.AppTopBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +54,9 @@ import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.feature.task.presentation.edit.components.CategoryPickerSheet
+import com.example.personalassistant.feature.task.presentation.edit.components.DateTimePickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.ReminderTimePickerSheet
+import com.example.personalassistant.feature.task.presentation.edit.components.TaskListPickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.RepeatRulePickerSheet
 
 /**
@@ -217,6 +216,14 @@ fun TaskEditScreen(
                 onClick = viewModel::toggleCategorySheet,
             )
 
+            // ===== 所属清单（Phase 33）=====
+            FieldRow(
+                label = "清单",
+                value = state.taskLists.firstOrNull { it.id == state.listId }?.displayName
+                    ?: "收集箱",
+                onClick = viewModel::toggleListPicker,
+            )
+
             // ===== 重复规则（点击弹出 RepeatRulePickerSheet）=====
             FieldRow(
                 label = "重复",
@@ -237,6 +244,60 @@ fun TaskEditScreen(
                 value = state.reminderLabel,
                 onClick = viewModel::toggleReminderPicker,
             )
+
+            // ===== 日程时段（Phase 33：吸收原「新建事件」的能力）=====
+            // - 起止都填了 = 这是一个日程，在日历里占一段真实时段
+            // - 不填 = 普通待办，只出现在清单里
+            Text(
+                text = "日程时段",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "开始",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+                Text(
+                    text = state.startAtLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = viewModel::toggleStartPicker) {
+                    Text(if (state.startAt == null) "设置" else "更改")
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "结束",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+                Text(
+                    text = state.endAtLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.hasTimeRange) {
+                    IconButton(onClick = viewModel::clearTimeRange) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "清除日程时段",
+                        )
+                    }
+                }
+                TextButton(onClick = viewModel::toggleEndPicker) {
+                    Text(if (state.endAt == null) "设置" else "更改")
+                }
+            }
 
             // ===== 子清单 =====
             Text(
@@ -286,22 +347,17 @@ fun TaskEditScreen(
         }
     }
 
-    // ===== DatePicker 弹窗 =====
+    // ===== 截止日期 + 时间（Phase 33：能选到具体时刻了）=====
+    // 老的 DatePickerDialog 只有日期，而且存的是 UTC 零点 —— 时刻这一维根本没有。
     if (state.showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = state.dueDate)
-        DatePickerDialog(
-            onDismissRequest = viewModel::toggleDatePicker,
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.onDateSelected(datePickerState.selectedDateMillis)
-                }) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::toggleDatePicker) { Text("取消") }
-            },
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        DateTimePickerSheet(
+            initialMillis = state.dueDate,
+            title = "设置截止时间",
+            subtitle = "选择截止的日期与时间",
+            clearLabel = "清除",
+            onConfirm = { viewModel.onDateSelected(it) },
+            onDismiss = viewModel::toggleDatePicker,
+        )
     }
 
     // ===== CategoryPickerSheet =====
@@ -310,7 +366,19 @@ fun TaskEditScreen(
             currentCategoryName = state.category,
             categories = state.categoryChips,
             onSelect = { viewModel.onCategoryChange(it) },
+            // Phase 33：用户可以直接新建分类
+            onCreate = { viewModel.onCategoryCreate(it) },
             onDismiss = viewModel::toggleCategorySheet,
+        )
+    }
+
+    // ===== TaskListPickerSheet（Phase 33）=====
+    if (state.showListPicker) {
+        TaskListPickerSheet(
+            currentListId = state.listId,
+            lists = state.taskLists,
+            onSelect = { viewModel.onListChange(it) },
+            onDismiss = viewModel::toggleListPicker,
         )
     }
 
@@ -329,6 +397,29 @@ fun TaskEditScreen(
             initialMillis = state.reminderTime,
             onConfirm = { viewModel.onReminderChange(it) },
             onDismiss = viewModel::toggleReminderPicker,
+        )
+    }
+
+    // ===== 日程起止时间 picker（Phase 33）=====
+    if (state.showStartPicker) {
+        DateTimePickerSheet(
+            initialMillis = state.startAt,
+            title = "设置开始时间",
+            subtitle = "选择日程开始的日期与时间",
+            clearLabel = "清除",
+            onConfirm = { viewModel.onStartAtChange(it) },
+            onDismiss = viewModel::toggleStartPicker,
+        )
+    }
+    if (state.showEndPicker) {
+        DateTimePickerSheet(
+            // 还没设结束时间时以开始时间为初值，省得用户再翻一遍日历
+            initialMillis = state.endAt ?: state.startAt,
+            title = "设置结束时间",
+            subtitle = "选择日程结束的日期与时间",
+            clearLabel = "清除",
+            onConfirm = { viewModel.onEndAtChange(it) },
+            onDismiss = viewModel::toggleEndPicker,
         )
     }
 }

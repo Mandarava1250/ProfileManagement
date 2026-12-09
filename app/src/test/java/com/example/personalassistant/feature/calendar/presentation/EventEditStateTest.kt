@@ -104,7 +104,17 @@ class EventEditStateTest {
 
     @Test
     fun `新建事件：锚点日期默认等于表单日期`() {
-        val state = EventEditState.newOnDate(anchor)
+        // Phase 33：`EventEditState.newOnDate()` 随「新建事件」一起删掉了 ——
+        // 这里直接构造等价的编辑态（当天 9:00-10:00）。
+        val state = EventEditState(
+            date = anchor,
+            isAllDay = false,
+            hasTime = true,
+            startHour = 9,
+            startMinute = 0,
+            endHour = 10,
+            endMinute = 0,
+        )
 
         assertEquals(anchor, state.date)
         assertEquals(anchor, state.anchorDate)
@@ -136,7 +146,7 @@ class EventEditStateTest {
 
     @Test
     fun `新建状态没有原始快照`() {
-        assertNull(EventEditState.newOnDate(anchor).originalEvent)
+        assertNull(EventEditState(date = anchor).originalEvent)
     }
 
     @Test

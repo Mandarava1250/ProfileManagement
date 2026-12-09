@@ -7,6 +7,7 @@ import com.example.personalassistant.feature.task.domain.model.TaskFilter
 import com.example.personalassistant.feature.task.domain.model.TaskSort
 import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 任务领域仓库接口
@@ -42,6 +43,16 @@ interface TaskRepository {
      * 清单页与任务页现在看的是同一批数据，只是筛选维度不同。
      */
     fun observeStandaloneChecklist(): Flow<List<Task>>
+
+    /**
+     * 已经在任务里用过的分类名（去重、非空）。
+     *
+     * 任务分类是自由文本（`tasks.category`），用户可以自建 ——
+     * 新建任务页要把「用过的分类」并进候选列表。
+     *
+     * 默认实现返回空 —— 测试里的 Fake 不用跟着改也能编译。
+     */
+    fun observeDistinctCategories(): Flow<List<String>> = flowOf(emptyList())
 
     /**
      * Phase 6b：观察某个任务下的子任务（`parentTaskId = taskId`）

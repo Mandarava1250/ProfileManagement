@@ -517,22 +517,10 @@ class CalendarViewModel @Inject constructor(
     // ===== Sub-step 5：事件编辑动作 =====
 
     /**
-     * 启动「新建事件」编辑器，初始日期 = [date]（当天 00:00 时间戳）。
-     *
-     * - date = 0L 时使用 selectedDate，再没有就回退到今天
-     * - 默认时长 9:00-10:00（避免「未填时段」歧义）
-     */
-    fun startAddEvent(date: Long = 0L) {
-        val resolvedDate = when {
-            date > 0L -> date
-            _selectedDate.value != null -> _selectedDate.value!!
-            else -> today
-        }
-        _editingState.value = EventEditState.newOnDate(resolvedDate)
-    }
-
-    /**
      * 启动「编辑已有事件」编辑器。
+     *
+     * Phase 33：原先紧挨着的 `startAddEvent()`（新建事件）已经删掉 ——
+     * 日历的「新建」按钮改走「新建任务」，日程由任务的起止时段表达。
      */
     fun startEditEvent(event: Event) {
         _editingState.value = EventEditState.fromEvent(event)
@@ -563,7 +551,12 @@ class CalendarViewModel @Inject constructor(
      */
     fun onEventCategoryChange(categoryId: Long?) {
         _editingState.value?.let { current ->
-            _editingState.value = current.copy(categoryId = categoryId)
+            // 修复：选分类时同步色块颜色 —— 主视图（MonthTagList / WeekCalendarView）
+            // 渲染只读 event.color，之前只改 categoryId，用户看不到任何变化。
+            val color = categoryId
+                ?.let { id -> eventCategories.value.firstOrNull { it.id == id }?.color }
+                ?: Event.DEFAULT_COLOR
+            _editingState.value = current.copy(categoryId = categoryId, color = color)
         }
     }
 
@@ -606,8 +599,22 @@ class CalendarViewModel @Inject constructor(
     fun upsertCategory(category: EventCategory) {
         viewModelScope.launch {
             try {
-                upsertEventCategory(category)
+                val savedId = upsertEventCategory(category)
                 _categoryManagerError.value = null
+                // 修复：新建分类后自动选中到当前事件 ——
+                // 之前 upsert 返回 Unit，用户建完还得自己再点一次 chip 才算选中。
+                // 改的是当前已选分类时，同步把颜色更新过来。
+                _editingState.value?.let { current ->
+                    when {
+                        category.id == 0L ->
+                            _editingState.value = current.copy(
+                                categoryId = savedId,
+                                color = category.color,
+                            )
+                        current.categoryId == category.id ->
+                            _editingState.value = current.copy(color = category.color)
+                    }
+                }
             } catch (e: IllegalArgumentException) {
                 _categoryManagerError.value = e.message ?: "保存分类失败"
             }

@@ -242,10 +242,17 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                 // === Phase 3 任务编辑页 ===
                 composable(
                     route = Screen.EditTask.route,
-                    arguments = listOf(navArgument(Screen.EditTask.ARG_TASK_ID) {
-                        type = NavType.LongType
-                        defaultValue = -1L
-                    }),
+                    arguments = listOf(
+                        navArgument(Screen.EditTask.ARG_TASK_ID) {
+                            type = NavType.LongType
+                            defaultValue = -1L
+                        },
+                        // Phase 33：日历带过来的选中日期（新建日程时预填）
+                        navArgument(Screen.EditTask.ARG_DATE) {
+                            type = NavType.LongType
+                            defaultValue = -1L
+                        },
+                    ),
                 ) { entry ->
                     val taskId = entry.arguments?.getLong(Screen.EditTask.ARG_TASK_ID) ?: -1L
                     TaskEditScreen(taskId = taskId, onBack = { navController.popBackStack() })
