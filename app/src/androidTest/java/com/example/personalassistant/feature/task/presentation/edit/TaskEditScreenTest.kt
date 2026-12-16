@@ -8,6 +8,8 @@ import androidx.lifecycle.SavedStateHandle
 import com.example.personalassistant.core.notification.FakeNotificationPermissionRequester
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.domain.model.TaskCategory
+import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.TaskFilter
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskListWithCount
@@ -16,13 +18,22 @@ import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskCategoryRepository
+import com.example.personalassistant.feature.task.domain.repository.TagRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTagUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTaskListUseCase
+import com.example.personalassistant.feature.task.domain.usecase.AddTagToTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
+import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
+import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpsertTaskUseCase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +104,42 @@ class TaskEditScreenTest {
         override suspend fun cancelAll() {}
     }
 
+    /**
+     * Phase 34: categories now live in their own table, so the ViewModel takes a
+     * TaskCategoryRepository. androidTest cannot see the src/test Fake, so this is
+     * a local no-op implementation.
+     */
+    private object NoopTaskCategoryRepository : TaskCategoryRepository {
+        override fun observeAll(): Flow<List<TaskCategory>> =
+            MutableStateFlow<List<TaskCategory>>(emptyList())
+        override suspend fun findById(id: Long): TaskCategory? = null
+        override suspend fun findByName(name: String): TaskCategory? = null
+        override suspend fun create(category: TaskCategory): TaskCategory? = null
+        override suspend fun rename(id: Long, newName: String): TaskCategory? = null
+        override suspend fun updateColor(id: Long, colorHex: Long): Boolean = false
+        override suspend fun delete(id: Long): Boolean = false
+    }
+
+    /**
+     * Phase 34: the ViewModel now also takes tag use cases (title quick input `#Work`).
+     * androidTest cannot see the src/test Fake, so this is a local no-op implementation.
+     */
+    private object NoopTagRepository : TagRepository {
+        override fun observeAllTags(): Flow<List<Tag>> =
+            MutableStateFlow<List<Tag>>(emptyList())
+        override fun observeAllTagsWithCount(): Flow<List<Tag>> =
+            MutableStateFlow<List<Tag>>(emptyList())
+        override fun observeTagsForTask(taskId: Long): Flow<List<Tag>> =
+            MutableStateFlow<List<Tag>>(emptyList())
+        override fun searchTags(keyword: String): Flow<List<Tag>> =
+            MutableStateFlow<List<Tag>>(emptyList())
+        override suspend fun createTag(displayName: String, colorHex: Long): Tag =
+            Tag(nameNormalized = displayName, displayName = displayName, colorHex = colorHex)
+        override suspend fun deleteTag(id: Long) {}
+        override suspend fun addTagToTask(taskId: Long, tagId: Long) {}
+        override suspend fun removeTagFromTask(taskId: Long, tagId: Long) {}
+    }
+
     private class NoopGetTask : GetTaskWithSubTasksUseCase(repository = NoopTaskRepository) {
         override suspend operator fun invoke(id: Long): TaskWithSubTasks? = null
     }
@@ -129,8 +176,17 @@ class TaskEditScreenTest {
         scheduleReminder = NoopScheduleReminder(),
         cancelReminder = NoopCancelReminder(),
         notificationPermissionRequester = FakeNotificationPermissionRequester(),
-        observeTaskCategories = ObserveTaskCategoriesUseCase(NoopTaskRepository),
+        observeTaskCategories = ObserveTaskCategoriesUseCase(NoopTaskCategoryRepository, NoopTaskRepository),
         observeTaskLists = ObserveTaskListsUseCase(NoopTaskListRepository),
+        // Phase 34: category create / rename / delete / recolor
+        createTaskCategory = CreateTaskCategoryUseCase(NoopTaskCategoryRepository),
+        renameTaskCategory = RenameTaskCategoryUseCase(NoopTaskCategoryRepository),
+        deleteTaskCategory = DeleteTaskCategoryUseCase(NoopTaskCategoryRepository),
+        updateTaskCategoryColor = UpdateTaskCategoryColorUseCase(NoopTaskCategoryRepository),
+        // Phase 34: title quick input (tags / lists)
+        createTag = CreateTagUseCase(NoopTagRepository),
+        addTagToTask = AddTagToTaskUseCase(NoopTagRepository),
+        createTaskList = CreateTaskListUseCase(NoopTaskListRepository),
     ) {
         init {
             _uiState.value = initialState

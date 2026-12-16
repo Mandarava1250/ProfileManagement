@@ -32,6 +32,7 @@ import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
 import com.example.personalassistant.feature.habit.data.local.HabitEntity
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
@@ -215,6 +216,8 @@ class BackupExporter @Inject constructor(
             writeTags(zipOut, relPayload.tags, checksums)
             // Phase 16：清单表 —— tasks.listId 指向它，必须先写
             writeTaskLists(zipOut, relPayload.taskLists, checksums)
+            // Phase 34：任务分类表 —— 必须在 tasks 之前写
+            writeTaskCategories(zipOut, relPayload.taskCategories, checksums)
             writeTasks(zipOut, relPayload.tasks, checksums)
             writeTaskTagCrossRefs(zipOut, relPayload.taskTagCrossRefs, checksums)
             writeEvents(zipOut, relPayload.events, checksums)
@@ -391,6 +394,12 @@ class BackupExporter @Inject constructor(
     private fun writeTasks(zipOut: ZipOutputStream, data: List<TaskEntity>, checksums: MutableMap<String, String>) =
         writeBytes(zipOut, "tasks",
             json.encodeToString(ListSerializer(TaskEntity.serializer()), data).toByteArray(Charsets.UTF_8),
+            checksums)
+
+    /** Phase 34: task category registry (name + color) */
+    private fun writeTaskCategories(zipOut: ZipOutputStream, data: List<TaskCategoryEntity>, checksums: MutableMap<String, String>) =
+        writeBytes(zipOut, "task_categories",
+            json.encodeToString(ListSerializer(TaskCategoryEntity.serializer()), data).toByteArray(Charsets.UTF_8),
             checksums)
 
     private fun writeTaskTagCrossRefs(zipOut: ZipOutputStream, data: List<TaskTagCrossRef>, checksums: MutableMap<String, String>) =

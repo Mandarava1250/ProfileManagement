@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.feature.task.domain.model.Tag
-import com.example.personalassistant.feature.task.domain.model.TaskCategory
+import com.example.personalassistant.feature.task.presentation.util.taskCategories
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.feature.task.presentation.components.SheetSection
 import com.example.personalassistant.feature.task.presentation.components.TagChip
@@ -144,7 +144,8 @@ fun ChecklistItemEditSheet(
                     onClick = { category = null },
                     label = { Text(stringResource(R.string.checklist_no_category)) },
                 )
-                TaskCategory.PRESETS.forEach { preset ->
+                // Phase 34：读全部分类（含用户自建的），不再只认 4 个写死预设
+                taskCategories().forEach { preset ->
                     FilterChip(
                         selected = category == preset.name,
                         onClick = { category = preset.name },

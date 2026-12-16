@@ -167,6 +167,52 @@ interface TaskDao {
     )
     fun searchTasks(keyword: String): Flow<List<TaskSearchRow>>
 
+    /**
+     * Phase 34：按**最近更新**排序的任务搜索（「搜索全部任务」页用）。
+     *
+     * ## 与 [searchTasks] 的区别
+     *
+     * 只有排序不同：[searchTasks] 是 `priority DESC, dueDate ASC, updatedAt DESC`
+     * （优先级高的排前面），而这一条是**纯粹按更新时间倒序**。
+     *
+     * 需求是「搜索所有任务并通过从最新到最久排序」—— 搜索场景里用户找的是
+     * 「我刚弄过的那条」，所以按 `updatedAt DESC` 排最贴手。
+     *
+     * ⚠️ 命中条件与投影**整段照抄** [searchTasks] ——
+     * 特别是那两个 `matchedTagNames` / `matchedListName` 子查询：
+     * 少了它们，搜「Work」命中的任务就说不清「为什么命中」，界面上会一头雾水。
+     *
+     * ⚠️ :keyword 同样要由调用方包好 `%...%` 并转义（[com.example.personalassistant.core.utils.LikeEscape.contains]）。
+     */
+    @Query(
+        """
+        SELECT t.*,
+          (SELECT GROUP_CONCAT(tg.displayName, ' / ')
+             FROM task_tag_cross_ref ref
+             INNER JOIN tags tg ON tg.id = ref.tagId
+             WHERE ref.taskId = t.id AND tg.displayName LIKE :keyword ESCAPE '\') AS matchedTagNames,
+          (SELECT tl.displayName FROM task_lists tl
+             WHERE tl.id = t.listId AND tl.displayName LIKE :keyword ESCAPE '\') AS matchedListName
+        FROM tasks t
+        WHERE (t.title LIKE :keyword ESCAPE '\'
+            OR t.description LIKE :keyword ESCAPE '\'
+            OR t.category LIKE :keyword ESCAPE '\'
+            OR EXISTS (
+              SELECT 1 FROM task_tag_cross_ref ref
+              INNER JOIN tags tg ON tg.id = ref.tagId
+              WHERE ref.taskId = t.id
+                AND tg.displayName LIKE :keyword ESCAPE '\'
+            )
+            OR EXISTS (
+              SELECT 1 FROM task_lists tl
+              WHERE tl.id = t.listId
+                AND tl.displayName LIKE :keyword ESCAPE '\'
+            ))
+        ORDER BY t.updatedAt DESC
+        """
+    )
+    fun searchTasksByRecency(keyword: String): Flow<List<TaskSearchRow>>
+
     @Query("UPDATE tasks SET isCompleted = :completed, updatedAt = :now WHERE id = :id")
     suspend fun setCompleted(id: Long, completed: Boolean, now: Long = System.currentTimeMillis())
 

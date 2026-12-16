@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.habit.data.local.HabitEntity
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
@@ -143,6 +144,11 @@ object BackupTableCodecs {
         // Phase 16：清单表 —— tasks.listId → task_lists.id（CASCADE），必须排在 tasks 前
         BackupTableCodec("task_lists", ListSerializer(TaskListEntity.serializer())) { b, v ->
             b.taskLists = v
+        },
+        // Phase 34: task category registry. Placed before tasks because
+        // tasks.category holds a category *name* whose meaning comes from this table.
+        BackupTableCodec("task_categories", ListSerializer(TaskCategoryEntity.serializer())) { b, v ->
+            b.taskCategories = v
         },
         BackupTableCodec("tasks", ListSerializer(TaskEntity.serializer())) { b, v ->
             b.tasks = v

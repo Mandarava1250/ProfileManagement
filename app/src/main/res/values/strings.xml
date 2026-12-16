@@ -284,6 +284,8 @@
     <string name="checklist_sort_priority">优先级</string>
     <string name="checklist_sort_due_date">截止日期（早 → 晚）</string>
     <string name="checklist_sort_created_desc">创建时间（新 → 旧）</string>
+    <!-- Phase 34：与「创建时间」区分开 —— 一个是建的时间，一个是最后改的时间 -->
+    <string name="checklist_sort_updated_desc">最近更新（新 → 旧）</string>
     <string name="checklist_sort_title_asc">标题（A → Z）</string>
 
     <!-- Phase 15：清单项编辑弹窗 -->

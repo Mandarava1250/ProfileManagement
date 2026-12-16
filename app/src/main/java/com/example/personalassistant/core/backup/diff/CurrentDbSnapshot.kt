@@ -17,6 +17,7 @@ import com.example.personalassistant.feature.habit.data.local.HabitEntity
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
@@ -59,6 +60,8 @@ data class CurrentDbSnapshot(
     val courseSessionExceptions: List<CourseSessionExceptionEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val taskLists: List<TaskListEntity> = emptyList(),
+    // Phase 34：任务分类表（分类的名字 + 颜色）
+    val taskCategories: List<TaskCategoryEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
     val taskTagCrossRefs: List<TaskTagCrossRef> = emptyList(),
     val events: List<EventEntity> = emptyList(),

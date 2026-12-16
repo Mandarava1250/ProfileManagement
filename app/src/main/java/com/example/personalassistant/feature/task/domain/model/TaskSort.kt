@@ -30,6 +30,14 @@ enum class TaskSort {
     TITLE_ASC,
 
     /**
+     * Phase 34：按**最后更新时间**新 → 旧。
+     *
+     * 与 [CREATED_DESC] 的区别：`createdAt` 是「建的时间」，`updatedAt` 是「最后改的时间」。
+     * 搜索场景里用户找的是「我刚弄过的那条」→ 后者更有用。
+     */
+    UPDATED_DESC,
+
+    /**
      * Phase 6a：用户拖拽手动顺序。
      *
      * - manualOrder 非 null：按 manualOrder 升序
@@ -65,6 +73,9 @@ internal fun TaskSort.toComparator(): Comparator<Task> = when (this) {
         .thenByDescending { it.createdAt }
     TaskSort.TITLE_ASC -> compareByDescending<Task> { it.isPinned }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+    // Phase 34：最近更新（新 → 旧）
+    TaskSort.UPDATED_DESC -> compareByDescending<Task> { it.isPinned }
+        .thenByDescending { it.updatedAt }
     TaskSort.MANUAL_ORDER -> compareByDescending<Task> { it.isPinned }
         .thenBy { it.manualOrder ?: Long.MAX_VALUE }
         .thenBy { it.id }

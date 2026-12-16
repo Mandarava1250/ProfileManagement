@@ -124,11 +124,25 @@ class FakeTaskRepository : TaskRepository {
             }
         }
 
+    /**
+     * Phase 34：按**最近更新**排序的搜索。
+     *
+     * 真实现走 DAO 的 `ORDER BY t.updatedAt DESC`，这里在内存里排同样的序 ——
+     * 否则测「结果按新到旧排序」的用例会挂在 Fake 上（Fake 永远返回插入顺序）。
+     */
+    override fun searchTasksByRecency(keyword: String): Flow<List<Task>> =
+        searchTasks(keyword).map { list -> list.sortedByDescending { it.updatedAt } }
+
     // ===== 测试辅助 helpers =====
 
     /** 直接注入一条任务（带 id） */
     suspend fun seedTask(task: Task) {
         tasksState.value = tasksState.value + task
+    }
+
+    /** 整体替换任务列表（测试用） */
+    fun setTasks(tasks: List<Task>) {
+        tasksState.value = tasks
     }
 
     fun clear() {

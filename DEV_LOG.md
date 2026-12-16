@@ -5000,3 +5000,232 @@ README 说「24 张表（Room v26）」，实际 **25 张表（Room v28）**（�
 
 「androidTest 源码集编译通过」跟「androidTest 真的跑过」之间，隔着一整个 dex 打包阶段 ——
 这条盲区，是一台真实设备才照得出来的。
+
+## Phase 34 · 任务模块增强（TODO List / Microsoft To Do 对标 + 搜索 + 自定义分类 + 新建任务重构）
+
+> 计划：`docs/plans/phase-34-todo-features-plan.md`
+
+### 一句话
+
+任务模块从「四个写死预设 + 一张平铺表单」变成了「**可自建的分类（有颜色、能改能删）
++ 独立的搜索页 + 滴答式新建任务页 + 四个对标特色功能**」。
+
+### A. 分类有了自己的表（需求 3）
+
+- **新表 `task_categories`**（schema v29 -> v30）：`nameNormalized`（UNIQUE）/ `displayName` /
+  `colorHex` / `iconKey` / `sortOrder` / `isDefault` / `createdAt`。
+- 迁移 `MIGRATION_29_30`：建表 + 2 条索引 + seed 4 个内置分类（工作/学习/生活/其他，
+  色值沿用 Phase 33 那一套，**视觉不变**）。
+- `tasks.category` 那一列**保留不动**，继续存分类**名字**而不是 id ——
+  老数据零迁移，改名/删分类不必级联改 `tasks` 的行。
+  代价是分类名成了「软引用」-> 改名时**同步 UPDATE** 消除它，删除时把任务置空。
+- `TaskCategory.colorHex` 从 `"#RRGGBB"` 文本改成 **ARGB Long**（与 `tags` / `task_lists` 统一）——
+  这个项目里已经有两份「解析文本色值」的实现了，这次收掉一份。
+- **分类管理 UI**：从分类选择 sheet 里加一行「管理分类…」-> 新建（名字 + 颜色）/ 改名 / 删除 / 改色。
+  名字校验接 `core/category/CategoryNaming`（**与记账 / 日历同一份规则**，重名当场红字提示）。
+  内置分类**不可删**（数据层兜底）。
+- 备份链路全接：`BackupPayload` / `BackupPayloadBuilder` / `BackupTableCodecs` / `BackupSerializer` /
+  `BackupCurrentSnapshotProvider` / `BackupExporter` / `BackupImporter`（**两条路径都加了**）/
+  `CurrentDbSnapshot` / `BackupDiffCalculator` / `BackupPreviewScreen`。
+  `FORMAT_VERSION` **不升**（按 `BackupManifest` 规则「新增表不必升版」）。
+- **五处「只读 PRESETS」改成读新表**：任务页筛选面板 / 清单页筛选面板 / 清单项编辑弹窗 /
+  分类竖条颜色 / 日历任务块颜色。
+  颜色怎么传到那五处？抽了一个 `LocalTaskCategories` CompositionLocal
+  （与 `LocalAppColors` / `LocalAppSurfaces` 同一套思路），由 NavHost 作用域的
+  `TaskCategoriesViewModel` 提供。
+
+### B. 搜索全部任务（需求 2）
+
+- 新页面 `TaskSearchScreen`（路由 `tasks/search`，**二级页无底栏**）。
+- 排序按 **`updatedAt DESC`（最近更新）** —— 不是创建时间：搜索场景里用户找的是
+  「我刚弄过的那条」。UI 上明确写「最近更新」，不跟「创建顺序」混淆。
+- DAO 新增 `searchTasksByRecency`（命中条件与投影**整段照抄** `searchTasks`，
+  只改排序 —— 少了那两个「命中来源」子查询，搜「Work」就说不清为什么命中）。
+- `TaskSort` / `ChecklistSort` 各加一项 `UPDATED_DESC`。
+- 任务页顶栏那枚放大镜**改跳任务搜索页**；全局搜索**没丢** —— 入口保留在「我」页。
+- 搜索框用 Phase 26 的**内联底线**样式（`OutlinedTextField` 的方框壳已被判定为过时）。
+  原来那份实现在 `feature/finance/` 下 —— 任务模块 import 它就是跨 feature 依赖，
+  所以上提到 `core/ui/components/InlineSearchBar`，记账那边留了个同名薄壳，调用方一行没改。
+
+### C. 四个对标特色功能（需求 1）
+
+1. **自然语言快速输入接入新建任务页** —— 解析器（`QuickInputParser`）早就写好了，
+   但一直只在清单页用。现在标题里写「买牛奶 明天 #Work ~学习」，保存时自动拆成
+   标题 + 截止时间 + 标签 + 清单，解析结果用 chip 行显示（点 chip = 把这一项从标题里删掉）。
+2. **步骤（子任务）结构化** —— 「子清单」改名「步骤」，带 `N/M` 进度（对标 MS To Do 的「步骤」）。
+3. **5 档优先级选择器改版** —— 以前是 5 个 `SegmentedButton` 挤一行，360dp 上每格只剩 64dp，
+   「紧急」两个字几乎占满整格，点都点不准。改成「圆形图标 + 文字」的横向可选行。
+4. **重复任务完成后自动生成下一次实例** —— `GenerateNextOccurrenceUseCase` 早就写好了，
+   但**全项目没有任何调用点**（重复任务勾完就彻底结束了）。现在勾完成时自动滚到下一次。
+
+### D. 新建任务页改版（需求 4）
+
+- 三段卡片分组（内容 / 时间 / 归属）+ `AppSpacing` token 化（以前整页裸 dp）
+- 字段行的值改成胶囊（`AppMetaChip`），右边手写的「›」字符换成真图标
+- 保存按钮挪到底部固定条（滴答风格），顶栏只留返回 + 删除
+- **字段一个都没删**，只是重新排了版。
+
+### E. 顺手修掉的既有问题（都是被新功能暴露出来的）
+
+- **新建的步骤 id 全是 0** —— 勾掉「第一步」会把**所有**步骤一起勾掉（按 id 匹配，全是 0）。
+  改成发**临时负 id**（落库时重置成 0 让 Room 自增）。
+- **筛选面板最后一段被挤出屏幕** —— 分类变可自定义 + 排序多一项之后，分类 chip 变多，
+  面板装不下 ->「视图切换」那行点不到。给三个面板（任务筛选 / 清单筛选 / 清单选择）加了**滚动**。
+- **`TaskRepository.searchTasks` 的 KDoc 与实现相反** —— 文档说「接收已包好 `%...%` 的字符串」，
+  实现与 Fake 都是内部包装。以实现为准，改正文档。
+
+### F. 实测数据
+
+| 项目 | 结果 |
+|---|---|
+| JVM 单测 | **2200 个用例 / 0 失败**（本批新增 10 条） |
+| androidTest（`pm_ui36(AVD) - 16`） | **143 条 / 0 失败**（1 skipped；新增 `Migration_29_30Test` 2 条 + `TaskSearchDaoTest` 2 条） |
+| `runMigrationsAndValidate(name, 30, …)` | **通过** —— Room 拿 `30.json` 逐表逐列比对迁移后的库结构 |
+| release | `app-release.apk` **4,697,769 字节**，R8 + lintVital 通过 |
+
+### 尚未验证（如实记录）
+
+- **新建任务页的视觉改版没有人工走查** —— 改的是布局与间距，自动测试守得住「能编译、字段都在」，
+  守不住「好不好看」。建议在设备上实际看一眼。
+- **「重复任务自动生成下一次」只过了编译** —— 它动的是核心完成路径，
+  但那条路径目前**没有用例级测试**（`TaskRepositoryImpl` 的实例化要连 Room）。
+  建议补一条 androidTest（Room in-memory）守着它。
+- `LIKE '%x%'` 仍是全表扫 —— 个人助理量级无感，不上 FTS5。
+
+### 一句话留档
+
+「分类」从一个字符串升级成一张表，真正解锁的是**颜色**——
+自定义分类没有颜色，就跟没分类一样。
+
+---
+
+## Phase 34 补丁（2026-12-16）：全新安装写任务就撞外键 + 新建任务页滴答化
+
+### A. `FOREIGN KEY constraint failed (code 787)` 的真根因
+
+报错本身只有一句，根因是**种子数据只长在迁移里**：
+
+- `tasks.listId` 默认值 `1`，外键指向 `task_lists(id)`（CASCADE）。
+- 内置收集箱（`task_lists` id=1）**只在 `Migration_14_15` 里 seed**。
+- Room 的迁移**只在升级时执行**；全新安装是直接 CREATE 到 v30，迁移一条都不跑 ——
+  于是新装的库里 `task_lists` 是**空的**，第一次加任务就撞外键。
+- 4 个内置分类（工作 / 学习 / 生活 / 其他）同理，只在 `Migration_29_30` 里 seed。
+
+设备上抓到的证据：全新安装后 `select * from task_lists;` 返回空集，加任务即 787。
+
+修法（一个真源 + 两条入口 + 一道护栏）：
+
+| 位置 | 改动 |
+|---|---|
+| `core/database/DatabaseSeeds.kt`（新增） | `seedInboxTaskListSql()` / `seedTaskCategoriesSql()` / `seedTaskCategorySql()`，全部 `INSERT OR IGNORE`，可重复执行 |
+| `core/database/DatabaseCallback.kt` | `onCreate`（全新安装）里同步 `execSQL` 种收集箱 + 4 分类 |
+| `core/database/Migration_29_30.kt` | 改用 `addAll(seedTaskCategoriesSql())`，不再自己拼一份 SQL |
+| `feature/task/data/repository/TaskRepositoryImpl.kt` | `ensureTaskListExists(listId)`：目标清单不存在**且** `listId == INBOX_ID` 时补种收集箱；`upsertTask` / `addStandaloneSubTask` / `addSubTaskToTask` / 重复任务生成新实例处调用 |
+
+护栏只补**收集箱**：用户自建的清单如果不存在，说明数据已经坏了，凭空造一个只会掩盖问题。
+
+### B. 新建任务页改成滴答风格
+
+旧版是三段卡片分组，看起来像「好几张卡片」而不是「一个任务」。现在是平的：
+
+- 标题：大号**无边框**输入（`TaskPlainTextField`），值用 `headlineSmall`；
+  标题里写「明天 / #标签 / ~清单」解析出的 chip 行在标题上方，点 chip 就从标题里删掉。
+- 属性区：一张 1dp 暖色细线（`AppDivider`）打头，之后每行是
+  「灰图标 20dp + 名称 + 当前值 + 尖角」（`TaskAttributeRow`），**没有卡片、没有阴影**。
+  未设置的值用 `outline` 灰，已设置的在行尾多一个清除按钮。
+- 优先级 / 节假日：点行**就地展开**选择器，不再弹 sheet。
+- 描述 / 步骤：轻量小节标题（步骤带 `N/M` 与细进度条）。
+- 保存：底部固定按钮。
+
+### C. 本轮自己踩到并修掉的两个坑
+
+1. **标题上方凭空一条空白带** —— `QuickInputChipRow` 有 44dp 固定高度（那是给清单页
+   快速添加条「防跳动」用的），搬到编辑页就变成一块说不清的留白。
+   改成**没有 token 就不渲染**；顺带把它移出内层 `Column`，否则它自己的 lg 内边距
+   会和外层再叠一层，chip 缩进 40dp。
+2. **写标题时「保存」被键盘盖住** —— 窗口是 `enableEdgeToEdge()`，输入法弹出不会自动顶起布局，
+   而保存挪到了底部栏。给底部栏加 `imePadding()`（背景仍铺满，键盘弹出时按钮浮在键盘上方）。
+
+### D. 验证
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| debug 编译 | `assembleDebug` | BUILD SUCCESSFUL |
+| JVM 单测 | `testDebugUnitTest` | **2200 用例 / 0 失败** |
+| release | `assembleRelease` | `app-release.apk` 4,700,336 字节，R8 + lintVital 通过 |
+| 迁移/种子 | `TaskListSeedTest`（androidTest） | **4 条 / 0 失败** |
+| 编辑页 UI | `TaskEditScreenTest`（androidTest） | **2 条 / 0 失败** |
+
+全新安装（新建 AVD `pm_ui36b`，与升级路径无关）实测：
+
+- 首启后 `task_lists` = `1|inbox|收集箱|…`，`task_categories` = 工作/学习/生活/其他 4 行（`isDefault=1`）。
+- 清单页快速添加 -> `tasks` 出现 `listId=1` 的新行；完整新建任务页填标题点保存 -> 同样成功。
+- logcat 无 `FOREIGN KEY` / `SQLITE_CONSTRAINT`，无崩溃。
+- 人工目测了新建任务页三个状态（空表单、键盘弹出、滚动到步骤区）：无卡片、细线分隔、
+  属性行图标/名称/值/尖角对齐，键盘弹出时保存按钮可见可点。
+
+### 尚未验证
+
+- **只跑了两个聚焦 androidTest 类**，没跑整包 `connectedDebugAndroidTest`（全量 20 分钟以上）。
+  改动面集中在编辑页与种子数据，聚焦类覆盖到了；整包建议在合并前补一次。
+- 深色主题下的新建任务页没有走查。
+
+### 环境备注
+
+`pm_ui36` 上次异常退出留下了 `multiinstance.lock`，导致启动时误报
+「It seems too many emulator instances are running on this machine.」，
+而且默认端口 5554 也被占用。换新 AVD 并指定 `-port 5590` 即可，
+这也顺带拿到了一个真正的全新安装环境，正好验证 A 节的修复。
+
+---
+
+## 发版 v0.4.0（2026-12-16）
+
+### 版本号
+
+- `app/build.gradle.kts`：`versionCode` 7 → **8**，`versionName` `0.3.1` → **`0.4.0`**
+- 发布说明：`docs/v0.4.0-发布说明.md`
+- 工具链不变：AGP 8.13.2 / Kotlin 2.0.21 / KSP 2.0.21-1.0.28 / Gradle wrapper 9.5.0
+
+### 验证
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| JVM 单测 | `:app:testDebugUnitTest` | **2200 用例 / 0 失败 / 0 跳过** |
+| release | `:app:assembleRelease` | R8 + lintVital 通过，`app-release.apk` **4,699,493 字节** |
+| 签名 | `apksigner verify --print-certs` | 签名有效，`CN=ProfileManagement` |
+| 包信息 | `aapt2 dump badging` | `versionCode='8'` `versionName='0.4.0'`，`compileSdkVersion='34'` |
+| androidTest 全量 | `:app:connectedDebugAndroidTest`（`pm_ui36`） | **147 条 / 0 失败**（1 条 `DailyAutoBackupWorkerTest` 的 SAF 路径是 `@Ignore` 跳过） |
+
+全量包含本批新增的 `TaskListSeedTest`（4 条）、`TaskEditScreenTest`（2 条）与
+`Migration_29_30Test`（runMigrationsAndValidate 实跑）。
+
+### 踩坑：Gradle 9.6+ 与 AGP 8 不共存
+
+Android Studio 弹「New Minor Gradle Version Available」，把 wrapper 升到 9.6 / 9.9.4 之后构建直接失败：
+
+```text
+Plugin 'com.android.internal.application' relies on
+'org.gradle.api.problems.internal.InternalProblems', a Gradle internal API
+that was removed in Gradle 9.6.0. Update the plugin to a version that no longer
+uses Gradle internal APIs, or use Gradle 9.5.
+```
+
+也就是说 Gradle 9.6 起 AGP 8.x 彻底不能用，两个版本必须一起动。实测把 AGP 拉到 9.5.3 之后的连锁反应：
+
+1. Hilt 2.51.1 报「KSP plugin was detected but its task class could not be found」（类加载器不一致）→ 需要 Hilt 2.61
+2. KSP 2.3.6 是 **KSP2-only**，`gradle.properties` 里的 `ksp.useKSP2=false` 会让配置阶段直接失败
+3. 关掉 KSP1 后 Room 2.6.1 的处理器崩在 `unexpected jvm signature V`；KSP2 要配 Room 2.7 以上
+4. 折中方案（KSP 钉到 `2.2.10-2.0.2` 留在 KSP1 + Hilt 2.61）实测能过 `assembleDebug`，但那是把 KSP1 拖着走
+
+结论：**本版仍用 AGP 8.13.2 + Gradle 9.5.0 发**。升 AGP 9 是独立任务，
+干净路线是「AGP 9.5.3 + Hilt 2.61 + Room 2.7+ 走 KSP2」，需要单独一轮验证。
+
+### 踩坑：aliyun 镜像对 KSP 返回 502
+
+`com.google.devtools.ksp.gradle.plugin` 在 `maven.aliyun.com/repository/{google,public}` 上都是 **502**，
+而 Maven Central 是 200。Gradle 拿到 5xx 不会继续往后找，直接把整条插件解析判死
+（报「Searched in the following repositories」，看起来像到处都没有）。
+
+按 AGENTS 的约定，用临时 `--init-script` 把 Maven Central 提前解决，没有改 `settings.gradle.kts`。
+脚本在 `artifacts/central-first-init.gradle`（`artifacts/` 已被忽略，不入库）。

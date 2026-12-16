@@ -87,6 +87,8 @@ class BackupSerializer @Inject constructor(
                 tags = tagDao.getAllTags(),
                 // Phase 16：清单表 —— tasks.listId 的父表
                 taskLists = database.taskListDao().getAllTaskLists(),
+                // Phase 34：任务分类表 —— 分类的名字 + 颜色
+                taskCategories = database.taskCategoryDao().getAll(),
                 tasks = taskDao.getAllTasks(),
                 taskTagCrossRefs = taskTagDao.getAllCrossRefs(),
                 events = eventDao.getAllEvents(),

@@ -295,7 +295,8 @@ class Migration_23_24Test {
         // v26（Phase 30 P6 课表：调课 / 请假）→ v27（Phase 31 3.2：event_exdates 排除日）
         // → v28（Phase 31 3.3：记账金额改整数分）
         // → v29（Phase 32 B1：分类预算开关从 DataStore 迁进 Room）
-        assertEquals(29, APP_DATABASE_VERSION)
+        // Phase 34 又加了 v30（任务分类表）
+        assertEquals(30, APP_DATABASE_VERSION)
     }
 
     @Test

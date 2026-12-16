@@ -53,9 +53,6 @@ coil = "2.7.0"
 junit = "4.13.2"
 junit-android = "1.1.5"
 espresso = "3.5.1"
-# Phase 5b: 让 VM 单测能跑 viewModelScope.launch { }（set Main dispatcher）
-kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
-kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
 [libraries]
 # Core

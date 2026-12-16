@@ -9,11 +9,20 @@ import com.example.personalassistant.feature.task.domain.model.TaskSort
 import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
+import com.example.personalassistant.feature.task.data.repository.FakeTaskCategoryRepository
+import com.example.personalassistant.feature.task.data.repository.FakeTagRepository
 import com.example.personalassistant.feature.task.data.repository.FakeTaskListRepository
 import com.example.personalassistant.feature.task.data.repository.FakeTaskRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTagUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTaskListUseCase
+import com.example.personalassistant.feature.task.domain.usecase.AddTagToTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
+import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCategoryUseCase
+import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
@@ -161,6 +170,10 @@ class TaskEditViewModelTest {
 
     private fun makeViewModel(taskId: Long = -1L): TaskEditViewModel {
         val savedState = SavedStateHandle(mapOf(Screen.EditTask.ARG_TASK_ID to taskId))
+        val categoryRepository = FakeTaskCategoryRepository()
+        // 一个 tag 仓库给两个 use case 共用 —— 否则「建好的标签」和「挂上的标签」
+        // 落在两个互不相干的内存里，测试看着像挂上了，其实没有。
+        val tagRepository = FakeTagRepository()
         return TaskEditViewModel(
             savedStateHandle = savedState,
             getTaskWithSubTasks = getTaskUseCase,
@@ -169,8 +182,17 @@ class TaskEditViewModelTest {
             scheduleReminder = scheduleReminderUseCase,
             cancelReminder = cancelReminderUseCase,
             notificationPermissionRequester = permissionRequester,
-            observeTaskCategories = ObserveTaskCategoriesUseCase(FakeTaskRepository()),
+            observeTaskCategories = ObserveTaskCategoriesUseCase(categoryRepository, FakeTaskRepository()),
             observeTaskLists = ObserveTaskListsUseCase(FakeTaskListRepository()),
+            // Phase 34：分类的增删改
+            createTaskCategory = CreateTaskCategoryUseCase(categoryRepository),
+            renameTaskCategory = RenameTaskCategoryUseCase(categoryRepository),
+            deleteTaskCategory = DeleteTaskCategoryUseCase(categoryRepository),
+            updateTaskCategoryColor = UpdateTaskCategoryColorUseCase(categoryRepository),
+            // Phase 34：标题里的 #标签 / ~清单
+            createTag = CreateTagUseCase(tagRepository),
+            addTagToTask = AddTagToTaskUseCase(tagRepository),
+            createTaskList = CreateTaskListUseCase(FakeTaskListRepository()),
         )
     }
 
@@ -196,6 +218,76 @@ class TaskEditViewModelTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.category)
+    }
+
+    // ===== Phase 34：自然语言快速输入 / 步骤进度 =====
+
+    @Test
+    fun `标题里的日期被解析成截止时间`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onTitleChange("买牛奶 明天")
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        // 解析出了截止时间
+        assertNotNull(state.dueDate)
+        // 标题本身原样保留（chip 点掉才删）
+        assertEquals("买牛奶 明天", state.title)
+        // 解析结果里的标题是去掉日期之后的
+        assertEquals("买牛奶", state.parsedInput.title)
+        assertEquals(1, state.parsedInput.tokens.size)
+    }
+
+    @Test
+    fun `标题里的标签被解析出来`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onTitleChange("写周报 #Work")
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals("写周报", state.parsedInput.title)
+        assertEquals(1, state.parsedInput.tagTokens.size)
+        assertEquals("Work", state.parsedInput.tagTokens.first().name)
+    }
+
+    @Test
+    fun `点掉 chip 把标题里对应的那一段删掉`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onTitleChange("写周报 #Work")
+        advanceUntilIdle()
+
+        val token = vm.uiState.value.parsedInput.tagTokens.first()
+        vm.onRemoveParsedToken(token)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals("写周报", state.title.trim())
+        assertTrue(state.parsedInput.tagTokens.isEmpty())
+    }
+
+    @Test
+    fun `步骤进度显示为 N over M`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+
+        vm.onNewSubTaskInputChange("第一步")
+        vm.addSubTask()
+        vm.onNewSubTaskInputChange("第二步")
+        vm.addSubTask()
+        vm.onNewSubTaskInputChange("第三步")
+        vm.addSubTask()
+        advanceUntilIdle()
+
+        assertEquals(3, vm.uiState.value.subTaskProgress.total)
+        assertEquals(0, vm.uiState.value.subTaskProgress.completed)
+        assertEquals("0/3", vm.uiState.value.subTaskProgress.label)
+
+        // 勾掉第一步
+        val firstId = vm.uiState.value.subTasks.first().id
+        vm.toggleSubTaskComplete(firstId)
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.subTaskProgress.completed)
+        assertEquals("1/3", vm.uiState.value.subTaskProgress.label)
     }
 
     @Test

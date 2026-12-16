@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.presentation.edit
 
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
+import com.example.personalassistant.feature.task.domain.model.ParsedQuickInput
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskList
@@ -9,6 +10,25 @@ import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+
+/**
+ * Phase 34：步骤（子任务）的完成进度。
+ *
+ * @param total 步骤总数
+ * @param completed 已完成的步骤数
+ */
+data class SubTaskProgress(
+    val total: Int = 0,
+    val completed: Int = 0,
+) {
+    /** 进度比例（0f..1f）；没有步骤时算 0 */
+    val fraction: Float
+        get() = if (total <= 0) 0f else completed.toFloat() / total
+
+    /** 「2/5」这样的进度文案；没有步骤时返回空串 */
+    val label: String
+        get() = if (total <= 0) "" else "$completed/$total"
+}
 
 /**
  * 任务编辑页 UI 状态
@@ -28,11 +48,29 @@ data class TaskEditUiState(
     val isLoading: Boolean = true,
     val title: String = "",
     val titleError: String? = null,
+
+    /**
+     * Phase 34：标题里的自然语言解析结果（日期 / 标签 / 清单）。
+     *
+     * 解析器（[com.example.personalassistant.feature.task.domain.model.parseQuickInput]）
+     * 早就写好了，但一直只在清单页的快速输入条上用 —— 新建任务页没接。
+     * 这里把它接上：用户写「买牛奶 明天 #Work」，保存时标题是「买牛奶」，
+     * 截止时间自动设成明天，标签自动挂上 Work。
+     */
+    val parsedInput: ParsedQuickInput = ParsedQuickInput(title = "", dueDate = null, sourceText = ""),
     val description: String = "",
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val dueDate: Long? = null,
     val subTasks: List<Task> = emptyList(),
     val newSubTaskInput: String = "",
+
+    /**
+     * Phase 34：步骤（子任务）的完成进度。
+     *
+     * Microsoft To Do 的「步骤」会显示「2/5」这样的进度 —— 有了它，用户一眼就知道
+     * 这件事做到哪儿了。
+     */
+    val subTaskProgress: SubTaskProgress = SubTaskProgress(),
     val showDatePicker: Boolean = false,
 
     // ===== Phase 4a 新增 =====
@@ -83,6 +121,8 @@ data class TaskEditUiState(
     val showRepeatRuleSheet: Boolean = false,
     /** 是否显示分类选择 sheet */
     val showCategorySheet: Boolean = false,
+    /** Phase 34：是否显示分类管理 sheet（新建 / 改名 / 删除 / 改色） */
+    val showCategoryManageSheet: Boolean = false,
     /** 是否显示提醒时间 picker */
     val showReminderPicker: Boolean = false,
 

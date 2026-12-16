@@ -39,7 +39,7 @@ import com.example.personalassistant.feature.calendar.domain.util.CalendarTimeRa
 import com.example.personalassistant.feature.calendar.domain.util.TimeBlockLayout
 import com.example.personalassistant.feature.calendar.domain.util.sessionsOn
 import com.example.personalassistant.feature.task.domain.model.Task
-import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.presentation.util.rememberTaskCategoryColors
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.resolvedLocation
 import java.time.Instant
@@ -99,8 +99,9 @@ fun DayTimelineView(
     modifier: Modifier = Modifier,
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val blocks = remember(courses, timedEvents, tasks, primaryColor, dayStart) {
-        buildTimelineBlocks(courses, timedEvents, tasks, primaryColor, dayStart)
+    val categoryColors = rememberTaskCategoryColors()
+    val blocks = remember(courses, timedEvents, tasks, primaryColor, dayStart, categoryColors) {
+        buildTimelineBlocks(courses, timedEvents, tasks, primaryColor, dayStart, categoryColors)
     }
 
     if (blocks.isEmpty()) {
@@ -216,6 +217,7 @@ internal fun buildTimelineBlocks(
     tasks: List<Task>,
     primaryColor: Color,
     dayStart: Long? = null,
+    categoryColors: CategoryColorMap = emptyMap(),
 ): List<TimelineBlock> {
     val courseBlocks = courses.flatMap { course ->
         // Phase 28 P6：一个课时 = 一个块 —— 一门课同一天两个课时，轴上占两段
@@ -290,7 +292,7 @@ internal fun buildTimelineBlocks(
                 subtitle = task.priority.label,
                 startMinute = segment.startMinute,
                 endMinute = segment.endMinute,
-                color = taskScheduleColor(task, primaryColor),
+                color = taskScheduleColor(task, primaryColor, categoryColors),
                 isCompleted = task.isCompleted,
                 crossesMidnight = segment.crossesMidnight,
             )
@@ -305,7 +307,7 @@ internal fun buildTimelineBlocks(
             startMinute = minute,
             // 任务没有时长概念，统一按 1 小时占位
             endMinute = minute + TimeBlockLayout.MINUTES_PER_ROW,
-            color = taskScheduleColor(task, primaryColor),
+            color = taskScheduleColor(task, primaryColor, categoryColors),
             // Phase 15 P0-1.3：完成态透传到卡片 —— 之前这里没带，
             // 时间轴上的任务块就永远不变灰
             isCompleted = task.isCompleted,

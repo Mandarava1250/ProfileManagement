@@ -391,14 +391,15 @@ class BackupLegacyCompatTest {
     // ---------- 表清单不变量 ----------
 
     @Test
-    fun `DEFAULT_TABLES 为 24 张且顺序与内容固定`() {
-        assertEquals(24, BackupManifest.DEFAULT_TABLES.size)
+    fun `DEFAULT_TABLES 为 25 张且顺序与内容固定`() {
+        // Phase 34 加了 task_categories（任务分类表）
+        assertEquals(25, BackupManifest.DEFAULT_TABLES.size)
         assertEquals("user_profiles", BackupManifest.DEFAULT_TABLES.first())
         // 批次 D：coin_pool_settlements 是叶子表，排在最后
         assertEquals("coin_pool_settlements", BackupManifest.DEFAULT_TABLES.last())
         assertEquals(
-            "表清单去重后仍应是 23 项",
-            24,
+            "表清单去重后仍应是 25 项",
+            25,
             BackupManifest.DEFAULT_TABLES.distinct().size,
         )
         // 外键依赖顺序：父表必须在子表之前（habits → habit_checkins）

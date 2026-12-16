@@ -24,6 +24,7 @@ import com.example.personalassistant.feature.profile.data.local.UserProfileEntit
 import com.example.personalassistant.feature.task.data.local.TagEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
 import com.example.personalassistant.feature.timetable.data.local.CourseEntity
 import com.example.personalassistant.feature.timetable.data.local.CourseRecordEntity
@@ -76,6 +77,14 @@ class BackupDiffCalculatorTest {
         id = id,
         nameNormalized = "list$id",
         displayName = name,
+    )
+
+    /** Phase 34: task category registry fixture */
+    private fun taskCategory(id: Long, name: String = "分类$id") = TaskCategoryEntity(
+        id = id,
+        nameNormalized = "cat$id",
+        displayName = name,
+        colorHex = 0xFFFFCDD2,
     )
 
     private fun eventCategory(id: Long) = EventCategoryEntity(
@@ -469,7 +478,7 @@ class BackupDiffCalculatorTest {
     }
 
     @Test
-    fun `24 张表都能各自算出差异`() {
+    fun `25 张表都能各自算出差异`() {
         val payload = BackupPayload(
             userProfiles = listOf(profile(1)),
             semesters = listOf(semester(1)),
@@ -480,6 +489,8 @@ class BackupDiffCalculatorTest {
             courseRecords = listOf(courseRecord(1)),
             tags = listOf(tag(1)),
             taskLists = listOf(taskList(1)),
+            // Phase 34: task category registry
+            taskCategories = listOf(taskCategory(1)),
             tasks = listOf(task(1)),
             taskTagCrossRefs = listOf(crossRef(1, 1)),
             events = listOf(event(1)),

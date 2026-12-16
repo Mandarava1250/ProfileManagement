@@ -7,18 +7,30 @@ import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.core.notification.NotificationPermissionRequester
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.RepeatType
+import com.example.personalassistant.feature.task.domain.model.QuickInputToken
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.domain.model.parseQuickInput
+import com.example.personalassistant.feature.task.domain.model.removeTokenRange
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
+import com.example.personalassistant.feature.task.domain.usecase.AddTagToTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTagUseCase
+import com.example.personalassistant.feature.task.domain.usecase.CreateTaskListUseCase
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
+import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
+import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpsertTaskUseCase
 import com.example.personalassistant.navigation.Screen
+import com.example.personalassistant.feature.task.presentation.util.DefaultTagPalette
+import com.example.personalassistant.feature.task.presentation.edit.SubTaskProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -72,6 +85,16 @@ open class TaskEditViewModel @Inject constructor(
     // Phase 33：分类候选（预设 + 已用过的自定义分类）与清单列表
     private val observeTaskCategories: ObserveTaskCategoriesUseCase,
     private val observeTaskLists: ObserveTaskListsUseCase,
+    // Phase 34：分类的增删改（分类有了自己的表，不再只是自由文本）
+    private val createTaskCategory: CreateTaskCategoryUseCase,
+    private val renameTaskCategory: RenameTaskCategoryUseCase,
+    private val deleteTaskCategory: DeleteTaskCategoryUseCase,
+    private val updateTaskCategoryColor: UpdateTaskCategoryColorUseCase,
+    // Phase 34：标题里的 #标签 在保存时挂到任务上
+    private val createTag: CreateTagUseCase,
+    private val addTagToTask: AddTagToTaskUseCase,
+    // Phase 34：标题里的 ~清单 在保存时落到那个清单
+    private val createTaskList: CreateTaskListUseCase,
 ) : ViewModel() {
 
     private val taskId: Long = savedStateHandle.get<Long>(Screen.EditTask.ARG_TASK_ID) ?: -1L
@@ -183,6 +206,11 @@ open class TaskEditViewModel @Inject constructor(
                         priority = result.task.priority,
                         dueDate = result.task.dueDate,
                         subTasks = result.subTasks,
+                        // Phase 34：步骤进度（2/5）
+                        subTaskProgress = SubTaskProgress(
+                            total = result.subTasks.size,
+                            completed = result.subTasks.count { it.isCompleted },
+                        ),
                         category = result.task.category,
                         // Phase 4b：从 repeatType + repeatDays 共同还原 RepeatRule
                         repeatRule = RepeatRule.fromRepeatType(
@@ -206,9 +234,34 @@ open class TaskEditViewModel @Inject constructor(
     // ===== 文本字段 =====
 
     fun onTitleChange(value: String) {
-        _uiState.update {
-            it.copy(title = value, titleError = if (value.isBlank()) "标题不能为空" else null)
+        // Phase 34：标题里解析自然语言（日期 / 标签 / 清单）—— 滴答的核心交互之一
+        val parsed = parseQuickInput(
+            input = value,
+            today = LocalDate.now(),
+            zoneId = ZoneId.systemDefault(),
+        )
+        _uiState.update { state ->
+            state.copy(
+                title = value,
+                titleError = if (value.isBlank()) "标题不能为空" else null,
+                parsedInput = parsed,
+                // ⚠️ 只在用户**还没手动设过**截止时间时才采用解析值 ——
+                // 用户手动挑的日期不能被标题里的字覆盖（与清单页 addItemWithDetails 同一口径）
+                dueDate = if (state.dueDate == null) parsed.dueDate else state.dueDate,
+            )
         }
+    }
+
+    /**
+     * Phase 34：点掉 chip = 把标题里对应的那一段删掉（重新解析后 chip 就没了）。
+     *
+     * 靠 [com.example.personalassistant.feature.task.domain.model.QuickInputToken.range]
+     * 定位 —— 那是这段在**原始输入**里的下标区间。
+     */
+    fun onRemoveParsedToken(token: QuickInputToken) {
+        val current = _uiState.value.title
+        val stripped = removeTokenRange(current, token.range)
+        onTitleChange(stripped)
     }
 
     fun onDescriptionChange(value: String) {
@@ -242,29 +295,98 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     /**
-     * Phase 33：用户新建了一个分类。
+     * Phase 34：用户新建了一个分类。
      *
-     * 分类是自由文本（`tasks.category`），新建出来的名字直接写进任务 ——
-     * 不需要建分类表，也不需要先落库（分类随任务一起存）。
-     * 这里顺手把候选列表也补上，省得用户下次还得重打一遍。
+     * Phase 33 时分类是自由文本（直接写进 `tasks.category`）；
+     * Phase 34 起分类有自己的表（`task_categories`），所以这里**先落库**再选中它 ——
+ * 这样分类有名字 + 颜色，而且筛选面板里能选到它。
+     *
+     * ⚠️ 重名 → 报错（「已存在同名分类：X」），不静默选中别人那条。
      */
     fun onCategoryCreate(categoryName: String) {
         val trimmed = categoryName.trim()
         if (trimmed.isEmpty()) return
-        _uiState.update { state ->
-            state.copy(
-                category = trimmed,
-                showCategorySheet = false,
-                // 用同一份合并逻辑重建候选 —— 去重 + 配色都在 TaskCategory.candidates 里
-                categoryChips = TaskCategory.candidates(
-                    state.categoryChips.map { it.name } + trimmed
-                ),
-            )
+        viewModelScope.launch {
+            val created = createTaskCategory(trimmed, TaskCategory.CUSTOM_COLOR_HEX)
+            if (created == null) {
+                _uiState.update { it.copy(errorMessage = "已存在同名分类：$trimmed") }
+                return@launch
+            }
+            _uiState.update { state ->
+                state.copy(
+                    category = created.name,
+                    showCategorySheet = false,
+                    // 用同一份合并逻辑重建候选 —— 去重 + 配色都在 TaskCategory.candidates 里
+                    categoryChips = TaskCategory.candidates(
+                        state.categoryChips.map { it.name } + created.name
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Phase 34：重命名分类（分类管理页用）。 */
+    fun onCategoryRename(id: Long, newName: String) {
+        viewModelScope.launch {
+            // 先记住旧名 —— 改名后要判断「正在选中的分类是不是就是它」
+            val oldName = _uiState.value.categoryChips.firstOrNull { it.id == id }?.name
+            val renamed = renameTaskCategory(id, newName)
+            if (renamed == null) {
+                _uiState.update { it.copy(errorMessage = "已存在同名分类：${newName.trim()}") }
+                return@launch
+            }
+            // 分类名改了 → 数据层已同步改掉 tasks.category；这里把 UI 上选中的名字也换掉
+            _uiState.update { state ->
+                state.copy(
+                    category = if (state.category == oldName) renamed.name else state.category,
+                )
+            }
+        }
+    }
+
+    /** Phase 34：删除分类（分类管理页用）。挂在它上面的任务会被置空分类。 */
+    fun onCategoryDelete(id: Long) {
+        viewModelScope.launch {
+            val deleted = deleteTaskCategory(id)
+            if (!deleted) {
+                _uiState.update { it.copy(errorMessage = "内置分类不可删除") }
+            }
+        }
+    }
+
+    /** Phase 34：改分类颜色（分类管理页用）。 */
+    fun onCategoryColorChange(id: Long, colorHex: Long) {
+        viewModelScope.launch {
+            updateTaskCategoryColor(id, colorHex)
         }
     }
 
     fun toggleCategorySheet() {
         _uiState.update { it.copy(showCategorySheet = !it.showCategorySheet) }
+    }
+
+    /** Phase 34：打开分类管理 sheet。 */
+    fun showCategoryManageSheet() {
+        _uiState.update { it.copy(showCategoryManageSheet = true, showCategorySheet = false) }
+    }
+
+    /** Phase 34：关闭分类管理 sheet。 */
+    fun dismissCategoryManageSheet() {
+        _uiState.update { it.copy(showCategoryManageSheet = false) }
+    }
+
+    /**
+     * Phase 34：新建分类（分类管理页用）。
+     *
+     * 走 [CreateTaskCategoryUseCase] —— 重名会返回 null，这里报出来。
+     */
+    fun onCategoryManageCreate(name: String, colorHex: Long) {
+        viewModelScope.launch {
+            val created = createTaskCategory(name, colorHex)
+            if (created == null) {
+                _uiState.update { it.copy(errorMessage = "已存在同名分类：${name.trim()}") }
+            }
+        }
     }
 
     // ===== 所属清单（Phase 33）=====
@@ -360,33 +482,55 @@ open class TaskEditViewModel @Inject constructor(
         val title = _uiState.value.newSubTaskInput.trim()
         if (title.isEmpty()) return
         val item = Task(
+            // Phase 34：给一个**临时负 id**。
+            //
+            // 以前所有新建的子项 id 都是 0L（默认值）—— 于是「勾掉第一步」
+            // 会把**所有**步骤一起勾掉（`toggleSubTaskComplete` 按 id 匹配）。
+            // 负 id 在库里不存在，不会撞上真实行；落库时会重置成 0 让 Room 自增。
+            id = nextTempSubTaskId--,
             parentTaskId = if (isNew) null else taskId,
             title = title,
             manualOrder = _uiState.value.subTasks.size.toLong(),
         )
         _uiState.update {
-            it.copy(
+            val withNew = it.copy(
                 subTasks = it.subTasks + item,
                 newSubTaskInput = "",
             )
+            withNew.copy(subTaskProgress = progressOf(withNew.subTasks))
         }
     }
 
     fun toggleSubTaskComplete(id: Long) {
         _uiState.update { state ->
-            state.copy(
+            val toggled = state.copy(
                 subTasks = state.subTasks.map { item ->
                     if (item.id == id) item.copy(isCompleted = !item.isCompleted) else item
                 },
             )
+            toggled.copy(subTaskProgress = progressOf(toggled.subTasks))
         }
     }
 
     fun deleteSubTask(id: Long) {
         _uiState.update { state ->
-            state.copy(subTasks = state.subTasks.filter { it.id != id })
+            val without = state.copy(subTasks = state.subTasks.filter { it.id != id })
+            without.copy(subTaskProgress = progressOf(without.subTasks))
         }
     }
+
+    /** Phase 34：步骤（子任务）的完成进度。 */
+    private fun progressOf(subTasks: List<Task>): SubTaskProgress = SubTaskProgress(
+        total = subTasks.size,
+        completed = subTasks.count { it.isCompleted },
+    )
+
+    /**
+     * Phase 34：新建步骤的临时负 id 计数器（从 -1 往下走）。
+     *
+     * 负 id 保证不会与数据库里的真实 id（正数）撞上。
+     */
+    private var nextTempSubTaskId = -1L
 
     // ===== 保存 / 删除 =====
 
@@ -399,6 +543,15 @@ open class TaskEditViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val (repeatType, customDays) = RepeatRule.toRepeatType(state.repeatRule)
+                // Phase 34：标题里的日期 / 标签 / 清单在保存时拆出来 ——
+                // 「买牛奶 明天 #Work」存成 标题「买牛奶」+ 截止明天 + 标签 Work
+                val parsed = state.parsedInput
+                val finalTitle = parsed.title.takeIf { it.isNotBlank() } ?: state.title.trim()
+                // Phase 34：标题里的 `~清单` 优先于表单里选的清单
+                // （与清单页 addItem 同一口径：`~` 是显式意图，表单里那个是默认）
+                val targetListId = parsed.listToken?.let { token ->
+                    resolveListIdByName(token.name)
+                } ?: state.listId
                 // Phase 33：起止都有值才算一个日程（只有一列 = 没填完整，当作没时段）
                 val hasRange = state.startAt != null && state.endAt != null
                 // Phase 31：**从原任务 copy**，只覆盖 UI 真正编辑的字段。
@@ -412,7 +565,7 @@ open class TaskEditViewModel @Inject constructor(
                 val base = loadedTask
                 val task = if (base != null) {
                     base.copy(
-                        title = state.title.trim(),
+                        title = finalTitle,
                         description = state.description.takeIf { it.isNotBlank() },
                         priority = state.priority,
                         dueDate = state.dueDate,
@@ -424,7 +577,7 @@ open class TaskEditViewModel @Inject constructor(
                         // Phase 8 Sub-step 8：节假日处理策略落库
                         holidayStrategy = state.holidayStrategy,
                         // Phase 33：归属清单（用户可能在表单里改了）
-                        listId = state.listId ?: base.listId,
+                        listId = targetListId ?: base.listId,
                         // Phase 33：日程时段（起止都有才算日程）
                         startAt = if (hasRange) state.startAt else null,
                         endAt = if (hasRange) state.endAt else null,
@@ -434,7 +587,7 @@ open class TaskEditViewModel @Inject constructor(
                 } else {
                     Task(
                         id = 0L,
-                        title = state.title.trim(),
+                        title = finalTitle,
                         description = state.description.takeIf { it.isNotBlank() },
                         priority = state.priority,
                         dueDate = state.dueDate,
@@ -444,13 +597,18 @@ open class TaskEditViewModel @Inject constructor(
                         repeatDays = RepeatRule.formatDaysString(customDays),
                         holidayStrategy = state.holidayStrategy,
                         // Phase 33：归属清单（默认收集箱，可由用户在表单里改）
-                        listId = state.listId ?: TaskList.INBOX_ID,
+                        listId = targetListId ?: TaskList.INBOX_ID,
                         // Phase 33：日程时段（起止都有才算日程）
                         startAt = if (hasRange) state.startAt else null,
                         endAt = if (hasRange) state.endAt else null,
                     )
                 }
                 val newRowId = upsertTask(task, state.subTasks)
+                // Phase 34：标题里的 #标签 挂到刚存的任务上
+                // （同名标签复用已有的，没有就新建 —— 与清单页 attachTagByName 同一口径）
+                parsed.tagTokens.forEach { token ->
+                    attachTagByName(newRowId, token.name)
+                }
                 val savedTask = task.copy(id = newRowId)
                 // Phase 5b：按 reminder + 权限分三路调度
                 handleReminderAfterSave(savedTask)
@@ -485,6 +643,44 @@ open class TaskEditViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Phase 34：按名字把标签挂到任务上（标题里的 `#Work`）。
+     *
+     * 同名标签**复用**已有的（[CreateTagUseCase] 内部 fetch-or-create），
+     * 没有才新建 —— 新建用调色板默认色，与「新建标签」面板一致。
+     *
+     * 失败不打断保存 —— 标签挂不上不该让整条任务存不进去。
+     */
+    private suspend fun attachTagByName(taskId: Long, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        runCatching {
+            val tag = createTag(
+                displayName = trimmed,
+                colorHex = DefaultTagPalette.defaultEntry.hex,
+            )
+            addTagToTask(taskId, tag.id)
+        }
+    }
+
+    /**
+     * Phase 34：按名字找清单（标题里的 `~学习`）。
+     *
+     * 找不到就**新建**一个 —— [CreateTaskListUseCase] 按规范化名去重，
+ * 所以 `~学习` 写两次也只会有一条清单（与清单页 resolveListIdByName 同一口径）。
+     */
+    private suspend fun resolveListIdByName(name: String): Long? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching {
+            // 先在已知清单里找（按显示名，大小写不敏感）
+            val existing = _uiState.value.taskLists.firstOrNull {
+                it.displayName.equals(trimmed, ignoreCase = true)
+            }
+            existing?.id ?: createTaskList(displayName = trimmed)
+        }.getOrNull()
     }
 
     fun delete() {

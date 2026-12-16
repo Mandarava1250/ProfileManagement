@@ -39,6 +39,8 @@ import com.example.personalassistant.feature.me.data.local.StudentProfileDao
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagDao
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryDao
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskDao
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListDao
@@ -217,6 +219,9 @@ class BackupImporter @Inject constructor(
         // 批次 D：结算流水同理 —— 旧备份没有这个条目，
         // 无条件清空 = 把用户攒的结算历史删光，而备份里又没有数据可写回来。
         val hasCoinPoolSettlements = bundle.tableBytes.containsKey("coin_pool_settlements")
+        // Phase 34：任务分类表同理 —— 旧备份没有这个条目，
+        // 无条件清空 = 把用户自建的分类删光，而备份里又没有数据可写回来。
+        val hasTaskCategories = bundle.tableBytes.containsKey("task_categories")
 
         // ===== Room 事务批量写入 =====
         return try {
@@ -324,6 +329,10 @@ class BackupImporter @Inject constructor(
                     clearTable { eventDao.clearAll() }
                     clearTable { taskTagDao.clearCrossRefs() }
                     clearTable { taskDao.clearTasks() }
+                    // Phase 34：任务分类表 —— **有条件清**（旧备份不带它）
+                    if (hasTaskCategories) {
+                        clearTable { database.taskCategoryDao().clearCategories() }
+                    }
                     if (hasTaskLists) {
                         clearTable { taskListDao.clearTaskLists() }
                     }
@@ -406,6 +415,10 @@ class BackupImporter @Inject constructor(
                     }
                     if (payload.taskLists.isNotEmpty()) {
                         taskListDao.insertTaskLists(payload.taskLists)
+                    }
+                    // Phase 34：任务分类表 —— 必须在 tasks 之前插（分类是 tasks.category 的语义来源）
+                    if (payload.taskCategories.isNotEmpty()) {
+                        database.taskCategoryDao().insertCategories(payload.taskCategories)
                     }
                     if (payload.tasks.isNotEmpty()) {
                         taskDao.insertTasks(payload.tasks)
@@ -691,6 +704,19 @@ class BackupImporter @Inject constructor(
                     strategyByTable["task_lists"]?.let { diff ->
                         if (shouldWrite(diff)) {
                             mergeTaskLists(taskListDao, diff as TableDiff<TaskListEntity>)
+                        }
+                    }
+
+                    // ===== task_categories =====（Phase 34：tasks.category 的语义来源，必须排在 tasks 前）
+                    //
+                    // ⚠️ 这条路径**不能漏** —— 漏了的话「预览后导入」会静默丢掉整张分类表
+                    //（与 `recurring_expenses` 当年漏掉的那次同一类问题）。
+                    strategyByTable["task_categories"]?.let { diff ->
+                        if (shouldWrite(diff)) {
+                            mergeTaskCategories(
+                                database.taskCategoryDao(),
+                                diff as TableDiff<TaskCategoryEntity>,
+                            )
                         }
                     }
 
@@ -1155,6 +1181,16 @@ class BackupImporter @Inject constructor(
     ) = MergeStrategy.PrimaryKey.mergeTable(
         diff = diff,
         insertAll = { dao.insertTasks(it) },
+        overwriteOne = { dao.update(it) },
+    )
+
+    /** Phase 34：合并任务分类表（[MergeStrategy.PrimaryKey]）。 */
+    private suspend fun mergeTaskCategories(
+        dao: TaskCategoryDao,
+        diff: TableDiff<TaskCategoryEntity>,
+    ) = MergeStrategy.PrimaryKey.mergeTable(
+        diff = diff,
+        insertAll = { dao.insertCategories(it) },
         overwriteOne = { dao.update(it) },
     )
 

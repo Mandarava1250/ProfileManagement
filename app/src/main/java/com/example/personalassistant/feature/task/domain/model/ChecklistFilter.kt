@@ -34,6 +34,8 @@ enum class ChecklistSort {
     PRIORITY,
     DUE_DATE,
     CREATED_DESC,
+    /** Phase 34：按最后更新时间新 → 旧 */
+    UPDATED_DESC,
     TITLE_ASC,
 }
 
@@ -113,6 +115,11 @@ internal fun ChecklistFilter.sortItems(items: List<ChecklistItem>): List<Checkli
     ChecklistSort.CREATED_DESC -> items.sortedWith(
         compareByDescending<ChecklistItem> { it.task.isPinned }
             .thenByDescending { it.task.createdAt },
+    )
+    // Phase 34：最近更新（新 → 旧）
+    ChecklistSort.UPDATED_DESC -> items.sortedWith(
+        compareByDescending<ChecklistItem> { it.task.isPinned }
+            .thenByDescending { it.task.updatedAt },
     )
     ChecklistSort.TITLE_ASC -> items.sortedWith(
         compareByDescending<ChecklistItem> { it.task.isPinned }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -17,8 +19,8 @@ import androidx.compose.ui.res.stringResource
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
-import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskSort
+import com.example.personalassistant.feature.task.presentation.util.taskCategories
 
 /**
  * 任务页的「筛选与排序」底部面板 —— Phase 14 阶段六 6.3b
@@ -61,6 +63,10 @@ fun TaskFilterSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // ⚠️ Phase 34：**必须能滚** —— 分类变成可自定义之后，分类 chip
+                // 会随用户建的分类变多；排序项也多了一项（最近更新）。
+                // 不给滚动的话，最后一段（视图切换）会被挤出屏幕 —— 用户根本点不到。
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.md)
                 .padding(bottom = AppSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
@@ -72,7 +78,8 @@ fun TaskFilterSheet(
                     onClick = { onFilterChange(FilterExpression.All) },
                     label = { Text(stringResource(R.string.action_all)) },
                 )
-                TaskCategory.PRESETS.forEach { category ->
+                // Phase 34：读全部分类（含用户自建的），不再只认 4 个写死预设
+                taskCategories().forEach { category ->
                     val selected = filter is FilterExpression.ByCategory &&
                         filter.categoryName == category.name
                     FilterChip(

@@ -8,6 +8,7 @@ import com.example.personalassistant.feature.task.data.reminder.WorkManagerRemin
 import com.example.personalassistant.feature.task.data.repository.ChecklistRepositoryImpl
 import com.example.personalassistant.feature.task.data.repository.TagRepositoryImpl
 import com.example.personalassistant.feature.task.data.repository.TaskListRepositoryImpl
+import com.example.personalassistant.feature.task.data.repository.TaskCategoryRepositoryImpl
 import com.example.personalassistant.feature.task.data.repository.TaskRepositoryImpl
 import com.example.personalassistant.feature.task.data.preferences.NamedFilterRepositoryImpl
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
@@ -15,6 +16,7 @@ import com.example.personalassistant.feature.task.domain.repository.ChecklistRep
 import com.example.personalassistant.feature.task.domain.repository.NamedFilterRepository
 import com.example.personalassistant.feature.task.domain.repository.TagRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskCategoryRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.presentation.util.DefaultTagPaletteSource
 import com.example.personalassistant.feature.task.presentation.util.TagPaletteSource
@@ -60,6 +62,11 @@ abstract class TaskModule {
     @Binds
     @Singleton
     abstract fun bindTaskListRepository(impl: TaskListRepositoryImpl): TaskListRepository
+
+    /** Phase 34：任务分类仓库绑定。 */
+    @Binds
+    @Singleton
+    abstract fun bindTaskCategoryRepository(impl: TaskCategoryRepositoryImpl): TaskCategoryRepository
 
     /** Phase 19：命名过滤器仓库绑定。 */
     @Binds

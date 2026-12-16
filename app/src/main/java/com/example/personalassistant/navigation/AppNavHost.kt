@@ -50,6 +50,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.theme.AppRadii
@@ -70,6 +71,9 @@ import com.example.personalassistant.feature.settings.backup.BackupPreviewScreen
 import com.example.personalassistant.feature.task.TaskScreen
 import com.example.personalassistant.feature.task.presentation.detail.TaskDetailScreen
 import com.example.personalassistant.feature.task.presentation.edit.TaskEditScreen
+import com.example.personalassistant.feature.task.presentation.search.TaskSearchScreen
+import com.example.personalassistant.feature.task.presentation.util.LocalTaskCategories
+import com.example.personalassistant.feature.task.presentation.util.TaskCategoriesViewModel
 import com.example.personalassistant.feature.timetable.TimetableScreen
 import com.example.personalassistant.feature.timetable.presentation.edit.CourseEditScreen
 import com.example.personalassistant.feature.timetable.presentation.record.CourseRecordScreen
@@ -105,6 +109,15 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     // 日历三视图共享的 ViewModel —— 挂在 NavHost（Activity）作用域上，
     // 所以「日 / 周 / 月」切来切去，「选中日」不会丢。
     val calendarViewModel: CalendarViewModel = hiltViewModel()
+
+    // Phase 34：全部分类（含用户自建的）—— 往下所有页面都能读到。
+    //
+    // 分类被改（新建 / 改名 / 删除 / 改色）时这一份会自动更新，
+    // 下面五个读分类的地方（筛选面板 ×2 / 清单项编辑 / 分类竖条 / 日历任务块）跟着变。
+    //
+    // 挂在 NavHost（Activity）作用域 —— 与 [calendarViewModel] 同一套做法。
+    val taskCategoriesViewModel: TaskCategoriesViewModel = hiltViewModel()
+    val taskCategories by taskCategoriesViewModel.categories.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -181,7 +194,11 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
         // Phase 10 修复：把外层 Scaffold 的 padding（包含 BottomBar 高度）真正下传给 NavHost。
         // 之前写的是 `Modifier.padding(PaddingValues())`（空值），导致 NavHost 区域延伸到
         // 屏幕底部、与 BottomBar 重叠，内层各页的 FAB（课表 / 任务）都被 BottomBar 盖住。
-        CompositionLocalProvider(LocalSnackbarMessenger provides snackbarMessenger) {
+        CompositionLocalProvider(
+            LocalSnackbarMessenger provides snackbarMessenger,
+            // Phase 34：全部分类往下传（筛选面板 / 分类竖条 / 日历任务块都要读）
+            LocalTaskCategories provides taskCategories,
+        ) {
             NavHost(
                 navController = navController,
                 // Phase 14：首屏改为日历 —— 日历的「日」视图就是「今日」，符合今日优先的思路
@@ -324,6 +341,16 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                                 GlobalSearchHitType.EVENT_CATEGORY ->
                                     navController.navigateToTab(Screen.CalendarDay.route)
                             }
+                        },
+                    )
+                }
+
+                // === Phase 34：搜索所有任务（结果按最近更新排序）===
+                composable(Screen.TaskSearch.route) {
+                    TaskSearchScreen(
+                        onBack = { navController.popBackStack() },
+                        onTaskClick = { id ->
+                            navController.navigate(Screen.DetailTask.build(id))
                         },
                     )
                 }

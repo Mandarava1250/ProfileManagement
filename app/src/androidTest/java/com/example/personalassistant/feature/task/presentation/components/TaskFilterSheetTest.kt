@@ -62,7 +62,9 @@ class TaskFilterSheetTest {
         composeTestRule.onNodeWithText(text(R.string.task_filter_category)).assertIsDisplayed()
         composeTestRule.onNodeWithText(text(R.string.task_filter_tag)).assertIsDisplayed()
         composeTestRule.onNodeWithText(text(R.string.task_filter_sort)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(text(R.string.task_filter_view)).assertIsDisplayed()
+        // ⚠️ Phase 34：面板现在**能滚**了（分类变多 + 排序多一项之后，最后一段
+        // 在小屏上会落到屏幕外）。所以最后一段只能断言「存在」，不能断言「已显示」。
+        composeTestRule.onNodeWithText(text(R.string.task_filter_view)).assertExists()
     }
 
     /** 槽位内容被渲染出来（标签区与视图切换确实挂上了） */
@@ -71,7 +73,8 @@ class TaskFilterSheetTest {
         setContent()
 
         composeTestRule.onNodeWithText("TAG_SLOT").assertIsDisplayed()
-        composeTestRule.onNodeWithText("VIEW_SLOT").assertIsDisplayed()
+        // 同上：视图区在屏幕外时「存在」但「没显示」—— 面板可滚，用户能划到它
+        composeTestRule.onNodeWithText("VIEW_SLOT").assertExists()
     }
 
     /** 点排序选项 → 回调拿到对应枚举 */

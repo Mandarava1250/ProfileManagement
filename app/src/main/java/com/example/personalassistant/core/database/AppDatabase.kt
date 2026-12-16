@@ -31,6 +31,8 @@ import com.example.personalassistant.feature.profile.data.local.UserProfileDao
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagDao
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryDao
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskDao
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListDao
@@ -60,7 +62,7 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 29
+const val APP_DATABASE_VERSION = 30
 
 /**
  * App 主数据库
@@ -112,6 +114,8 @@ const val APP_DATABASE_VERSION = 29
         TaskListEntity::class,
         TagEntity::class,
         TaskTagCrossRef::class,
+        // Phase 34：任务分类表（分类的名字 + 颜色 + 可管理）
+        TaskCategoryEntity::class,
         // 日历（Phase 8 Sub-step 9 加 event_categories）
         EventEntity::class,
         EventCategoryEntity::class,
@@ -201,6 +205,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun habitDao(): HabitDao
     abstract fun habitCheckInDao(): HabitCheckInDao
 
+    /** Phase 34：任务分类 DAO */
+    abstract fun taskCategoryDao(): TaskCategoryDao
+
     companion object {
         const val DATABASE_NAME = "personal_assistant.db"
 
@@ -240,6 +247,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_26_27,
                 MIGRATION_27_28,
                 MIGRATION_28_29,
+                MIGRATION_29_30,
             )
     }
 }

@@ -7,10 +7,12 @@ import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.task.data.local.DailyCompletionRow
 import com.example.personalassistant.feature.task.data.local.TaskDao
 import com.example.personalassistant.feature.task.data.local.TaskEntity
+import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagDao
 import com.example.personalassistant.feature.task.data.mapper.toDomain
 import com.example.personalassistant.feature.task.data.mapper.toEntity
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
+import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskFilter
 import com.example.personalassistant.feature.task.domain.model.TaskSort
@@ -20,6 +22,7 @@ import com.example.personalassistant.feature.task.domain.model.toExpression
 import com.example.personalassistant.feature.task.domain.model.matches
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTasksByQuadrantUseCase
+import com.example.personalassistant.feature.task.domain.usecase.GenerateNextOccurrenceUseCase
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -28,6 +31,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * 任务仓库实现
@@ -61,6 +68,8 @@ class TaskRepositoryImpl @Inject constructor(
     private val taskTagDao: TaskTagDao,
     private val database: AppDatabase,
     @IoDispatcher private val dispatcher: CoroutineDispatcher,
+    // Phase 34：重复任务完成后自动生成下一次实例
+    private val generateNextOccurrence: GenerateNextOccurrenceUseCase,
 ) : TaskRepository {
 
     // ===== 观察流 =====
@@ -205,6 +214,8 @@ class TaskRepositoryImpl @Inject constructor(
     override suspend fun upsertTask(task: Task, subTasks: List<Task>): Long =
         withContext(dispatcher) {
             database.withTransaction {
+                // Phase 34：写入前先确认目标清单在（见 [ensureTaskListExists] 的说明）
+                ensureTaskListExists(task.listId)
                 val taskEntity = task.toEntity()
                 // `@Upsert` 在「走 UPDATE 分支」时返回值不保证是真实 rowId，
                 // 已有任务（id > 0）的 rowId 就是它自己的 id。
@@ -216,7 +227,12 @@ class TaskRepositoryImpl @Inject constructor(
                 // FK SET NULL 提升为顶层，这里就删不掉了。
                 dao.deleteSubTasksByParent(taskId)
                 subTasks.forEach { sub ->
-                    dao.insert(sub.copy(parentTaskId = taskId).toEntity())
+                    // ⚠️ id 重置成 0 —— 让 Room 自增。
+                    //
+                    // 编辑页给新建的步骤发的是**临时负 id**（Phase 34，为了在 UI 上
+                    // 能区分「第一步 / 第二步」），那个 id 只在内存里有效，不能落库。
+                    // 反正子项每次保存都是整体替换（见上面那句 KDoc），id 本来就不保留。
+                    dao.insert(sub.copy(parentTaskId = taskId, id = 0L).toEntity())
                 }
                 taskId
             }
@@ -228,9 +244,71 @@ class TaskRepositoryImpl @Inject constructor(
         // 任务↔标签关联由 FK CASCADE 自动清掉
     }
 
+    /**
+     * Phase 34：勾选完成时，重复任务**自动生成下一次实例**。
+     *
+     * ## 为什么要有这条
+     *
+     * [com.example.personalassistant.feature.task.domain.usecase.GenerateNextOccurrenceUseCase]
+     * 早就写好了，但全项目**没有任何调用点** —— 重复任务勾完就彻底结束了，
+     * 下一次得手动重设一遍。TODO List / 滴答 都是「完成后自动滚到下一次」。
+     *
+     * ## 触发条件
+     *
+     * 只有「**被勾成完成**」才触发（`completed == true`）。
+     * 取消完成不生成 —— 否则用户来回勾两次就会多出一条。
+     *
+     * ## 新实例继承什么
+     *
+     * 标题 / 描述 / 分类 / 清单 / 优先级 / 提醒时刻模式 / 重复规则 / 节假日策略 /
+     * 完成状态（新的当然是未完成）。
+     *
+     * ⚠️ **提醒时刻模式**：提醒是「截止前 N 分钟」还是「固定时刻」？
+     * 现有模型只存绝对时间戳，所以这里按「与原任务的**时刻**对齐」处理 ——
+     * 用户写「每天 9 点」，下一次也该是 9 点，而不是「截止时刻减 N 分钟」那种漂移。
+     */
     override suspend fun toggleTaskComplete(id: Long, completed: Boolean) =
         withContext(dispatcher) {
             dao.setCompleted(id, completed, System.currentTimeMillis())
+            if (!completed) return@withContext
+
+            val source = dao.getById(id)?.toDomain() ?: return@withContext
+            val rule = RepeatRule.fromRepeatType(
+                source.repeatType,
+                customDays = RepeatRule.parseDaysString(source.repeatDays),
+            )
+            if (rule == RepeatRule.None) return@withContext
+
+            val nextDate = generateNextOccurrence(source, rule) ?: return@withContext
+            val zone = ZoneId.systemDefault()
+            // 时刻对齐：下一次与原任务同一时刻（不是「减 N 分钟」那种漂移）
+            val sourceTime = source.dueDate?.let {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
+            } ?: LocalTime.of(9, 0)
+            val nextDue = nextDate.atTime(sourceTime).atZone(zone).toInstant().toEpochMilli()
+
+            // 提醒：新实例的提醒相对新截止时间平移（保持「提前 N 分钟」的关系）
+            val reminderOffset = source.reminderTime?.let { reminder ->
+                source.dueDate?.let { due -> reminder - due }
+            }
+            val nextReminder = reminderOffset?.let { nextDue + it }
+
+            // Phase 34：新实例沿用原任务的清单 —— 写之前确认那行还在
+            ensureTaskListExists(source.listId)
+
+            val next = source.copy(
+                id = 0L,
+                dueDate = nextDue,
+                reminderTime = nextReminder,
+                isCompleted = false,
+                completedAt = null,
+                // 新的实例不该继承「置顶」与「手动排序」
+                isPinned = false,
+                manualOrder = null,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+            )
+            dao.insert(next.toEntity())
         }
 
     /**
@@ -251,6 +329,8 @@ class TaskRepositoryImpl @Inject constructor(
     override suspend fun addStandaloneSubTask(title: String): Long =
         withContext(dispatcher) {
             val maxOrder = dao.getMaxTopLevelOrder() ?: -1L
+            // `TaskEntity.listId` 默认是 1（收集箱）—— 写之前确认它在
+            ensureTaskListExists(TaskListEntity.INBOX_ID)
             dao.insert(
                 TaskEntity(
                     parentTaskId = null,
@@ -269,6 +349,7 @@ class TaskRepositoryImpl @Inject constructor(
     override suspend fun addSubTaskToTask(parentId: Long, title: String): Long =
         withContext(dispatcher) {
             val maxOrder = dao.getMaxSubTaskOrder(parentId) ?: -1L
+            ensureTaskListExists(TaskListEntity.INBOX_ID)
             dao.insert(
                 TaskEntity(
                     parentTaskId = parentId,
@@ -280,6 +361,46 @@ class TaskRepositoryImpl @Inject constructor(
 
     override suspend fun deleteSubTask(subTask: Task) = withContext(dispatcher) {
         dao.delete(subTask.toEntity())
+    }
+
+    /**
+     * Phase 34：写任务前确认目标清单存在，缺了就补上内置收集箱。
+     *
+     * ## 为什么需要这道护栏
+     *
+     * `tasks.listId` 有外键指向 `task_lists.id`（CASCADE），而它的**默认值是 1** ——
+     * 也就是内置收集箱。而收集箱那一行**只在建库时**被种下：
+     *
+     * - 升级路径：`Migration_14_15` 种（老用户走这条）
+     * - 全新安装路径：**以前没人种** —— `DatabaseCallback.onCreate` 种了默认账户、
+     *   记账分类、日历分类，唯独漏了清单表；而全新安装时迁移**根本不执行**
+     *   （数据库直接建到当前版本）→ `task_lists` 是空的
+     *   → 第一次加任务就撞外键：`FOREIGN KEY constraint failed (code 787)`。
+     *
+     * 现在 `DatabaseCallback.onCreate` 补上了种数据的活儿，这道护栏是**第二道**：
+     * 覆盖「从老备份恢复（那份备份里没有 task_lists）」以及任何其它漏种的情况。
+     *
+     * ## 为什么只补收集箱
+     *
+     * 用户自建的清单不存在 = 真 bug（引用了被删掉的清单 id），
+     * 那种情况**不该**在这里凭空造一个出来 —— 那是掩盖问题，不是修问题。
+     */
+    private suspend fun ensureTaskListExists(listId: Long) {
+        if (database.taskListDao().getById(listId) != null) return
+        if (listId != TaskListEntity.INBOX_ID) return
+        database.taskListDao().insert(
+            TaskListEntity(
+                id = TaskListEntity.INBOX_ID,
+                nameNormalized = "inbox",
+                displayName = "收集箱",
+                colorHex = 4294931508L,
+                iconKey = "",
+                sortOrder = 0,
+                isSystem = true,
+                isArchived = false,
+                createdAt = 0L,
+            )
+        )
     }
 
     /**
@@ -322,6 +443,25 @@ class TaskRepositoryImpl @Inject constructor(
      */
     override fun searchTasks(keyword: String): Flow<List<Task>> =
         dao.searchTasks(LikeEscape.contains(keyword)).map { rows ->
+            rows.map { row ->
+                val task = row.task.toDomain()
+                task.copy(
+                    listName = row.matchedListName,
+                    tagNames = row.matchedTagNames
+                        ?.split(TAG_NAME_SEPARATOR)
+                        ?.filter { it.isNotBlank() }
+                        .orEmpty(),
+                )
+            }
+        }
+
+    /**
+     * Phase 34：按最近更新排序的搜索（「搜索全部任务」页用）。
+     *
+     * 与 [searchTasks] 同一套投影与转义，只是排序不同（`updatedAt DESC`）。
+     */
+    override fun searchTasksByRecency(keyword: String): Flow<List<Task>> =
+        dao.searchTasksByRecency(LikeEscape.contains(keyword)).map { rows ->
             rows.map { row ->
                 val task = row.task.toDomain()
                 task.copy(

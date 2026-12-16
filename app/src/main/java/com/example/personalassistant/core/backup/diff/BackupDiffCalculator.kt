@@ -158,6 +158,13 @@ class BackupDiffCalculator @Inject constructor() {
             currentIds = current.tasks.map { it.id }.toSet(),
             idOf = { it.id },
         )
+        // Phase 34：任务分类表
+        val taskCategoriesDiff = diffById(
+            tableName = "task_categories",
+            backup = payload.taskCategories,
+            currentIds = current.taskCategories.map { it.id }.toSet(),
+            idOf = { it.id },
+        )
         // task_tag_cross_ref 联合主键 (taskId, tagId) —— 不能直接走 id 等价
         val crossRefCurrentKeys: Set<CrossRefKey> = current.taskTagCrossRefs
             .map { CrossRefKey(it.taskId, it.tagId) }
@@ -292,6 +299,9 @@ class BackupDiffCalculator @Inject constructor() {
             courseSessionExceptionsDiff,
             tagsDiff,
             taskListsDiff,
+            // Phase 34: task category registry. Position must match DEFAULT_TABLES
+            // (it sits between task_lists and tasks).
+            taskCategoriesDiff,
             tasksDiff,
             crossRefDiff,
             eventsDiff,
@@ -505,6 +515,8 @@ class BackupDiffCalculator @Inject constructor() {
             "course_session_exceptions" to setOf("courses"),
             "tags" to emptySet(),                                // 标签不依赖其他表
             "task_lists" to emptySet(),                          // 清单表自身无父表
+            // Phase 34: task category registry has no parent table
+            "task_categories" to emptySet(),
             "tasks" to setOf("user_profiles", "task_lists"),     // tasks.accountId + tasks.listId → task_lists.id
             "task_tag_cross_ref" to setOf("tasks", "tags"),      // (taskId, tagId)
             "events" to setOf("event_categories"),               // events.categoryId → event_categories.id
