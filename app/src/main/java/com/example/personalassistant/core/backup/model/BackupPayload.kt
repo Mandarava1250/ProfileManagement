@@ -15,6 +15,7 @@ import com.example.personalassistant.feature.habit.data.local.HabitCheckInEntity
 import com.example.personalassistant.feature.habit.data.local.HabitEntity
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
@@ -82,6 +83,10 @@ data class BackupPayload(
     val tags: List<TagEntity> = emptyList(),
     // Phase 16：清单表（tasks.listId 的父表，必须排在 tasks 前）
     val taskLists: List<TaskListEntity> = emptyList(),
+    // Phase 34：任务分类表（分类的名字 + 颜色）。
+    // 默认 emptyList()：旧备份里没有这个条目 -> 解出空列表 ->
+    // 导入端据此判断「备份没带这张表」-> 不清用户现有的分类。
+    val taskCategories: List<TaskCategoryEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
     val taskTagCrossRefs: List<TaskTagCrossRef> = emptyList(),
     val events: List<EventEntity> = emptyList(),
@@ -123,7 +128,7 @@ data class BackupPayload(
         get() = userProfiles.size + semesters.size + courses.size + courseSessions.size +
                 courseRecords.size + courseSessionExceptions.size +
                 tags.size +
-                taskLists.size + tasks.size + taskTagCrossRefs.size +
+                taskLists.size + taskCategories.size + tasks.size + taskTagCrossRefs.size +
                 events.size + eventCategories.size + categories.size + categoryBudgets.size +
                 recurringExpenses.size +
                 monthlyBudgets.size +

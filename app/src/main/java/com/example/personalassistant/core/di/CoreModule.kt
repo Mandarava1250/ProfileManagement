@@ -20,6 +20,7 @@ import com.example.personalassistant.feature.timetable.data.local.CourseSessionE
 import com.example.personalassistant.feature.me.data.local.StudentProfileDao
 import com.example.personalassistant.feature.profile.data.local.UserProfileDao
 import com.example.personalassistant.feature.task.data.local.TagDao
+import com.example.personalassistant.feature.task.data.local.TaskCategoryDao
 import com.example.personalassistant.feature.task.data.local.TaskDao
 import com.example.personalassistant.feature.task.data.local.TaskListDao
 import com.example.personalassistant.feature.task.data.local.TaskTagDao
@@ -137,6 +138,10 @@ object CoreModule {
 
     @Provides
     fun provideTagDao(db: AppDatabase): TagDao = db.tagDao()
+
+    /** Phase 34：任务分类 DAO（分类的名字 + 颜色 + 可管理）。 */
+    @Provides
+    fun provideTaskCategoryDao(db: AppDatabase): TaskCategoryDao = db.taskCategoryDao()
 
     @Provides
     fun provideTaskTagDao(db: AppDatabase): TaskTagDao = db.taskTagDao()

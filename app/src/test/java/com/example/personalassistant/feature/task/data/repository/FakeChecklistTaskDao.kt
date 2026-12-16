@@ -226,6 +226,9 @@ class FakeChecklistTaskDao : TaskDao {
 
     override fun searchTasks(keyword: String): Flow<List<TaskSearchRow>> = notUsed("searchTasks")
 
+    override fun searchTasksByRecency(keyword: String): Flow<List<TaskSearchRow>> =
+        notUsed("searchTasksByRecency")
+
     override suspend fun getTodayCompletionRate(todayStart: Long): Double? =
         notUsed("getTodayCompletionRate")
 

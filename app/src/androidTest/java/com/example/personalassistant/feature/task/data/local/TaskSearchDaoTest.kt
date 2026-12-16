@@ -39,6 +39,52 @@ class TaskSearchDaoTest {
         db.close()
     }
 
+    /**
+     * Phase 34：按**最近更新**排序的搜索。
+     *
+     * 需求是「搜索所有任务并从最新到最久排序」—— 这条守住 DAO 那条 SQL 的排序。
+     * JVM 侧跑不了（项目没引 Robolectric，Room 查询必须落在真 SQLite 上）。
+     */
+    @Test
+    fun `搜索结果按最近更新倒序排列`() = runTest {
+        db.taskListDao().insert(
+            TaskListEntity(id = 1L, nameNormalized = "inbox", displayName = "收集箱", isSystem = true),
+        )
+        // 三条都命中同一个关键字，updatedAt 递增
+        taskDao.insert(TaskEntity(title = "牛奶 1", updatedAt = 1_000L))
+        taskDao.insert(TaskEntity(title = "牛奶 2", updatedAt = 3_000L))
+        taskDao.insert(TaskEntity(title = "牛奶 3", updatedAt = 2_000L))
+
+        val rows = taskDao.searchTasksByRecency("%牛奶%").first()
+
+        assertEquals(3, rows.size)
+        // 新 → 旧：updatedAt 3000 / 2000 / 1000
+        assertEquals("牛奶 2", rows[0].task.title)
+        assertEquals("牛奶 3", rows[1].task.title)
+        assertEquals("牛奶 1", rows[2].task.title)
+    }
+
+    /**
+     * Phase 34：搜索命中来源（标签名 / 清单名）在新查询里**同样**要带上 ——
+     * 少了它们，搜「Work」命中的任务就说不清「为什么命中」。
+     */
+    @Test
+    fun `按最近更新排序的搜索同样带上命中来源`() = runTest {
+        db.taskListDao().insert(
+            TaskListEntity(id = 1L, nameNormalized = "inbox", displayName = "收集箱", isSystem = true),
+        )
+        val tagId = db.tagDao().insert(
+            TagEntity(nameNormalized = "work", displayName = "Work", colorHex = 0xFFFF69B4L),
+        )
+        val taskId = taskDao.insert(TaskEntity(title = "写周报"))
+        db.taskTagDao().attach(TaskTagCrossRef(taskId = taskId, tagId = tagId))
+
+        val rows = taskDao.searchTasksByRecency("%Work%").first()
+
+        assertEquals(1, rows.size)
+        assertEquals("Work", rows.first().matchedTagNames)
+    }
+
     @Test
     fun `标签名能命中清单项`() = runTest {
         // 收集箱（tasks.listId 默认指向它）

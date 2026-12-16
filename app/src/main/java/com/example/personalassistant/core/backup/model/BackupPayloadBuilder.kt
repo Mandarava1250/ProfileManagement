@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.habit.data.local.HabitEntity
 import com.example.personalassistant.feature.me.data.local.StudentProfileEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import com.example.personalassistant.feature.task.data.local.TagEntity
+import com.example.personalassistant.feature.task.data.local.TaskCategoryEntity
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.data.local.TaskListEntity
 import com.example.personalassistant.feature.task.data.local.TaskTagCrossRef
@@ -51,6 +52,7 @@ class BackupPayloadBuilder {
     var courseSessionExceptions: List<CourseSessionExceptionEntity> = emptyList()
     var tags: List<TagEntity> = emptyList()
     var taskLists: List<TaskListEntity> = emptyList()
+    var taskCategories: List<TaskCategoryEntity> = emptyList()
     var tasks: List<TaskEntity> = emptyList()
     var taskTagCrossRefs: List<TaskTagCrossRef> = emptyList()
     var events: List<EventEntity> = emptyList()
@@ -78,6 +80,7 @@ class BackupPayloadBuilder {
         courseSessionExceptions = courseSessionExceptions,
         tags = tags,
         taskLists = taskLists,
+        taskCategories = taskCategories,
         tasks = tasks,
         taskTagCrossRefs = taskTagCrossRefs,
         events = events,

@@ -43,6 +43,7 @@ import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.presentation.util.taskCategoryColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -329,7 +330,7 @@ private fun MetaText(
 }
 
 /**
- * 分类竖条 + 分类名（色值取自 [TaskCategory.PRESETS]）。
+ * 分类竖条 + 分类名（色值取自 [LocalTaskCategories] —— Phase 34 起含自定义分类）。
  *
  * Phase 26：10dp 圆点改成 3dp 竖条 —— 色只做标识，不再占一块圆饼。
  * 竖条是「非文字的 UI 元素」，浅色分类在白底上对比度不够，
@@ -353,35 +354,16 @@ private fun CategoryLabel(category: String) {
 }
 
 /**
- * 分类色：命中预设用预设色，否则用中性描边色。
+ * 分类色：按分类名查 [LocalTaskCategories]，查不到用中性描边色。
  *
- * 预设里的 colorHex 是 "#RRGGBB" **文本** —— Compose 1.6 的 [Color] 只有
- * Int / Long 重载、**没有 String 重载**，所以先自己解析成 ARGB Int 再喂给 [Color]。
- * 万一数据里有脏值也不能让整页崩 —— 解析失败退回中性色。
+ * Phase 34：`colorHex` 现在是 **ARGB Long**（与 [Tag.colorHex] / [TaskList.colorHex] 同款），
+ * Compose 的 [Color] 有 Long 重载，直接喂即可 —— 不用再自己解析文本了。
+ * 查不到（分类被删了 / 老数据没登记）→ 中性色，不让整页崩。
  */
 @Composable
 internal fun categoryBarColor(category: String): Color {
-    val preset = TaskCategory.PRESETS.firstOrNull { it.name == category }
-    val argb = preset?.let { parseArgbHex(it.colorHex) }
+    val argb = taskCategoryColor(category)
     return argb?.let { Color(it) } ?: MaterialTheme.colorScheme.outline
-}
-
-/**
- * 把 "#RRGGBB" / "#AARRGGBB"（"#" 可省）解析成 ARGB Int。
- *
- * 长度不对 / 含非 hex 字符一律返回 null，由调用方退回中性色。
- * 纯 Kotlin 实现，不碰 android.graphics —— JVM 单元测试也能跑。
- */
-private fun parseArgbHex(hex: String): Int? {
-    val raw = hex.trim().removePrefix("#")
-    if (raw.length != 6 && raw.length != 8) return null
-    val value = raw.toLongOrNull(16) ?: return null
-    return if (raw.length == 6) {
-        // 6 位没带 alpha，按不透明处理
-        (0xFF000000L or value).toInt()
-    } else {
-        value.toInt()
-    }
 }
 
 /** 优先级语义色（与任务卡 `TaskItem` 同一套 token）。 */

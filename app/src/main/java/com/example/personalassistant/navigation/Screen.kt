@@ -91,6 +91,16 @@ sealed class Screen(val route: String) {
     /** Phase 8 Sub-step 3：全局搜索（点击命中项后跳对应详情页） */
     data object GlobalSearch : Screen("globalsearch")
 
+    /**
+     * Phase 34：搜索**所有**任务（结果按最近更新排序）。
+     *
+     * 与 [GlobalSearch] 分开：全局搜索横跨 9 类数据并按类型分组，
+     * 这一页只管任务 —— 一条列表、一种排序（新 → 旧）。
+     *
+     * 二级页，不显示底栏（跟 [GlobalSearch] 一致）。
+     */
+    data object TaskSearch : Screen("tasks/search")
+
     /** Phase 8 Sub-step 4'（plan 8f'）：备份预览 + 三档策略导入 */
     data object BackupPreview : Screen("settings/backup-preview")
 

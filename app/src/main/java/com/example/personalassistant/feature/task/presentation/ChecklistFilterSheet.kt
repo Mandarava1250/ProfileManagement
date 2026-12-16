@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -21,8 +23,8 @@ import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
 import com.example.personalassistant.feature.task.domain.model.ChecklistGroup
 import com.example.personalassistant.feature.task.domain.model.ChecklistSort
 import com.example.personalassistant.feature.task.domain.model.Tag
-import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.presentation.components.SheetSection
+import com.example.personalassistant.feature.task.presentation.util.taskCategories
 
 /**
  * 清单页的「筛选 / 分组 / 排序」底部面板（Phase 15）。
@@ -56,6 +58,10 @@ fun ChecklistFilterSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // ⚠️ Phase 34：**必须能滚** —— 分类变成可自定义之后，分类 chip
+                // 会随用户建的分类变多；排序项也多了一项（最近更新）。
+                // 不给滚动的话，最后一段会被挤出屏幕 —— 用户根本点不到。
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.md)
                 .padding(bottom = AppSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
@@ -68,7 +74,8 @@ fun ChecklistFilterSheet(
                     onClick = { onCategoryFilterChange(null) },
                     label = { Text(stringResource(R.string.action_all)) },
                 )
-                TaskCategory.PRESETS.forEach { category ->
+                // Phase 34：读全部分类（含用户自建的），不再只认 4 个写死预设
+                taskCategories().forEach { category ->
                     FilterChip(
                         selected = filter.category == category.name,
                         onClick = { onCategoryFilterChange(category.name) },
@@ -152,5 +159,6 @@ private fun ChecklistSort.labelRes(): Int = when (this) {
     ChecklistSort.PRIORITY -> R.string.checklist_sort_priority
     ChecklistSort.DUE_DATE -> R.string.checklist_sort_due_date
     ChecklistSort.CREATED_DESC -> R.string.checklist_sort_created_desc
+    ChecklistSort.UPDATED_DESC -> R.string.checklist_sort_updated_desc
     ChecklistSort.TITLE_ASC -> R.string.checklist_sort_title_asc
 }

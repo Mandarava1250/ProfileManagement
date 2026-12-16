@@ -47,6 +47,7 @@ import com.example.personalassistant.feature.calendar.domain.util.sessionsOn
 import com.example.personalassistant.feature.calendar.presentation.WeekDayColumn
 import com.example.personalassistant.feature.calendar.presentation.WeekTimeline
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.presentation.util.rememberTaskCategoryColors
 import java.time.Instant
 import java.time.ZoneId
 
@@ -334,6 +335,9 @@ private fun WeekTimeGrid(
     val todayIndex = remember(days) { days.indexOfFirst { isToday(it.date) } }
     val primary = MaterialTheme.colorScheme.primary
 
+    // Phase 34: 分类名到颜色的映射（在 Composable 层解析，保持下面的纯函数不变）
+    val categoryColors = rememberTaskCategoryColors()
+
     // 打开就落在「现在」附近 —— 24 小时的轴从 00:00 划到上午十点要好几屏
     LaunchedEffect(todayIndex) {
         if (todayIndex >= 0) {
@@ -392,6 +396,7 @@ private fun WeekTimeGrid(
                         showNowLine = index == todayIndex,
                         nowMinute = nowMinute,
                         primary = primary,
+                        categoryColors = categoryColors,
                         onToggleTask = onToggleTask,
                         modifier = Modifier.weight(1f),
                     )
@@ -413,10 +418,11 @@ private fun WeekDayColumnView(
     showNowLine: Boolean,
     nowMinute: Int,
     primary: Color,
+    categoryColors: CategoryColorMap,
     onToggleTask: (Task, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val blocks = remember(day, primary) { day.buildWeekBlocks(primary) }
+    val blocks = remember(day, primary, categoryColors) { day.buildWeekBlocks(primary, categoryColors) }
     // 同一天里时间撞上的块平分成几列并排，不然会盖住
     val placed = remember(blocks) { blocks.assignColumns() }
     // 按列分桶：placed 不变时桶也不变，别在 repeat(columnCount) 里反复全表扫描
@@ -563,7 +569,7 @@ private fun TimelineBlockChip(
 }
 
 /** 一列里要画哪些块：课程 + 带时刻的事件 + 带时刻的清单项 */
-private fun WeekDayColumn.buildWeekBlocks(primary: Color): List<WeekBlock> {
+private fun WeekDayColumn.buildWeekBlocks(primary: Color, categoryColors: CategoryColorMap = emptyMap()): List<WeekBlock> {
     val courseBlocks = courses.flatMap { course ->
         // Phase 28 P6：一个课时 = 一个块 —— 一门课在这一天有几个课时就画几个块
         course.sessionsOn(course.dayOfWeek).map { session ->
@@ -605,7 +611,7 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color): List<WeekBlock> {
                 title = task.title,
                 startMinute = segment.startMinute,
                 endMinute = segment.endMinute,
-                color = taskScheduleColor(task, primary),
+                color = taskScheduleColor(task, primary, categoryColors),
                 task = task,
                 isCompleted = task.isCompleted,
                 crossesMidnight = segment.crossesMidnight,
@@ -619,7 +625,7 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color): List<WeekBlock> {
             startMinute = minute,
             // 任务没有时长概念，统一按 1 小时占位
             endMinute = minute + 60,
-            color = taskScheduleColor(task, primary),
+            color = taskScheduleColor(task, primary, categoryColors),
             task = task,
             isCompleted = task.isCompleted,
         )

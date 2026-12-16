@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -43,11 +45,16 @@ import com.example.personalassistant.feature.task.domain.model.TaskCategory
  * - 传入可选分类列表（默认用 [TaskCategory.PRESETS]）
  * - onSelect(categoryName?) 回调，null 表示清除
  * - onCreate(name) 回调：用户在输入框里新起的分类名（null = 不支持新建）
+ * - onManage 回调：点「管理分类…」时触发（null = 不显示那一行）
  *
  * UI 形态：顶部一个「新建分类」输入框 + 下面一列「圆点色块 + 名字 + 选中勾」
  *
- * Phase 33：分类从「只能选 4 个写死预设」变成**可以自己新建** ——
- * 分类是自由文本（`tasks.category`），新建出来的名字直接写进任务。
+ * ## Phase 34：分类有了颜色与「管理」入口
+ *
+ * 之前分类是 4 个写死预设 + 自由文本自建（自建的**没有颜色**，也**不能改名/删除**）。
+ * 现在分类落在 `task_categories` 表里：每个分类有名字 + 颜色，可增删改。
+ * 所以这个 sheet 的列表改成读传入的 [categories]（含自定义分类），
+ * 并多一行「管理分类…」通往分类管理页。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +63,7 @@ fun CategoryPickerSheet(
     categories: List<TaskCategory> = TaskCategory.PRESETS,
     onSelect: (String?) -> Unit,
     onCreate: ((String) -> Unit)? = null,
+    onManage: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -108,7 +116,8 @@ fun CategoryPickerSheet(
 
             // 「无分类」入口
             CategoryRow(
-                colorHex = "#E0E0E0",
+                // Phase 34：colorHex 是 ARGB Long —— 中性灰（与原 "#E0E0E0" 等价）
+                colorHex = 0xFFE0E0E0,
                 name = "无分类",
                 selected = currentCategoryName == null,
                 onClick = { onSelect(null) },
@@ -126,13 +135,41 @@ fun CategoryPickerSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
+
+            // ===== Phase 34：分类管理入口 =====
+            if (onManage != null) {
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(onClick = onManage)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        text = "管理分类…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }
 
 @Composable
 private fun CategoryRow(
-    colorHex: String,
+    colorHex: Long,
     name: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -149,7 +186,7 @@ private fun CategoryRow(
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(parseColor(colorHex)),
+                .background(Color(colorHex)),
         )
         Spacer(Modifier.width(16.dp))
         Text(
@@ -165,10 +202,4 @@ private fun CategoryRow(
             )
         }
     }
-}
-
-private fun parseColor(hex: String): Color = try {
-    Color(android.graphics.Color.parseColor(hex))
-} catch (e: IllegalArgumentException) {
-    Color.LightGray
 }

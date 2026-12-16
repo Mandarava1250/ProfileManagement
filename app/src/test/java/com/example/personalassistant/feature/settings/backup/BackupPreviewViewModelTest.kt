@@ -157,9 +157,10 @@ class BackupPreviewViewModelTest {
             // Phase 30：加了 course_records 一张表，20 → 21；
             // Phase 30 记账改造：加了 category_budgets 一张表，21 → 22；
             // 同批又加了 recurring_expenses（固定支出），22 → 23；
-            // Phase 30 P6：加了 course_session_exceptions 一张表，23 → 24
-            "BackupPreview 应包含 24 张表的 perTable",
-            24,
+            // Phase 30 P6：加了 course_session_exceptions 一张表，23 → 24；
+            // Phase 34：加了 task_categories 一张表，24 → 25
+            "BackupPreview 应包含 25 张表的 perTable",
+            25,
             ready.preview.perTable.size,
         )
         assertEquals(

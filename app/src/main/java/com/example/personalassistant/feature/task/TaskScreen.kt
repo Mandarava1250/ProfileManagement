@@ -230,17 +230,20 @@ fun TaskScreen(
                         }
                     },
                     actions = {
-                        // 全局搜索在顶部 —— 跟滴答清单的习惯一致。
+                        // Phase 34：这枚放大镜改成「搜索所有任务」——
+                        // 任务页顶栏放任务自己的搜索更顺手（结果按最近更新排序）。
+                        //
+                        // 全局搜索**没有丢**：入口保留在「我」页（MeScreen.kt）。
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .clickable { navController.navigate(Screen.GlobalSearch.route) },
+                                .clickable { navController.navigate(Screen.TaskSearch.route) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
-                                contentDescription = "全局搜索",
+                                contentDescription = "搜索任务",
                                 modifier = Modifier.size(20.dp),
                             )
                         }

@@ -67,7 +67,9 @@ class BackupPayloadDecoderTest {
         "user_profiles", "semesters", "courses",
         "course_sessions", "course_records", "course_session_exceptions",
         "tags",
-        "task_lists", "tasks", "task_tag_cross_ref",
+        // Phase 34: task_categories sits between task_lists and tasks --
+        // tasks.category holds a category *name* whose meaning comes from that table.
+        "task_lists", "task_categories", "tasks", "task_tag_cross_ref",
         "events", "event_categories",
         "categories", "category_budgets", "recurring_expenses",
         "monthly_budgets", "daily_pools", "transactions",
@@ -91,7 +93,7 @@ class BackupPayloadDecoderTest {
     }
 
     @Test
-    fun `表清单与硬编码的 24 张表一致`() {
+    fun `表清单与硬编码的 25 张表一致`() {
         assertEquals(
             "表清单变了！加表时这里必须同步更新（顺便确认 TABLE_CODECS 也加了）",
             expectedTableNames,

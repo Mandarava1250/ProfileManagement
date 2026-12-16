@@ -184,9 +184,25 @@ interface TaskRepository {
     /**
      * 关键字搜索任务（在 title / description / category 任一字段 LIKE 匹配）。
      *
-     * - [keyword] 接收**已包好 `%...%` 通配符**的字符串（DAO 层不再额外拼）
-     * - 区分大小写
-     * - 大小写敏感时返回空数据，请用空字符串 `%%` 调用以拿到全部任务
+     * - [keyword] 接收**裸关键字** —— 转义与 `%` 包装由实现层做
+     *   （[TaskRepositoryImpl.searchTasks] 内部调 `LikeEscape.contains`）
+     * - ⚠️ 这条 KDoc 以前写的是「接收已包好 `%...%` 的字符串」，与实现相反 ——
+     *   全局搜索侧传的是裸关键字（[com.example.personalassistant.feature.globalsearch.data.repository.GlobalSearchRepositoryImpl]），
+     *   实现与 Fake 也都是内部包装。以实现为准。
      */
     fun searchTasks(keyword: String): Flow<List<Task>>
+
+    /**
+     * Phase 34：按**最近更新**排序的任务搜索（「搜索全部任务」页用）。
+     *
+     * 与 [searchTasks] 的区别只有排序：这一条是纯粹的 `updatedAt DESC`
+     * （新 → 旧），而 [searchTasks] 是优先级优先。
+     *
+     * - [keyword] 接收**裸关键字** —— 转义与 `%` 包装由实现层做（同 [searchTasks]）
+     *
+     * ⚠️ 默认实现回落到 [searchTasks] —— 绝大多数测试替身不关心排序，
+     * [com.example.personalassistant.feature.task.data.repository.TaskRepositoryImpl]
+     * 有真实实现。
+     */
+    fun searchTasksByRecency(keyword: String): Flow<List<Task>> = searchTasks(keyword)
 }

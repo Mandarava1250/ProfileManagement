@@ -15,5 +15,7 @@ fun TaskSort.displayLabel(): String = when (this) {
     TaskSort.DUE_DATE_DESC -> "截止日期（晚 → 早）"
     TaskSort.CREATED_DESC -> "创建时间（新 → 旧）"
     TaskSort.TITLE_ASC -> "标题（A → Z）"
+    // Phase 34：与「创建时间」区分开 —— 一个是建的时间，一个是最后改的时间
+    TaskSort.UPDATED_DESC -> "最近更新（新 → 旧）"
     TaskSort.MANUAL_ORDER -> "自定义顺序（拖拽）"
 }

@@ -489,6 +489,7 @@ private fun prettyTableName(tableName: String): String = when (tableName) {
     "course_sessions" -> "课程课时"
     "tags" -> "标签"
     "tasks" -> "任务"
+    "task_categories" -> "任务分类"
     "sub_tasks" -> "子任务"
     "task_tag_cross_ref" -> "任务 ↔ 标签"
     "events" -> "事件"

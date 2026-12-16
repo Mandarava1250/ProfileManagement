@@ -50,6 +50,24 @@ class DatabaseCallback @Inject constructor() : RoomDatabase.Callback() {
 
     override fun onCreate(db: SupportSQLiteDatabase) {
         super.onCreate(db)
+
+        // ===== Phase 34：任务侧的内置数据 —— **同步**种下 =====
+        //
+        // ⚠️ 为什么这两条不走下面的协程：
+        // `tasks.listId` 的默认值是 1，且有外键指向 `task_lists.id`。
+        // 内置收集箱如果没种上，**第一次加任务就撞外键**：
+        // `FOREIGN KEY constraint failed (code 787)`。
+        //
+        // 协程里种就有个竞态窗口（用户手快点一下就撞上），所以这里用
+        // `execSQL` **同步**种 —— onCreate 是在建库事务里跑的，此刻插最安全。
+        //
+        // 任务分类同理：内置的 4 个分类只在 `Migration_29_30` 里种过，
+        // 而迁移**只在升级时跑** —— 新装库的话分类表是空的。
+        //
+        // 升级路径由 `Migration_29_30` 种（同一份 SQL，见 `DatabaseSeeds`），两条路不会重复。
+        runCatching { db.execSQL(seedInboxTaskListSql()) }
+        runCatching { seedTaskCategoriesSql().forEach { db.execSQL(it) } }
+
         // 数据库首次创建时，异步插入默认数据
         scope.launch {
             seedDefaultAccount()
