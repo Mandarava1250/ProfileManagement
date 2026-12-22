@@ -14,6 +14,7 @@ import com.example.personalassistant.feature.task.data.repository.FakeTagReposit
 import com.example.personalassistant.feature.task.data.repository.FakeTaskListRepository
 import com.example.personalassistant.feature.task.data.repository.FakeTaskRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTagUseCase
@@ -32,6 +33,7 @@ import com.example.personalassistant.navigation.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -56,6 +58,11 @@ import org.junit.Test
 class TaskEditViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+
+    private object NoopReminderPreferencesRepository : ReminderPreferencesRepository {
+        override fun observeRecentOffsets() = flowOf(emptyList<Int>())
+        override suspend fun recordRecentOffset(minutes: Int) {}
+    }
 
     // ===== No-op 接口实现（仅满足 super 构造；Fake 子类会 override invoke 不走 super）=====
 
@@ -181,6 +188,7 @@ class TaskEditViewModelTest {
             deleteTask = deleteTaskUseCase,
             scheduleReminder = scheduleReminderUseCase,
             cancelReminder = cancelReminderUseCase,
+            reminderPreferencesRepository = NoopReminderPreferencesRepository,
             notificationPermissionRequester = permissionRequester,
             observeTaskCategories = ObserveTaskCategoriesUseCase(categoryRepository, FakeTaskRepository()),
             observeTaskLists = ObserveTaskListsUseCase(FakeTaskListRepository()),
@@ -291,15 +299,34 @@ class TaskEditViewModelTest {
     }
 
     @Test
-    fun `onStartAtChange auto fills the end one hour later`() = runTest(testDispatcher) {
+    fun `onStartAtChange follows start until an end is explicitly set`() = runTest(testDispatcher) {
         val vm = makeViewModel()
         val start = 1_700_000_000_000L
         vm.onStartAtChange(start)
         advanceUntilIdle()
 
         assertEquals(start, vm.uiState.value.startAt)
-        assertEquals(start + 3_600_000L, vm.uiState.value.endAt)
+        assertEquals(start, vm.uiState.value.endAt)
         assertTrue(vm.uiState.value.hasTimeRange)
+    }
+
+    @Test
+    fun `schedule selection follows start when end is not customized`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        val start = 1_700_000_000_000L
+        vm.onScheduleSelected(due = start, start = start, end = start, hasCustomEndTime = false)
+        assertEquals(start, vm.uiState.value.startAt)
+        assertEquals(start, vm.uiState.value.endAt)
+        assertTrue(!vm.uiState.value.hasCustomEndTime)
+    }
+
+    @Test
+    fun `schedule selection records a separately changed end`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        val start = 1_700_000_000_000L
+        vm.onScheduleSelected(due = start, start = start, end = start + 3_600_000L, hasCustomEndTime = true)
+        assertEquals(start + 3_600_000L, vm.uiState.value.endAt)
+        assertTrue(vm.uiState.value.hasCustomEndTime)
     }
 
     @Test

@@ -4,10 +4,19 @@ import android.content.Context
 import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.personalassistant.core.utils.NotificationHelper
+import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
+import com.example.personalassistant.feature.task.domain.usecase.resolveReminderTime
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
+import java.time.Duration
 
 /**
  * Phase 5 任务提醒 Worker —— WorkManager 触发时弹通知。
@@ -25,6 +34,7 @@ import dagger.assisted.AssistedInject
 class TaskReminderWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
+    private val taskRepository: TaskRepository,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -35,15 +45,25 @@ class TaskReminderWorker @AssistedInject constructor(
             Log.w(TAG, "invalid input, taskId=$taskId title='$title'")
             return Result.success()
         }
+        val task = taskRepository.observeTaskById(taskId).first()
+        if (task == null || task.isCompleted || task.resolveReminderTime() == null) {
+            Log.i(TAG, "skip task=$taskId (missing/completed/reminder cleared)")
+            return Result.success()
+        }
+        val currentTitle = task.title
+        val currentBody = task.description.orEmpty()
         return try {
             val notificationId = NotificationIdGenerator.forTask(taskId)
             NotificationHelper.showNotification(
                 context = applicationContext,
                 channelId = NotificationHelper.CHANNEL_TASK,
                 notificationId = notificationId,
-                title = title,
-                content = body.ifBlank { "该任务到时间啦" },
+                title = currentTitle,
+                content = currentBody.ifBlank { "该任务到时间啦" },
             )
+            if (inputData.getBoolean(KEY_PERSISTENT, false) && task.persistentReminder) {
+                scheduleNextPersistent(taskId, currentTitle, currentBody)
+            }
             Log.i(TAG, "🟦 [Worker] fired notification id=$notificationId task=$taskId title='$title'")
             Result.success()
         } catch (se: SecurityException) {
@@ -56,11 +76,32 @@ class TaskReminderWorker @AssistedInject constructor(
         }
     }
 
+    private fun scheduleNextPersistent(taskId: Long, title: String, body: String) {
+        val next = OneTimeWorkRequestBuilder<TaskReminderWorker>()
+            .setInitialDelay(Duration.ofMillis(REMINDER_REPEAT_INTERVAL_MILLIS))
+            .setInputData(
+                Data.Builder()
+                    .putLong(KEY_TASK_ID, taskId)
+                    .putString(KEY_TITLE, title)
+                    .putString(KEY_BODY, body)
+                    .putBoolean(KEY_PERSISTENT, true)
+                    .build(),
+            )
+            .addTag(WorkManagerReminderScheduler.TAG)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            WorkManagerReminderScheduler.uniqueName(taskId),
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            next,
+        )
+    }
+
     companion object {
         private const val TAG = "TaskReminderWorker"
         const val KEY_TASK_ID = "taskId"
         const val KEY_TITLE = "title"
         const val KEY_BODY = "body"
         const val KEY_TRIGGER_AT = "triggerAt"
+        const val KEY_PERSISTENT = "persistent"
     }
 }

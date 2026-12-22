@@ -89,11 +89,11 @@ class TaskSortComparatorTest {
     fun `PRIORITY_DUE_ASC 5 档权重排序 URGENT_HIGH_MEDIUM_NORMAL_LOW`() {
         val comparator = TaskSort.PRIORITY_DUE_ASC.toComparator()
         val tasks = listOf(
-            task(id = 1, priority = TaskPriority.LOW, dueDate = 100),
-            task(id = 2, priority = TaskPriority.NORMAL, dueDate = 100),
-            task(id = 3, priority = TaskPriority.MEDIUM, dueDate = 100),
-            task(id = 4, priority = TaskPriority.HIGH, dueDate = 100),
-            task(id = 5, priority = TaskPriority.URGENT, dueDate = 100),
+            task(id = 1, priority = TaskPriority.NONE, dueDate = 100),
+            task(id = 2, priority = TaskPriority.NOT_URGENT_NOT_IMPORTANT, dueDate = 100),
+            task(id = 3, priority = TaskPriority.URGENT_NOT_IMPORTANT, dueDate = 100),
+            task(id = 4, priority = TaskPriority.NOT_URGENT_IMPORTANT, dueDate = 100),
+            task(id = 5, priority = TaskPriority.URGENT_IMPORTANT, dueDate = 100),
         )
         val sorted = tasks.sortedWith(comparator).map { it.id }
         assertEquals(listOf(5L, 4L, 3L, 2L, 1L), sorted)

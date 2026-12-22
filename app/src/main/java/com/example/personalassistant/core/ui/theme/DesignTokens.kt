@@ -61,10 +61,10 @@ object AppRadii {
  */
 object AppShadows {
     /** 静止卡片：0 3 14 rgba(11,87,208,.10) */
-    val rest = Color(0x1A0B57D0)
+    val rest = Color(0x1A2F6FED)
 
     /** 浮起元素（FAB / 弹出层）：0 6 22 rgba(11,87,208,.14) */
-    val raised = Color(0x240B57D0)
+    val raised = Color(0x242F6FED)
 }
 
 /**
@@ -102,6 +102,10 @@ data class AppSemanticColors(
     val priorityLowInk: Color,
     val priorityLowContainer: Color,
     val onPriorityLowContainer: Color,
+    val priorityBlueInk: Color,
+    val priorityBlueContainer: Color,
+    val priorityTealInk: Color,
+    val priorityTealContainer: Color,
     // —— 中性 ——
     val unknownCategory: Color,
     val onUnknownCategory: Color,
@@ -139,6 +143,10 @@ val LightSemanticColors = AppSemanticColors(
     priorityLowInk = Color(0xFF1B5E20),
     priorityLowContainer = Color(0xFFE1F3E2),
     onPriorityLowContainer = Color(0xFF1B5E20),
+    priorityBlueInk = Color(0xFF1D5FA8),
+    priorityBlueContainer = Color(0xFFE4EFFD),
+    priorityTealInk = Color(0xFF0C8577),
+    priorityTealContainer = Color(0xFFE1F5F2),
     unknownCategory = Color(0xFF9E9E9E),
     onUnknownCategory = Color(0xFFFFFFFF),
 )
@@ -174,6 +182,10 @@ val DarkSemanticColors = AppSemanticColors(
     priorityLowInk = SemanticIncomeDark,
     priorityLowContainer = Color(0xFF1B3A20),
     onPriorityLowContainer = Color(0xFFC8E6C9),
+    priorityBlueInk = Color(0xFF9CC7FF),
+    priorityBlueContainer = Color(0xFF17334F),
+    priorityTealInk = Color(0xFF73D9CC),
+    priorityTealContainer = Color(0xFF153E39),
     unknownCategory = Color(0xFF616161),
     onUnknownCategory = Color(0xFFFFFFFF),
 )
@@ -186,10 +198,9 @@ val LocalAppColors = staticCompositionLocalOf { LightSemanticColors }
 /**
  * 表面色 —— 与语义色分开的第二组 token。
  *
- * 为什么要单独一组：Material 3 的 surface / surfaceVariant 是**冷调**的
- * （#FAFBFF / #E0E2EC），而本次方案用的是**暖白**分层（#F7F6F3 卡片底 /
- * #ECE9E3 分隔线）。硬改 surfaceVariant 会波及全 App 几十处调用点，
- * 所以这里另开一组，只给需要暖白分层的新组件用。
+ * 为什么要单独一组：surface / surfaceVariant 负责 Material 组件的底色层级，
+ * 这里提供较低饱和度的纸面底、分隔线和轨道色。页面布局和语义含义不变，
+ * 只让卡片、分隔线、进度轨道等共享控件使用这一层。
  *
  * - [paper] 卡片底 —— 托住「今天最重要的那张卡」
  * - [divider] 分隔线 —— 行与行之间
@@ -204,17 +215,17 @@ data class AppSurfaceColors(
 )
 
 val LightSurfaceColors = AppSurfaceColors(
-    paper = Color(0xFFF7F6F3),
-    divider = Color(0xFFECE9E3),
-    dividerSoft = Color(0xFFF2F0EB),
-    barTrack = Color(0xFFEDEAE3),
+    paper = Color(0xFFF2F5FB),
+    divider = Color(0xFFE1E7F1),
+    dividerSoft = Color(0xFFEDF1F7),
+    barTrack = Color(0xFFE8EDF5),
 )
 
 val DarkSurfaceColors = AppSurfaceColors(
-    paper = Color(0xFF232120),
-    divider = Color(0xFF393734),
-    dividerSoft = Color(0xFF2E2C2A),
-    barTrack = Color(0xFF33312E),
+    paper = Color(0xFF1D2432),
+    divider = Color(0xFF303A4D),
+    dividerSoft = Color(0xFF262F40),
+    barTrack = Color(0xFF2B3548),
 )
 
 /** 表面色的读取入口。由 [PersonalAssistantTheme] 注入，深浅各一套。 */

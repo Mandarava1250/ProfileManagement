@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
+import com.example.personalassistant.core.ui.theme.AppSpacing
 
 /**
  * 下划线标签页 —— Phase 26 方案的切换控件。
@@ -43,7 +44,7 @@ fun UnderlineTabs(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        Row(modifier = Modifier.padding(horizontal = 20.dp)) {
+        Row(modifier = Modifier.padding(horizontal = AppSpacing.lg)) {
             tabs.forEachIndexed { index, title ->
                 val selected = index == selectedIndex
                 Column(
@@ -70,7 +71,7 @@ fun UnderlineTabs(
                         },
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AppSpacing.xs))
                     // 每个标签都留一条 2dp 槽位，未选中的是透明的 ——
                     // 这样切换时下划线不会让整排标签的基线跳一下
                     Box(
@@ -83,7 +84,7 @@ fun UnderlineTabs(
                     )
                 }
                 if (index != tabs.lastIndex) {
-                    Spacer(Modifier.width(20.dp))
+                    Spacer(Modifier.width(AppSpacing.lg))
                 }
             }
         }

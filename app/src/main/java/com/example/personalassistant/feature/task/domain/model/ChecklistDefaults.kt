@@ -21,7 +21,7 @@ data class ChecklistDefaults(
     val defaultListId: Long? = null,
 
     /** 默认优先级。 */
-    val defaultPriority: TaskPriority = TaskPriority.MEDIUM,
+    val defaultPriority: TaskPriority = TaskPriority.NONE,
 
     /**
      * 默认提醒：截止前多少分钟提醒。
@@ -34,6 +34,6 @@ data class ChecklistDefaults(
     /** 默认值是否跟「什么都不设」等价 —— 用于 UI 上省掉一次保存。 */
     val isPristine: Boolean
         get() = defaultListId == null &&
-            defaultPriority == TaskPriority.MEDIUM &&
+            defaultPriority == TaskPriority.NONE &&
             defaultReminderMinutesBefore == null
 }

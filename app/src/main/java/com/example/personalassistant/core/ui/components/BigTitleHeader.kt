@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.AppBigTitle
 import com.example.personalassistant.core.ui.theme.AppPageSubtitle
 
@@ -43,7 +43,14 @@ fun BigTitleHeader(
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
+    Column(
+        modifier = modifier.padding(
+            start = AppSpacing.lg,
+            end = AppSpacing.lg,
+            top = AppSpacing.md,
+            bottom = AppSpacing.sm,
+        ),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             navigationIcon?.invoke()
             Column(modifier = Modifier.weight(1f)) {
@@ -63,7 +70,7 @@ fun BigTitleHeader(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = AppSpacing.xxs),
                         )
                     }
                 }

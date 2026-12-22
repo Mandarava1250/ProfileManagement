@@ -76,7 +76,7 @@ class FilterExpressionTest {
 
     @Test
     fun `ByQuadrant delegates to ObserveTasksByQuadrantUseCase classifyOne`() {
-        val p1 = task(id = 1L, dueDate = todayEnd - 1, priority = TaskPriority.HIGH)
+        val p1 = task(id = 1L, dueDate = todayEnd - 1, priority = TaskPriority.URGENT_IMPORTANT)
         assertTrue(FilterExpression.ByQuadrant(TaskQuadrant.P1).matches(p1, todayEnd, tagIndex))
         assertFalse(FilterExpression.ByQuadrant(TaskQuadrant.P2).matches(p1, todayEnd, tagIndex))
     }

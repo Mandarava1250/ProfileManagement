@@ -19,18 +19,22 @@ data class CalendarDayCell(
     val isToday: Boolean,
     val eventCount: Int = 0,
     val taskCount: Int = 0,
+    val completedTaskCount: Int = 0,
     val courseCount: Int = 0,
     /**
      * Phase 24B：当日有打卡记录的习惯数
      */
     val habitCount: Int = 0,
+    /** 月视图日期格展示的事项预览。 */
+    val items: List<CalendarMonthItem> = emptyList(),
 ) {
     /** 该日是否有任意内容（用于决定是否画 dot） */
     val hasAny: Boolean
-        get() = eventCount > 0 || taskCount > 0 || courseCount > 0 || habitCount > 0
+        get() = eventCount > 0 || taskCount > 0 || completedTaskCount > 0 || courseCount > 0 || habitCount > 0
 
     /** 总计数（用于决定 badge 颜色优先级） */
-    val totalCount: Int get() = eventCount + taskCount + courseCount + habitCount
+    val totalCount: Int get() = eventCount + taskCount + completedTaskCount + courseCount + habitCount
+    val totalTaskCount: Int get() = taskCount + completedTaskCount
 
     /** 是否有事件（用于单独画 event dot） */
     val hasEvents: Boolean get() = eventCount > 0

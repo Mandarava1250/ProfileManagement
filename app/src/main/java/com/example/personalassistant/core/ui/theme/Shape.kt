@@ -15,11 +15,11 @@ import androidx.compose.ui.unit.dp
  * 自绘组件走 AppRadii，两边不会出现「同一个东西两种圆角」。
  */
 val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(AppRadii.chip),
+    small = RoundedCornerShape(AppRadii.input),
+    medium = RoundedCornerShape(AppRadii.card),
+    large = RoundedCornerShape(AppRadii.card),
+    extraLarge = RoundedCornerShape(AppRadii.hero)
 )
 
 /**
@@ -29,4 +29,4 @@ val AppShapes = Shapes(
  * 而 [AppRadii.card]（20dp）有 11 个既有调用点，直接改会波及本次范围之外的页面。
  * 所以卡片圆角单独走这个常量，本次涉及的四模块显式传它。
  */
-val AppShapeCard14 = RoundedCornerShape(14.dp)
+val AppShapeCard14 = RoundedCornerShape(AppRadii.card14)

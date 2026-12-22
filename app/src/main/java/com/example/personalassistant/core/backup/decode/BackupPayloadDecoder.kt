@@ -98,5 +98,7 @@ object BackupPayloadDecoder {
         tableBytes: Map<String, ByteArray>,
         json: Json,
         formatVersion: Int?,
-    ): Map<String, ByteArray> = LegacyMoneyDecoder.rewrite(tableBytes, json, formatVersion)
+    ): Map<String, ByteArray> = LegacyTaskDecoder.rewrite(
+        LegacyMoneyDecoder.rewrite(tableBytes, json, formatVersion), json, formatVersion,
+    )
 }

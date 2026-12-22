@@ -282,7 +282,7 @@ private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
 
 /** 预设主题色：第一个是品牌默认蓝 */
 private val PRESET_PRIMARY_COLORS = listOf(
-    Color(0xFF0B57D0), // 默认蓝
+    com.example.personalassistant.core.ui.theme.PrimaryLight, // 默认时钟蓝
     Color(0xFF3F51B5), // 靛
     Color(0xFF00838F), // 青
     Color(0xFF2E7D32), // 翠绿

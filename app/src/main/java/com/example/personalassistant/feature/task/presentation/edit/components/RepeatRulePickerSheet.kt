@@ -1,6 +1,5 @@
 package com.example.personalassistant.feature.task.presentation.edit.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,12 +9,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,198 +31,209 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
+import com.example.personalassistant.feature.task.domain.model.RepeatType
 import java.time.DayOfWeek
-import java.time.format.TextStyle
-import java.util.Locale
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
- * 重复规则选择 BottomSheet
- *
- * - 顶部：6 个基础选项（不重复 / 每天 / 每周 / 每月 / 每年 / 自定义）
- * - 选中「自定义」：展开 WeekdayChips 让用户多选
- * - onConfirm：只在选了非 None 时才回调；选 None 时只关闭 sheet（不提交也可）
- * - onDismiss：关闭 sheet 不确认
- *
- * 设计说明：RepeatRule 内部用 sealed class，UI 只需把 RepeatRule 整体作为状态，
- * 切换基础选项会构造新对象，customDays 通过本地状态累积。
+ * 重复规则入口只展示常用周期；自定义规则进入下一页，集中设置间隔、星期和结束方式。
+ * 两步流程避免把全部高级字段堆在首次打开的面板上。
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RepeatRulePickerSheet(
     current: RepeatRule,
+    anchorDate: LocalDate,
     onConfirm: (RepeatRule) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var editingCustom by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    // 工作副本：用户选择基础类型时更新
-    var workingRule by remember { mutableStateOf(current) }
-    // customWeekdays 选集：当 workingRule 是 CustomWeekdays 时使用
-    var customDays by remember {
-        mutableStateOf(
-            (current as? RepeatRule.CustomWeekdays)?.days ?: emptySet()
-        )
-    }
-
-    ModalBottomSheet(
-        sheetState = sheetState,
-        onDismissRequest = onDismiss,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-        ) {
-            Text(
-                text = "重复规则",
-                style = MaterialTheme.typography.titleMedium,
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        if (editingCustom) {
+            CustomRepeatEditor(
+                current = current,
+                anchorDate = anchorDate,
+                onConfirm = onConfirm,
+                onBack = { editingCustom = false },
             )
-            Spacer(Modifier.height(16.dp))
-
-            // 基础选项列表
-            BaseOptionRow(
-                label = "不重复",
-                selected = workingRule is RepeatRule.None,
-                onClick = { workingRule = RepeatRule.None },
-            )
-            BaseOptionRow(
-                label = "每天",
-                selected = workingRule is RepeatRule.Daily,
-                onClick = { workingRule = RepeatRule.Daily },
-            )
-            BaseOptionRow(
-                label = "每周",
-                selected = workingRule is RepeatRule.Weekly,
-                onClick = { workingRule = RepeatRule.Weekly },
-            )
-            BaseOptionRow(
-                label = "每月",
-                selected = workingRule is RepeatRule.Monthly,
-                onClick = { workingRule = RepeatRule.Monthly },
-            )
-            BaseOptionRow(
-                label = "每年",
-                selected = workingRule is RepeatRule.Yearly,
-                onClick = { workingRule = RepeatRule.Yearly },
-            )
-            BaseOptionRow(
-                label = if (customDays.isEmpty()) "自定义（请选择星期）"
-                else "自定义（${customDays.size} 天）",
-                selected = workingRule is RepeatRule.CustomWeekdays,
-                onClick = {
-                    // 切换到 Custom：把当前选集包成 RepeatRule
-                    workingRule = if (customDays.isEmpty()) {
-                        // 暂时给个空标记，等用户选 chip 后再补
-                        RepeatRule.CustomWeekdays(setOf(DayOfWeek.MONDAY))
-                    } else {
-                        RepeatRule.CustomWeekdays(customDays)
-                    }
-                },
-            )
-
-            // 当 Custom 被选时显示 WeekdayChips
-            if (workingRule is RepeatRule.CustomWeekdays || customDays.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    text = "选择星期几",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(12.dp))
-                WeekdayChips(
-                    selected = customDays,
-                    onToggle = { day ->
-                        customDays = if (day in customDays) {
-                            customDays - day
-                        } else {
-                            customDays + day
-                        }
-                        if (customDays.isNotEmpty()) {
-                            workingRule = RepeatRule.CustomWeekdays(customDays)
-                        }
-                    },
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // 确认按钮（Custom 模式下空选时禁用）
-            val canConfirm = when {
-                workingRule is RepeatRule.CustomWeekdays -> customDays.isNotEmpty()
-                else -> true
-            }
-            androidx.compose.material3.Button(
-                onClick = {
-                    if (canConfirm) onConfirm(workingRule)
-                },
-                enabled = canConfirm,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("确定")
-            }
-
-            Spacer(Modifier.height(16.dp))
+        } else {
+            RepeatPresetList(current = current, onConfirm = onConfirm, onCustom = { editingCustom = true })
         }
     }
 }
 
 @Composable
-private fun BaseOptionRow(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun RepeatPresetList(
+    current: RepeatRule,
+    onConfirm: (RepeatRule) -> Unit,
+    onCustom: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-    ) {
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant
-                ),
-        )
-        Spacer(Modifier.padding(horizontal = 12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        )
+    Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md)) {
+        Text("重复", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(AppSpacing.sm))
+        PresetRow("无", current.frequency == RepeatType.NONE) { onConfirm(RepeatRule.None) }
+        PresetRow("每天") { onConfirm(RepeatRule.Daily) }
+        PresetRow("每周（${weekDayLabel(current.days.firstOrNull() ?: LocalDate.now().dayOfWeek)}）") {
+            onConfirm(RepeatRule.Weekly)
+        }
+        PresetRow("每月（${LocalDate.now().dayOfMonth}日）") { onConfirm(RepeatRule.Monthly) }
+        PresetRow("每年（${LocalDate.now().monthValue}月${LocalDate.now().dayOfMonth}日）") {
+            onConfirm(RepeatRule.Yearly)
+        }
+        HorizontalDivider(Modifier.padding(vertical = AppSpacing.sm))
+        PresetRow("自定义重复", current.frequency != RepeatType.NONE && current.interval > 1, onCustom)
     }
 }
 
-/**
- * 一周七天 chip，单选/多选由 selected 决定。
- */
+@Composable
+private fun PresetRow(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        if (selected) Text("✓", color = MaterialTheme.colorScheme.primary)
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun WeekdayChips(
-    selected: Set<DayOfWeek>,
-    onToggle: (DayOfWeek) -> Unit,
+private fun CustomRepeatEditor(
+    current: RepeatRule,
+    anchorDate: LocalDate,
+    onConfirm: (RepeatRule) -> Unit,
+    onBack: () -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    var frequency by remember { mutableStateOf(if (current.frequency == RepeatType.NONE) RepeatType.DAILY else current.frequency) }
+    var interval by remember { mutableStateOf(current.interval.toString()) }
+    var days by remember { mutableStateOf(current.days.ifEmpty { setOf(anchorDate.dayOfWeek) }) }
+    var endDate by remember { mutableStateOf(current.endDate) }
+    var count by remember { mutableStateOf(current.count?.toString().orEmpty()) }
+    var endMode by remember { mutableStateOf(if (current.endDate != null) 1 else if (current.count != null) 2 else 0) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val parsedInterval = interval.toIntOrNull()?.takeIf { it in 1..999 }
+    val parsedCount = if (endMode == 2) count.toIntOrNull()?.takeIf { it in 1..999 } else null
+    val valid = parsedInterval != null && (frequency != RepeatType.WEEKLY || days.isNotEmpty()) &&
+        (endMode != 2 || parsedCount != null)
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md)
+            .verticalScroll(rememberScrollState()),
     ) {
-        DayOfWeek.entries.forEach { day ->
-            val isSelected = day in selected
-            androidx.compose.material3.FilterChip(
-                selected = isSelected,
-                onClick = { onToggle(day) },
-                label = {
-                    Text(day.getDisplayName(TextStyle.SHORT, Locale.CHINA))
-                },
+        TextButton(onClick = onBack) { Text("‹ 自定义重复") }
+        Text("周期", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
+            Frequency.entries.forEach { item ->
+                FilterChip(
+                    selected = frequency == item.type,
+                    onClick = { frequency = item.type },
+                    label = { Text(item.label) },
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("每", style = MaterialTheme.typography.bodyLarge)
+            OutlinedTextField(
+                value = interval,
+                onValueChange = { value -> interval = value.filter(Char::isDigit).take(3) },
+                singleLine = true,
+                isError = parsedInterval == null,
+                modifier = Modifier.padding(horizontal = AppSpacing.xs).weight(1f),
+            )
+            Text(when (frequency) {
+                RepeatType.DAILY -> "天"
+                RepeatType.WEEKLY -> "周"
+                RepeatType.MONTHLY -> "个月"
+                RepeatType.YEARLY -> "年"
+                RepeatType.NONE -> ""
+            })
+        }
+        if (frequency == RepeatType.WEEKLY) {
+            Text("星期", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DayOfWeek.entries.forEach { day ->
+                    FilterChip(
+                        selected = day in days,
+                        onClick = { days = if (day in days) days - day else days + day },
+                        label = { Text(weekDayLabel(day)) },
+                    )
+                }
+            }
+        }
+        Text("结束", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
+            FilterChip(endMode == 0, { endMode = 0 }, { Text("永不") })
+            FilterChip(endMode == 1, { endMode = 1 }, { Text("日期") })
+            FilterChip(endMode == 2, { endMode = 2 }, { Text("次数") })
+        }
+        when (endMode) {
+            1 -> TextButton(onClick = { showDatePicker = true }) {
+                Text(endDate?.let { "结束日期 $it" } ?: "选择结束日期")
+            }
+            2 -> OutlinedTextField(
+                value = count,
+                onValueChange = { value -> count = value.filter(Char::isDigit).take(3) },
+                label = { Text("总次数（包含首次）") },
+                singleLine = true,
+                isError = parsedCount == null,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+        Spacer(Modifier.height(AppSpacing.md))
+        Button(
+            onClick = {
+                onConfirm(
+                    RepeatRule(
+                        frequency = frequency,
+                        interval = parsedInterval ?: 1,
+                        days = if (frequency == RepeatType.WEEKLY) days else emptySet(),
+                        endDate = if (endMode == 1) endDate else null,
+                        count = parsedCount,
+                    ),
+                )
+            },
+            enabled = valid,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("确定") }
+        Spacer(Modifier.height(16.dp))
     }
+    if (showDatePicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = (endDate ?: anchorDate).atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    endDate = state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate() }
+                    showDatePicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("取消") } },
+        ) { DatePicker(state = state) }
+    }
+}
+
+private enum class Frequency(val type: RepeatType, val label: String) {
+    DAILY(RepeatType.DAILY, "天"),
+    WEEKLY(RepeatType.WEEKLY, "周"),
+    MONTHLY(RepeatType.MONTHLY, "月"),
+    YEARLY(RepeatType.YEARLY, "年"),
+}
+
+private fun weekDayLabel(day: DayOfWeek): String = when (day) {
+    DayOfWeek.MONDAY -> "周一"
+    DayOfWeek.TUESDAY -> "周二"
+    DayOfWeek.WEDNESDAY -> "周三"
+    DayOfWeek.THURSDAY -> "周四"
+    DayOfWeek.FRIDAY -> "周五"
+    DayOfWeek.SATURDAY -> "周六"
+    DayOfWeek.SUNDAY -> "周日"
 }

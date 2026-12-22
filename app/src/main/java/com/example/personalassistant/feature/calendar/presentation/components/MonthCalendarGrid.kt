@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.feature.calendar.domain.model.CalendarDayCell
+import com.example.personalassistant.feature.calendar.domain.model.CalendarMonthItem
 import com.example.personalassistant.feature.calendar.presentation.CalendarUiState
 
 /** 顶部周标题（周一 ~ 周日）—— 固定内容，提成文件级常量，别每次重组都新建 List */
@@ -40,6 +41,7 @@ fun MonthCalendarGrid(
     onDateClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     lunarLabels: Map<Long, CalendarUiState.LunarCellLabel> = emptyMap(),
+    onItemClick: (date: Long, item: CalendarMonthItem) -> Unit = { _, _ -> },
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         // 顶部周标题
@@ -58,7 +60,6 @@ fun MonthCalendarGrid(
                 )
             }
         }
-
         // 6×7 网格
         //
         // Phase 14 修崩溃：LazyVerticalGrid 不能放进 Column(Modifier.verticalScroll()) ——
@@ -78,6 +79,7 @@ fun MonthCalendarGrid(
                     onClick = onDateClick,
                     lunarLabel = label?.text,
                     isLunarFestival = label?.isFestival == true,
+                    onItemClick = { item -> onItemClick(cell.date, item) },
                 )
             }
         }

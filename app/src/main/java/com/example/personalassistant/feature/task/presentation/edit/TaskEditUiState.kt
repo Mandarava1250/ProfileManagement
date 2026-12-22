@@ -59,7 +59,7 @@ data class TaskEditUiState(
      */
     val parsedInput: ParsedQuickInput = ParsedQuickInput(title = "", dueDate = null, sourceText = ""),
     val description: String = "",
-    val priority: TaskPriority = TaskPriority.MEDIUM,
+    val priority: TaskPriority = TaskPriority.NONE,
     val dueDate: Long? = null,
     val subTasks: List<Task> = emptyList(),
     val newSubTaskInput: String = "",
@@ -108,6 +108,9 @@ data class TaskEditUiState(
     /** 日程终点（绝对毫秒时间戳） */
     val endAt: Long? = null,
 
+    /** 用户是否单独设置过结束时间；false 时结束时间跟随开始时间。 */
+    val hasCustomEndTime: Boolean = false,
+
     /** 是否显示开始时间 picker */
     val showStartPicker: Boolean = false,
 
@@ -115,8 +118,18 @@ data class TaskEditUiState(
     val showEndPicker: Boolean = false,
     /** 重复规则 */
     val repeatRule: RepeatRule = RepeatRule.None,
+    /** 首次设定重复时记录的日期锚点，用于月末和闰年不漂移。 */
+    val repeatAnchorDate: String? = null,
     /** 提醒时间戳（null = 未设置） */
     val reminderTime: Long? = null,
+    /** 相对任务时间提前提醒的分钟数；null 表示固定时间提醒。 */
+    val reminderOffsetMinutes: Int? = null,
+    /** 相对提醒是否以结束时间为基准。 */
+    val reminderAtEnd: Boolean = false,
+    /** 是否持续提醒直到任务完成。 */
+    val persistentReminder: Boolean = false,
+    /** 最近使用过的提醒提前分钟数（最多 3 条）。 */
+    val recentReminderOffsets: List<Int> = emptyList(),
     /** 是否显示重复规则选择 sheet */
     val showRepeatRuleSheet: Boolean = false,
     /** 是否显示分类选择 sheet */
@@ -157,7 +170,17 @@ data class TaskEditUiState(
         get() = dueDate?.let { formatDueDateLabel(it) } ?: "未设置"
 
     val reminderLabel: String
-        get() = reminderTime?.let { formatReminderLabel(it) } ?: "未设置"
+        get() {
+            val base = reminderOffsetMinutes?.let { offset ->
+                if (reminderAtEnd) {
+                    if (offset == 0) "结束时" else "结束前 " + formatReminderOffset(offset).removePrefix("提前")
+                } else {
+                    formatReminderOffset(offset)
+                }
+            } ?: reminderTime?.let { formatReminderLabel(it) }
+                ?: return "未设置"
+            return if (persistentReminder) "$base · 持续" else base
+        }
 
     /** 日程起点文案（Phase 33） */
     val startAtLabel: String
@@ -171,14 +194,25 @@ data class TaskEditUiState(
     val hasTimeRange: Boolean
         get() = startAt != null && endAt != null
 
+    /** 日期与时间属性行的展示文案；未选日期时只显示“未设置”。 */
+    val dateTimeLabel: String
+        get() = when {
+            dueDate == null -> "未设置"
+            hasTimeRange -> "${dueDateLabel} · ${startAtLabel}–${endAtLabel}"
+            else -> dueDateLabel
+        }
+
     val repeatRuleLabel: String
-        get() = when (repeatRule) {
-            RepeatRule.None -> "不重复"
-            RepeatRule.Daily -> "每天"
-            RepeatRule.Weekly -> "每周"
-            RepeatRule.Monthly -> "每月"
-            RepeatRule.Yearly -> "每年"
-            is RepeatRule.CustomWeekdays -> "自定义（${repeatRule.days.size} 天）"
+        get() = when (repeatRule.frequency) {
+            com.example.personalassistant.feature.task.domain.model.RepeatType.NONE -> "不重复"
+            com.example.personalassistant.feature.task.domain.model.RepeatType.DAILY -> if (repeatRule.interval == 1) "每天" else "每 ${repeatRule.interval} 天"
+            com.example.personalassistant.feature.task.domain.model.RepeatType.WEEKLY -> if (repeatRule.interval == 1) "每周${if (repeatRule.days.isNotEmpty()) "（${repeatRule.days.sortedBy { it.value }.joinToString("、") { day -> weekDayLabel(day) }}）" else ""}" else "每 ${repeatRule.interval} 周"
+            com.example.personalassistant.feature.task.domain.model.RepeatType.MONTHLY -> if (repeatRule.interval == 1) "每月" else "每 ${repeatRule.interval} 个月"
+            com.example.personalassistant.feature.task.domain.model.RepeatType.YEARLY -> if (repeatRule.interval == 1) "每年" else "每 ${repeatRule.interval} 年"
+        } + when {
+            repeatRule.endDate != null -> "，至 ${repeatRule.endDate}"
+            repeatRule.count != null -> "，共 ${repeatRule.count} 次"
+            else -> ""
         }
 
     /**
@@ -200,7 +234,17 @@ data class TaskEditUiState(
      * 但默认值 SKIP 仍会落库 —— 编辑老任务保留兼容。
      */
     val isHolidayStrategyEnabled: Boolean
-        get() = repeatRule != RepeatRule.None
+        get() = repeatRule.frequency != com.example.personalassistant.feature.task.domain.model.RepeatType.NONE
+}
+
+private fun weekDayLabel(day: java.time.DayOfWeek): String = when (day) {
+    java.time.DayOfWeek.MONDAY -> "周一"
+    java.time.DayOfWeek.TUESDAY -> "周二"
+    java.time.DayOfWeek.WEDNESDAY -> "周三"
+    java.time.DayOfWeek.THURSDAY -> "周四"
+    java.time.DayOfWeek.FRIDAY -> "周五"
+    java.time.DayOfWeek.SATURDAY -> "周六"
+    java.time.DayOfWeek.SUNDAY -> "周日"
 }
 
 /** 一天的毫秒数 —— 用来判断一个时间戳是不是「正好在 UTC 零点」 */
@@ -251,4 +295,17 @@ private fun formatReminderLabel(millis: Long): String {
     return "${dateTime.monthValue}/${dateTime.dayOfMonth} " +
         "${dateTime.hour.toString().padStart(2, '0')}:" +
         "${dateTime.minute.toString().padStart(2, '0')}"
+}
+
+private fun formatReminderOffset(minutes: Int): String {
+    if (minutes == 0) return "准时"
+    val days = minutes / 1440
+    val hours = (minutes % 1440) / 60
+    val mins = minutes % 60
+    val parts = buildList {
+        if (days > 0) add("${days}天")
+        if (hours > 0) add("${hours}小时")
+        if (mins > 0) add("${mins}分钟")
+    }
+    return "提前" + parts.joinToString(" ")
 }

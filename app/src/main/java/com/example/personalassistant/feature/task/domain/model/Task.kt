@@ -13,10 +13,16 @@ data class Task(
     val title: String,
     val description: String? = null,
     val dueDate: Long? = null,
-    val priority: TaskPriority = TaskPriority.MEDIUM,
+    val priority: TaskPriority = TaskPriority.NONE,
     val isCompleted: Boolean = false,
     val category: String? = null,
     val reminderTime: Long? = null,
+    /** 相对任务时间的提前提醒分钟数；null 表示使用固定 reminderTime。 */
+    val reminderOffsetMinutes: Int? = null,
+    /** 提前提醒是否以结束时间为基准；false 时以开始时间（其次截止时间）为基准。 */
+    val reminderAtEnd: Boolean = false,
+    /** 持续提醒：触发后每 5 分钟重复，直到任务完成或提醒被清除。 */
+    val persistentReminder: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val repeatType: RepeatType = RepeatType.NONE,
@@ -28,6 +34,18 @@ data class Task(
      * - 当业务层读出 RepeatRule 时，会从 repeatType + repeatDays 还原为 RepeatRule 对象
      */
     val repeatDays: String? = null,
+
+    /** 自定义间隔（天 / 周 / 月 / 年），旧任务默认 1。 */
+    val repeatInterval: Int = 1,
+
+    /** 重复规则的日期锚点；月末与闰年按它计算，避免日期漂移。 */
+    val repeatAnchorDate: String? = null,
+
+    /** 排除已经完成的首条后，还剩多少条待生成实例。 */
+    val repeatRemainingCount: Int? = null,
+
+    /** 已生成实例数，用于旧任务剩余次数的兜底与统计。 */
+    val repeatGeneratedCount: Int = 0,
 
     /**
      * Phase 6a：用户拖拽手动排序权重。
@@ -74,6 +92,9 @@ data class Task(
 
     /** 时间段终点（绝对毫秒时间戳）。 */
     val endAt: Long? = null,
+
+    /** 是否为用户单独设置过的结束时间；false 时跟随开始时间。 */
+    val hasCustomEndTime: Boolean = false,
 
     /** 完成时间（绝对毫秒时间戳）。null = 未完成。 */
     val completedAt: Long? = null,

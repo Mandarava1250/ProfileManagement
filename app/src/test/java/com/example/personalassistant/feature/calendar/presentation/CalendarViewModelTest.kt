@@ -367,6 +367,46 @@ class CalendarViewModelTest {
         assertTrue(state.monthCells.all { it.eventCount == 0 && it.taskCount == 0 && it.courseCount == 0 })
     }
 
+    @Test
+    fun `monthCells map completed task progress`() = runTest(testDispatcher) {
+        val zone = java.time.ZoneId.systemDefault()
+        val date = java.time.LocalDate.of(2024, 5, 1)
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+        val cells = CalendarViewModel.generateMonthCells(
+            yearMonth = "2024-05",
+            summary = mapOf(date to DaySummary(
+                date = date,
+                taskCount = 2,
+                completedTaskCount = 1,
+            )),
+            today = 0L,
+        )
+        val day = cells.first { it.date == date }
+        assertEquals(1, day.completedTaskCount)
+        assertEquals(3, day.totalTaskCount)
+    }
+
+      @Test
+      fun `monthCells carry item previews`() = runTest(testDispatcher) {
+          val zone = java.time.ZoneId.systemDefault()
+          val date = java.time.LocalDate.of(2024, 5, 1)
+              .atStartOfDay(zone).toInstant().toEpochMilli()
+          val items = listOf(
+              com.example.personalassistant.feature.calendar.domain.model.CalendarMonthItem(
+                  sourceId = 1L,
+                  title = "买牛奶",
+                  kind = com.example.personalassistant.feature.calendar.domain.model.CalendarMonthItemKind.TASK,
+              ),
+          )
+          val cells = CalendarViewModel.generateMonthCells(
+              yearMonth = "2024-05",
+              summary = mapOf(date to DaySummary(date = date, taskCount = 1, items = items)),
+              today = 0L,
+          )
+          val day = cells.first { it.date == date }
+          assertEquals(items, day.items)
+      }
+
     // ===== 选中日期 =====
 
     @Test

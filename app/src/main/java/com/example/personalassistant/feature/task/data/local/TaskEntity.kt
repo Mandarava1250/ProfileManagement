@@ -103,6 +103,15 @@ data class TaskEntity(
     /** 提醒时间（毫秒时间戳，可选）*/
     @ColumnInfo(name = "reminderTime")
     val reminderTime: Long? = null,
+    /** 相对任务时间提前提醒的分钟数；null 表示固定时间提醒。 */
+    @ColumnInfo(name = "reminderOffsetMinutes")
+    val reminderOffsetMinutes: Int? = null,
+    /** 相对提醒是否以结束时间为基准。 */
+    @ColumnInfo(name = "reminderAtEnd", defaultValue = "0")
+    val reminderAtEnd: Boolean = false,
+    /** 持续提醒开关。 */
+    @ColumnInfo(name = "persistentReminder", defaultValue = "0")
+    val persistentReminder: Boolean = false,
 
     @ColumnInfo(name = "createdAt")
     val createdAt: Long = System.currentTimeMillis(),
@@ -121,6 +130,18 @@ data class TaskEntity(
     /** Phase 4b：自定义星期几字符串（逗号分隔 DayOfWeek.name），例如 "MONDAY,WEDNESDAY,FRIDAY"。null = 无自定义 */
     @ColumnInfo(name = "repeatDays")
     val repeatDays: String? = null,
+
+    @ColumnInfo(name = "repeatInterval", defaultValue = "1")
+    val repeatInterval: Int = 1,
+
+    @ColumnInfo(name = "repeatAnchorDate")
+    val repeatAnchorDate: String? = null,
+
+    @ColumnInfo(name = "repeatRemainingCount")
+    val repeatRemainingCount: Int? = null,
+
+    @ColumnInfo(name = "repeatGeneratedCount", defaultValue = "0")
+    val repeatGeneratedCount: Int = 0,
 
     /**
      * Phase 6a：用户拖拽手动排序权重。
@@ -186,6 +207,9 @@ data class TaskEntity(
     /** 时间段终点（绝对毫秒时间戳）。 */
     @ColumnInfo(name = "endAt")
     val endAt: Long? = null,
+
+    @ColumnInfo(name = "hasCustomEndTime", defaultValue = "0")
+    val hasCustomEndTime: Boolean = false,
 
     /** 完成时间（绝对毫秒时间戳）。null = 未完成。完成率统计要用。 */
     @ColumnInfo(name = "completedAt")

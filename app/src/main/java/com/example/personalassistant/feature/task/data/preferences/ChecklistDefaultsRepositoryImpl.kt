@@ -31,7 +31,7 @@ class ChecklistDefaultsRepositoryImpl @Inject constructor(
                 defaultListId = prefs[KEY_DEFAULT_LIST_ID],
                 defaultPriority = prefs[KEY_DEFAULT_PRIORITY]
                     ?.let { name -> TaskPriority.entries.firstOrNull { it.name == name } }
-                    ?: TaskPriority.MEDIUM,
+                    ?: TaskPriority.NONE,
                 defaultReminderMinutesBefore = prefs[KEY_DEFAULT_REMINDER_MINUTES],
             )
         }

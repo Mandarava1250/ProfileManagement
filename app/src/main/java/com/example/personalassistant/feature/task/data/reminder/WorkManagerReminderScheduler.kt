@@ -6,6 +6,7 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,6 +50,7 @@ class WorkManagerReminderScheduler @Inject constructor(
             .putString(TaskReminderWorker.KEY_TITLE, info.title)
             .putString(TaskReminderWorker.KEY_BODY, info.body)
             .putString(TaskReminderWorker.KEY_TRIGGER_AT, info.triggerAt.toString())
+            .putBoolean(TaskReminderWorker.KEY_PERSISTENT, info.persistent)
             .build()
         val request = OneTimeWorkRequestBuilder<TaskReminderWorker>()
             .setInitialDelay(delay)
@@ -65,6 +67,7 @@ class WorkManagerReminderScheduler @Inject constructor(
 
     override suspend fun cancel(taskId: Long) {
         workManager.cancelUniqueWork(uniqueName(taskId))
+        NotificationHelper.cancel(context, NotificationIdGenerator.forTask(taskId))
         Log.i(TAG, "🟦 [WorkManager] cancelled task=$taskId")
     }
 
@@ -74,7 +77,7 @@ class WorkManagerReminderScheduler @Inject constructor(
     }
 
     companion object {
-        private const val TAG = "TaskReminderWM"
+        internal const val TAG = "TaskReminderWM"
         private const val UNIQUE_PREFIX = "task-reminder-"
         internal fun uniqueName(taskId: Long): String = "$UNIQUE_PREFIX$taskId"
     }

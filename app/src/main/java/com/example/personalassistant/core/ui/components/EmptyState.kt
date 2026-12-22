@@ -48,7 +48,7 @@ fun EmptyState(
         Image(
             painter = painterResource(illustration),
             contentDescription = null,
-            modifier = Modifier.size(112.dp),
+            modifier = Modifier.size(96.dp),
         )
         Spacer(Modifier.height(AppSpacing.md))
         Text(

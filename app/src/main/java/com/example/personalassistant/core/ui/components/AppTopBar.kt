@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.example.personalassistant.core.ui.theme.AppSpacing
+import androidx.compose.foundation.layout.padding
 
 /**
  * 全 App 统一的顶栏 —— Phase 26「秩序 / 留白」方案
@@ -56,7 +58,7 @@ fun AppTopBar(
 
     TopAppBar(
         title = title,
-        modifier = modifier.then(
+        modifier = modifier.padding(horizontal = AppSpacing.xxs).then(
             if (showGradient) {
                 Modifier.background(
                     Brush.horizontalGradient(

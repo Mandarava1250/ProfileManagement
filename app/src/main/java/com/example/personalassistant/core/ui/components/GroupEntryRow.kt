@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
+import com.example.personalassistant.core.ui.theme.AppSpacing
 
 /**
  * 分组入口行 —— Phase 26 方案的「我的」页 / 设置页语言。
@@ -42,12 +43,17 @@ fun GroupEntryRow(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(start = 20.dp, end = 12.dp, top = 15.dp, bottom = 15.dp),
+            .padding(
+                start = AppSpacing.lg,
+                end = AppSpacing.sm,
+                top = AppSpacing.sm,
+                bottom = AppSpacing.sm,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { icon() }
-            Box(modifier = Modifier.width(12.dp))
+            Box(modifier = Modifier.width(AppSpacing.sm))
         }
         Text(
             text = title,

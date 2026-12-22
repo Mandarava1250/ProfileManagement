@@ -86,7 +86,7 @@ fun ChecklistItemEditSheet(
     var title by remember { mutableStateOf(item?.title.orEmpty()) }
     var category by remember { mutableStateOf(item?.category) }
     var dueDate by remember { mutableStateOf(item?.dueDate) }
-    var priority by remember { mutableStateOf(item?.priority ?: TaskPriority.MEDIUM) }
+    var priority by remember { mutableStateOf(item?.priority ?: TaskPriority.NONE) }
     var amountText by remember {
         mutableStateOf(item?.amount?.let { formatAmountNumber(it) }.orEmpty())
     }
@@ -328,6 +328,6 @@ data class ChecklistItemEdit(
     val title: String,
     val category: String? = null,
     val dueDate: Long? = null,
-    val priority: TaskPriority = TaskPriority.MEDIUM,
+    val priority: TaskPriority = TaskPriority.NONE,
     val amount: Double? = null,
 )

@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,9 +36,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.BigTitleHeader
+import com.example.personalassistant.core.ui.components.NewTaskFab
 import com.example.personalassistant.core.ui.components.UnderlineTabs
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.utils.DateUtils
+import com.example.personalassistant.feature.calendar.domain.model.CalendarMonthItemKind
 import com.example.personalassistant.feature.calendar.presentation.CalendarScreenMode
 import com.example.personalassistant.feature.calendar.presentation.CalendarViewModel
 import com.example.personalassistant.feature.calendar.presentation.components.AgendaDay
@@ -51,8 +51,8 @@ import com.example.personalassistant.feature.calendar.presentation.components.Da
 import com.example.personalassistant.feature.calendar.presentation.components.EditEventSheet
 import com.example.personalassistant.feature.calendar.presentation.components.HabitCheckInSheet
 import com.example.personalassistant.feature.calendar.presentation.components.MonthCalendarGrid
+import com.example.personalassistant.feature.calendar.presentation.components.MonthDayDetailSheet
 import com.example.personalassistant.feature.calendar.presentation.components.MonthPickerSheet
-import com.example.personalassistant.feature.calendar.presentation.components.MonthTagList
 import com.example.personalassistant.feature.calendar.presentation.components.TaskTimeRangeSheet
 import com.example.personalassistant.feature.calendar.presentation.components.WeekCalendarView
 import com.example.personalassistant.navigation.Screen
@@ -110,6 +110,7 @@ fun CalendarScreen(
     }
 
     var showMonthPicker by remember { mutableStateOf(false) }
+    var showMonthDetail by remember { mutableStateOf(false) }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showHabitCheckInSheet by remember { mutableStateOf(false) }
 
@@ -218,17 +219,13 @@ fun CalendarScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            // Phase 33：日历不再单独建「事件」——统一走「新建任务」，
-            // 把选中日期带过去；任务填了起止时段就以日程块出现在日历上。
-            FloatingActionButton(
+            NewTaskFab(
                 onClick = {
                     navController.navigate(
                         Screen.EditTask.build(date = selectedDate ?: DateUtils.todayStartMillis())
                     )
-                }
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "新建任务")
-            }
+                },
+            )
         },
     ) { padding ->
         Column(
@@ -268,7 +265,7 @@ fun CalendarScreen(
                 }
 
                 // 周：整页一个滚动条 —— 上半周日历（时间轴跟着一起滚），
-                // 下半整周清单（周一 → 周日七天连着排，显示所有安排与清单）
+                // 只保留周日历，不再在底部重复展示整周日期清单。
                 CalendarScreenMode.WEEK -> {
                     val weekScroll = rememberScrollState()
                     Column(
@@ -284,14 +281,6 @@ fun CalendarScreen(
                             timeGridScrollState = weekScroll,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        AgendaStream(
-                            days = weekAgendaDays,
-                            // 清单跟时间轴共用一个滚动条，所以这里用非惰性版
-                            lazy = false,
-                            onItemClick = { item ->
-                                openAgendaItem(navController, viewModel, weekAgendaDays, item)
-                            },
-                        )
                     }
                 }
 
@@ -300,20 +289,49 @@ fun CalendarScreen(
                     MonthCalendarGrid(
                         cells = uiState.monthCells,
                         selectedDate = selectedDate,
-                        onDateClick = viewModel::onDateClick,
+                        onDateClick = { date ->
+                            viewModel.onDateClick(date)
+                            showMonthDetail = true
+                        },
                         lunarLabels = uiState.monthLunarLabels,
+                        onItemClick = { date, item ->
+                            when (item.kind) {
+                                CalendarMonthItemKind.TASK ->
+                                    navController.navigate(Screen.DetailTask.build(item.sourceId))
+                                CalendarMonthItemKind.COURSE ->
+                                    navController.navigate(Screen.EditCourse.build(item.sourceId))
+                                CalendarMonthItemKind.HABIT -> {
+                                    viewModel.onDateClick(date)
+                                    showHabitCheckInSheet = true
+                                }
+                                CalendarMonthItemKind.EVENT -> {
+                                    viewModel.onDateClick(date)
+                                    showMonthDetail = true
+                                }
+                            }
+                        },
                         modifier = Modifier.weight(1f),
-                    )
-                    MonthTagList(
-                        dayDetail = selectedDayDetail,
-                        modifier = Modifier.padding(horizontal = AppSpacing.md),
-                        onEventClick = { event -> viewModel.startEditEvent(event) },
-                        onTaskClick = { task -> navController.navigate(Screen.DetailTask.build(task.id)) },
-                        onCourseClick = { course -> navController.navigate(Screen.EditCourse.build(course.id)) },
-                        onHabitClick = { showHabitCheckInSheet = true },
                     )
                 }
             }
+        }
+
+        if (showMonthDetail && mode == CalendarScreenMode.MONTH) {
+            MonthDayDetailSheet(
+                detail = selectedDayDetail?.takeIf { it.date == selectedDate },
+                onDismiss = { showMonthDetail = false },
+                onEventClick = { event ->
+                    showMonthDetail = false
+                    viewModel.startEditEvent(event)
+                },
+                onTaskClick = { task -> navController.navigate(Screen.DetailTask.build(task.id)) },
+                onTaskToggle = { task, completed -> viewModel.toggleTask(task, completed) },
+                onCourseClick = { course -> navController.navigate(Screen.EditCourse.build(course.id)) },
+                onHabitClick = {
+                    showMonthDetail = false
+                    showHabitCheckInSheet = true
+                },
+            )
         }
 
         editingState?.let { state ->

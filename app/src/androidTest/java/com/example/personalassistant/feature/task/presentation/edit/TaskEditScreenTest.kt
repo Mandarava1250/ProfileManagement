@@ -21,6 +21,7 @@ import com.example.personalassistant.feature.task.domain.repository.TaskListRepo
 import com.example.personalassistant.feature.task.domain.repository.TaskCategoryRepository
 import com.example.personalassistant.feature.task.domain.repository.TagRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTagUseCase
@@ -37,6 +38,7 @@ import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCateg
 import com.example.personalassistant.feature.task.domain.usecase.UpsertTaskUseCase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
 import org.junit.Test
 
@@ -53,6 +55,11 @@ class TaskEditScreenTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    private object NoopReminderPreferencesRepository : ReminderPreferencesRepository {
+        override fun observeRecentOffsets() = flowOf(emptyList<Int>())
+        override suspend fun recordRecentOffset(minutes: Int) {}
+    }
 
     // ===== No-op 接口实现 =====
 
@@ -175,6 +182,7 @@ class TaskEditScreenTest {
         deleteTask = NoopDeleteTask(),
         scheduleReminder = NoopScheduleReminder(),
         cancelReminder = NoopCancelReminder(),
+        reminderPreferencesRepository = NoopReminderPreferencesRepository,
         notificationPermissionRequester = FakeNotificationPermissionRequester(),
         observeTaskCategories = ObserveTaskCategoriesUseCase(NoopTaskCategoryRepository, NoopTaskRepository),
         observeTaskLists = ObserveTaskListsUseCase(NoopTaskListRepository),

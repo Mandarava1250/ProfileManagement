@@ -186,8 +186,7 @@ class Migration_12_13StatementsTest {
         val entity = TaskEntity(title = "旧行")
         assertEquals(DEFAULT_SUB_TASK_PRIORITY, entity.priority)
         // 3. 域模型语义：1 = 中优先级（TaskPriority.fromDb(1) 必须是 MEDIUM）
-        assertEquals(TaskPriority.MEDIUM.dbValue, DEFAULT_SUB_TASK_PRIORITY)
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(DEFAULT_SUB_TASK_PRIORITY))
+        assertEquals(TaskPriority.URGENT_NOT_IMPORTANT, TaskPriority.fromLegacyDb(DEFAULT_SUB_TASK_PRIORITY))
     }
 
     // ===== 取语句的小工具 =====

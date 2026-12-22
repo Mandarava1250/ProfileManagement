@@ -30,7 +30,8 @@ class GenerateNextOccurrenceUseCase @Inject constructor() {
             Instant.ofEpochMilli(dueMillis).atZone(zone).toLocalDate()
         } ?: return null
 
-        val next = rule.nextOccurrence(currentDate) ?: return null
+        val anchor = task.repeatAnchorDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: currentDate
+        val next = rule.nextOccurrence(currentDate, anchor) ?: return null
 
         // 边界：repeatEndDate 兜底
         task.repeatEndDate?.let { endMillis ->

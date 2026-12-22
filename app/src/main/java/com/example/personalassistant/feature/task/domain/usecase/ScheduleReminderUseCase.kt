@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.domain.usecase
 
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import java.time.LocalDate
@@ -27,7 +28,12 @@ open class ScheduleReminderUseCase @Inject constructor(
     private val isHolidayUseCase: IsHolidayUseCase,
 ) {
     open suspend operator fun invoke(task: Task) {
-        val triggerAt = task.reminderTime ?: return
+        val rawTriggerAt = task.resolveReminderTime() ?: return
+        val triggerAt = if (task.persistentReminder && rawTriggerAt <= System.currentTimeMillis()) {
+            System.currentTimeMillis() + REMINDER_REPEAT_INTERVAL_MILLIS
+        } else {
+            rawTriggerAt
+        }
         val triggerLocalDate = java.time.Instant.ofEpochMilli(triggerAt)
             .atZone(ZoneId.systemDefault()).toLocalDate()
         if (isHolidayUseCase(triggerLocalDate)) {
@@ -43,6 +49,7 @@ open class ScheduleReminderUseCase @Inject constructor(
                 title = task.title,
                 body = task.description.orEmpty(),
                 triggerAt = java.time.Instant.ofEpochMilli(triggerAt),
+                persistent = task.persistentReminder,
             )
         )
     }
@@ -50,4 +57,15 @@ open class ScheduleReminderUseCase @Inject constructor(
     companion object {
         private const val TAG = "TaskReminder"
     }
+}
+
+/** 计算任务最终触发时间；固定提醒优先，相对提醒默认基于开始时间、其次截止时间。 */
+fun Task.resolveReminderTime(): Long? {
+    val offset = reminderOffsetMinutes ?: return reminderTime
+    val base = if (reminderAtEnd) {
+        endAt ?: startAt ?: dueDate
+    } else {
+        startAt ?: dueDate
+    } ?: return null
+    return base - offset * 60_000L
 }

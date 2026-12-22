@@ -322,7 +322,7 @@ class ChecklistViewModelTest {
         assertNull(stored.category)
         assertNull(stored.dueDate)
         assertNull(stored.amount)
-        assertEquals(TaskPriority.MEDIUM, stored.priority)
+        assertEquals(TaskPriority.NONE, stored.priority)
     }
 
     @Test
@@ -610,7 +610,7 @@ class ChecklistViewModelTest {
 
         assertEquals(TaskPriority.URGENT, repo.items.first { it.id == 1L }.priority)
         assertEquals(TaskPriority.URGENT, repo.items.first { it.id == 3L }.priority)
-        assertEquals("没选中的那项不该动", TaskPriority.MEDIUM, repo.items.first { it.id == 2L }.priority)
+        assertEquals("没选中的那项不该动", TaskPriority.NONE, repo.items.first { it.id == 2L }.priority)
         assertTrue("批量操作后退出多选", vm.selectedIds.value.isEmpty())
     }
 
@@ -855,7 +855,7 @@ class ChecklistViewModelTest {
 
         assertEquals(
             "失败的那项不该被改",
-            TaskPriority.MEDIUM,
+            TaskPriority.NONE,
             repo.items.first { it.id == 1L }.priority,
         )
         assertEquals(

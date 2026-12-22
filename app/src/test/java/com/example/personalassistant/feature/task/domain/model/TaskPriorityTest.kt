@@ -28,10 +28,10 @@ class TaskPriorityTest {
 
     @Test
     fun `rank 权重顺序 URGENT_HIGH_MEDIUM_NORMAL_LOW`() {
-        assertTrue(TaskPriority.URGENT.rank > TaskPriority.HIGH.rank)
-        assertTrue(TaskPriority.HIGH.rank > TaskPriority.MEDIUM.rank)
-        assertTrue(TaskPriority.MEDIUM.rank > TaskPriority.NORMAL.rank)
-        assertTrue(TaskPriority.NORMAL.rank > TaskPriority.LOW.rank)
+        assertTrue(TaskPriority.URGENT_IMPORTANT.rank > TaskPriority.NOT_URGENT_IMPORTANT.rank)
+        assertTrue(TaskPriority.NOT_URGENT_IMPORTANT.rank > TaskPriority.URGENT_NOT_IMPORTANT.rank)
+        assertTrue(TaskPriority.URGENT_NOT_IMPORTANT.rank > TaskPriority.NOT_URGENT_NOT_IMPORTANT.rank)
+        assertTrue(TaskPriority.NOT_URGENT_NOT_IMPORTANT.rank > TaskPriority.NONE.rank)
 
         // 5 档 rank 互不相同（防止重复声明）
         val ranks = TaskPriority.entries.map { it.rank }.toSet()
@@ -40,11 +40,11 @@ class TaskPriorityTest {
 
     @Test
     fun `rank 权重数值与设计一致：1_3_5_7_9`() {
-        assertEquals(1, TaskPriority.LOW.rank)
-        assertEquals(3, TaskPriority.NORMAL.rank)
-        assertEquals(5, TaskPriority.MEDIUM.rank)
-        assertEquals(7, TaskPriority.HIGH.rank)
-        assertEquals(9, TaskPriority.URGENT.rank)
+        assertEquals(0, TaskPriority.NONE.rank)
+        assertEquals(1, TaskPriority.NOT_URGENT_NOT_IMPORTANT.rank)
+        assertEquals(3, TaskPriority.URGENT_NOT_IMPORTANT.rank)
+        assertEquals(5, TaskPriority.NOT_URGENT_IMPORTANT.rank)
+        assertEquals(7, TaskPriority.URGENT_IMPORTANT.rank)
     }
 
     @Test
@@ -56,20 +56,19 @@ class TaskPriorityTest {
     }
 
     @Test
-    fun `向后兼容：旧 dbValue 0_1_2 仍映射 LOW_MEDIUM_HIGH 不变`() {
+    fun `旧数据由兼容转换映射到新优先级`() {
         // 这是 Phase 6 之前所有数据的 ord；扩展 5 档后不能改语义
-        assertEquals(TaskPriority.LOW, TaskPriority.fromDb(0))
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(1))
-        assertEquals(TaskPriority.HIGH, TaskPriority.fromDb(2))
-
-        // 新档位
-        assertEquals(TaskPriority.NORMAL, TaskPriority.fromDb(3))
-        assertEquals(TaskPriority.URGENT, TaskPriority.fromDb(4))
+        assertEquals(TaskPriority.NONE, TaskPriority.fromLegacyDb(0))
+        assertEquals(TaskPriority.URGENT_NOT_IMPORTANT, TaskPriority.fromLegacyDb(1))
+        assertEquals(TaskPriority.NOT_URGENT_IMPORTANT, TaskPriority.fromLegacyDb(2))
+        assertEquals(TaskPriority.NOT_URGENT_NOT_IMPORTANT, TaskPriority.fromLegacyDb(3))
+        assertEquals(TaskPriority.URGENT_IMPORTANT, TaskPriority.fromLegacyDb(4))
 
         // 越界 / 负值 → 默认 MEDIUM（保证旧脏数据不崩）
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(-1))
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(99))
-        // 防止 dbValue 与 rank 一一对应错位的隐式假设
-        assertNotEquals(TaskPriority.MEDIUM.dbValue, TaskPriority.NORMAL.rank)
+        assertEquals(TaskPriority.NONE, TaskPriority.fromDb(-1))
+        assertEquals(TaskPriority.NONE, TaskPriority.fromDb(99))
+        // 数据库编码只用于持久化，不能拿来当作排序权重。
+        assertEquals(1, TaskPriority.NONE.dbValue)
+        assertEquals(0, TaskPriority.NONE.rank)
     }
 }

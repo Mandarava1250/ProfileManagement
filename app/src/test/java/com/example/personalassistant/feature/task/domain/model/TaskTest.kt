@@ -19,16 +19,18 @@ class TaskTest {
 
     @Test
     fun `TaskPriority fromDb maps known values`() {
-        assertEquals(TaskPriority.LOW, TaskPriority.fromDb(0))
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(1))
-        assertEquals(TaskPriority.HIGH, TaskPriority.fromDb(2))
+        assertEquals(TaskPriority.NOT_URGENT_NOT_IMPORTANT, TaskPriority.fromDb(0))
+        assertEquals(TaskPriority.NONE, TaskPriority.fromDb(1))
+        assertEquals(TaskPriority.URGENT_NOT_IMPORTANT, TaskPriority.fromDb(3))
+        assertEquals(TaskPriority.NOT_URGENT_IMPORTANT, TaskPriority.fromDb(2))
+        assertEquals(TaskPriority.URGENT_IMPORTANT, TaskPriority.fromDb(4))
     }
 
     @Test
     fun `TaskPriority fromDb falls back to MEDIUM for unknown`() {
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(-1))
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(99))
-        assertEquals(TaskPriority.MEDIUM, TaskPriority.fromDb(Int.MAX_VALUE))
+        assertEquals(TaskPriority.NONE, TaskPriority.fromDb(-1))
+        assertEquals(TaskPriority.NONE, TaskPriority.fromDb(99))
+        assertEquals(TaskPriority.NONE, TaskPriority.fromDb(Int.MAX_VALUE))
     }
 
     @Test
@@ -65,7 +67,7 @@ class TaskTest {
         assertEquals("hello", t.title)
         assertNull(t.description)
         assertNull(t.dueDate)
-        assertEquals(TaskPriority.MEDIUM, t.priority)
+        assertEquals(TaskPriority.NONE, t.priority)
         assertFalse(t.isCompleted)
         assertNull(t.category)
         assertNull(t.reminderTime)

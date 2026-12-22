@@ -432,7 +432,7 @@ class ChecklistViewModel @Inject constructor(
         title: String,
         category: String? = null,
         dueDate: Long? = null,
-        priority: TaskPriority = TaskPriority.MEDIUM,
+        priority: TaskPriority = TaskPriority.NONE,
         amount: Double? = null,
     ) {
         viewModelScope.launch {

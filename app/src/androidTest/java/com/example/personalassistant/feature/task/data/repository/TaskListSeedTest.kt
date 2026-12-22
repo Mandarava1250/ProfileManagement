@@ -108,6 +108,7 @@ class TaskListSeedTest {
             database = db,
             dispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
             generateNextOccurrence = com.example.personalassistant.feature.task.domain.usecase.GenerateNextOccurrenceUseCase(),
+            reminderScheduler = com.example.personalassistant.feature.task.data.reminder.FakeReminderScheduler(),
         )
 
         val id = repository.upsertTask(Task(title = "买牛奶", listId = 1L), emptyList())

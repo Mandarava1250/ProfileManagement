@@ -12,13 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.AppSpacing
@@ -65,7 +61,7 @@ fun PriorityPicker(
         Spacer(Modifier.height(AppSpacing.xs))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xxs),
         ) {
             TaskPriority.entries.forEach { priority ->
                 PriorityOption(
@@ -107,7 +103,7 @@ private fun PriorityOption(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = priority.icon(),
+                imageVector = Icons.Rounded.Flag,
                 contentDescription = priority.label,
                 tint = tint,
                 modifier = Modifier.size(20.dp),
@@ -115,21 +111,18 @@ private fun PriorityOption(
         }
         Spacer(Modifier.height(AppSpacing.xxs))
         Text(
-            text = priority.label,
+            text = when (priority) {
+                TaskPriority.NONE -> "无"
+                TaskPriority.NOT_URGENT_NOT_IMPORTANT -> "不急不重要"
+                TaskPriority.URGENT_NOT_IMPORTANT -> "急不重要"
+                TaskPriority.NOT_URGENT_IMPORTANT -> "不急重要"
+                TaskPriority.URGENT_IMPORTANT -> "急且重要"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) tint else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
     }
-}
-
-/** 优先级图标：箭头方向表示「越高越朝上」。 */
-private fun TaskPriority.icon(): ImageVector = when (this) {
-    TaskPriority.URGENT -> Icons.Rounded.ArrowUpward
-    TaskPriority.HIGH -> Icons.Rounded.ArrowUpward
-    TaskPriority.MEDIUM -> Icons.Rounded.Remove
-    TaskPriority.NORMAL -> Icons.Rounded.Remove
-    TaskPriority.LOW -> Icons.Rounded.ArrowDownward
 }
 
 /** 优先级语义色（与任务卡 `TaskItem` 同一套 token）。 */
@@ -138,8 +131,9 @@ private fun priorityInk(
     priority: TaskPriority,
     appColors: com.example.personalassistant.core.ui.theme.AppSemanticColors,
 ): Color = when (priority) {
-    TaskPriority.URGENT, TaskPriority.HIGH -> appColors.priorityHighInk
-    TaskPriority.MEDIUM -> appColors.priorityMediumInk
-    TaskPriority.NORMAL -> appColors.priorityLowInk
-    TaskPriority.LOW -> MaterialTheme.colorScheme.outline
+    TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
+    TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
+    TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
+    TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
+    TaskPriority.NONE -> MaterialTheme.colorScheme.outline
 }

@@ -60,7 +60,6 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Schedule
 import com.example.personalassistant.core.ui.components.AppDivider
 import com.example.personalassistant.core.ui.components.ThinProgressBar
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskAttributeRow
@@ -73,7 +72,7 @@ import com.example.personalassistant.feature.task.presentation.edit.components.C
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskCategoryManageSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.PriorityPicker
 import com.example.personalassistant.feature.task.presentation.components.QuickInputChipRow
-import com.example.personalassistant.feature.task.presentation.edit.components.DateTimePickerSheet
+import com.example.personalassistant.feature.task.presentation.edit.components.TaskSchedulePickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.ReminderTimePickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskListPickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.RepeatRulePickerSheet
@@ -235,17 +234,19 @@ fun TaskEditScreen(
             AppDivider()
             TaskAttributeRow(
                 icon = Icons.Rounded.CalendarMonth,
-                label = "日期",
-                value = state.dueDateLabel,
+                label = "日期与时间",
+                value = state.dateTimeLabel,
                 valueIsSet = state.dueDate != null,
                 onClick = viewModel::toggleDatePicker,
-                onClear = if (state.dueDate != null) viewModel::clearDueDate else null,
+                onClear = if (state.dueDate != null || state.startAt != null || state.endAt != null) {
+                    viewModel::clearDueDate
+                } else null,
             )
             TaskAttributeRow(
                 icon = Icons.Rounded.Alarm,
                 label = "提醒",
                 value = state.reminderLabel,
-                valueIsSet = state.reminderTime != null,
+                valueIsSet = state.reminderTime != null || state.reminderOffsetMinutes != null,
                 onClick = viewModel::toggleReminderPicker,
             )
             TaskAttributeRow(
@@ -254,21 +255,6 @@ fun TaskEditScreen(
                 value = state.repeatRuleLabel,
                 valueIsSet = state.repeatRule != RepeatRule.None,
                 onClick = viewModel::toggleRepeatRuleSheet,
-            )
-            TaskAttributeRow(
-                icon = Icons.Rounded.Schedule,
-                label = "开始",
-                value = state.startAtLabel,
-                valueIsSet = state.startAt != null,
-                onClick = viewModel::toggleStartPicker,
-            )
-            TaskAttributeRow(
-                icon = Icons.Rounded.Schedule,
-                label = "结束",
-                value = state.endAtLabel,
-                valueIsSet = state.endAt != null,
-                onClick = viewModel::toggleEndPicker,
-                onClear = if (state.hasTimeRange) viewModel::clearTimeRange else null,
             )
             TaskAttributeRow(
                 icon = Icons.Rounded.Flag,
@@ -398,12 +384,12 @@ fun TaskEditScreen(
     // ===== 截止日期 + 时间（Phase 33：能选到具体时刻了）=====
     // 老的 DatePickerDialog 只有日期，而且存的是 UTC 零点 —— 时刻这一维根本没有。
     if (state.showDatePicker) {
-        DateTimePickerSheet(
-            initialMillis = state.dueDate,
-            title = "设置截止时间",
-            subtitle = "选择截止的日期与时间",
-            clearLabel = "清除",
-            onConfirm = { viewModel.onDateSelected(it) },
+        TaskSchedulePickerSheet(
+            dueDate = state.dueDate,
+            startAt = state.startAt,
+            endAt = state.endAt,
+            hasCustomEndTime = state.hasCustomEndTime,
+            onConfirm = viewModel::onScheduleSelected,
             onDismiss = viewModel::toggleDatePicker,
         )
     }
@@ -448,6 +434,9 @@ fun TaskEditScreen(
     if (state.showRepeatRuleSheet) {
         RepeatRulePickerSheet(
             current = state.repeatRule,
+            anchorDate = state.dueDate?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            } ?: java.time.LocalDate.now(),
             onConfirm = { viewModel.onRepeatRuleChange(it) },
             onDismiss = viewModel::toggleRepeatRuleSheet,
         )
@@ -457,33 +446,18 @@ fun TaskEditScreen(
     if (state.showReminderPicker) {
         ReminderTimePickerSheet(
             initialMillis = state.reminderTime,
-            onConfirm = { viewModel.onReminderChange(it) },
+            initialOffsetMinutes = state.reminderOffsetMinutes,
+            initialAtEnd = state.reminderAtEnd,
+            initialPersistent = state.persistentReminder,
+            recentOffsets = state.recentReminderOffsets,
+            onConfirm = { time, offset, atEnd, persistent ->
+                viewModel.onReminderSelected(time, offset, atEnd, persistent)
+            },
             onDismiss = viewModel::toggleReminderPicker,
         )
     }
 
-    // ===== 日程起止时间 picker（Phase 33）=====
-    if (state.showStartPicker) {
-        DateTimePickerSheet(
-            initialMillis = state.startAt,
-            title = "设置开始时间",
-            subtitle = "选择日程开始的日期与时间",
-            clearLabel = "清除",
-            onConfirm = { viewModel.onStartAtChange(it) },
-            onDismiss = viewModel::toggleStartPicker,
-        )
-    }
-    if (state.showEndPicker) {
-        DateTimePickerSheet(
-            // 还没设结束时间时以开始时间为初值，省得用户再翻一遍日历
-            initialMillis = state.endAt ?: state.startAt,
-            title = "设置结束时间",
-            subtitle = "选择日程结束的日期与时间",
-            clearLabel = "清除",
-            onConfirm = { viewModel.onEndAtChange(it) },
-            onDismiss = viewModel::toggleEndPicker,
-        )
-    }
+    // 开始 / 结束时间统一在日期面板的“时间段”页设置。
 }
 
 @Composable

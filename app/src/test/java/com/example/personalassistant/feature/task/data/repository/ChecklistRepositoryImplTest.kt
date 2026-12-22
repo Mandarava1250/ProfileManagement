@@ -104,7 +104,7 @@ class ChecklistRepositoryImplTest {
         assertNull(stored.category)
         assertNull(stored.dueDate)
         assertNull(stored.amount)
-        assertEquals("默认优先级应为中", TaskPriority.MEDIUM.dbValue, stored.priority)
+        assertEquals("默认优先级应为空", TaskPriority.NONE.dbValue, stored.priority)
     }
 
     @Test

@@ -18,16 +18,20 @@ data class DaySummary(
     val date: Long,
     val eventCount: Int = 0,
     val taskCount: Int = 0,
+    val completedTaskCount: Int = 0,
     val courseCount: Int = 0,
     /**
      * Phase 24B：当日有打卡记录的习惯数（月网格角标用）
      */
     val habitCount: Int = 0,
     val isToday: Boolean = false,
+    /** 月视图日期格展示的事项预览（任务、日程、课程与习惯）。 */
+    val items: List<CalendarMonthItem> = emptyList(),
 ) {
     val hasAny: Boolean
-        get() = eventCount > 0 || taskCount > 0 || courseCount > 0 || habitCount > 0
-    val totalCount: Int get() = eventCount + taskCount + courseCount + habitCount
+        get() = eventCount > 0 || taskCount > 0 || completedTaskCount > 0 || courseCount > 0 || habitCount > 0
+    val totalCount: Int get() = eventCount + taskCount + completedTaskCount + courseCount + habitCount
+    val totalTaskCount: Int get() = taskCount + completedTaskCount
 }
 
 /**

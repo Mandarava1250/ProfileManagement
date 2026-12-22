@@ -96,19 +96,20 @@ fun buildDayCourses(
  * @param dates 要算的日期（每天 00:00 的毫秒时间戳）
  * @return 日期 → 当天的课程数
  */
-fun countCoursesPerDay(
+fun coursesPerDay(
     joinedRows: List<CourseWithSessionRow>,
     mirroredCourses: List<CourseEntity>,
     exceptions: List<CourseSessionException> = emptyList(),
     semesterStartDate: LocalDate? = null,
     dates: List<Long>,
-): Map<Long, Int> {
+): Map<Long, List<Course>> {
     // 没有当前学期 → 没有任何课程可属于这个月
-    if (semesterStartDate == null) return dates.associateWith { 0 }
+    if (semesterStartDate == null) return dates.associateWith { emptyList() }
     return dates.associateWith { dateMillis ->
         val date = SemesterDateResolver.toLocalDate(dateMillis)
         // 学期开始之前的日期不属于任何一周 → 那天没课
-        val weekNumber = SemesterDateResolver.weekNumberOf(date, semesterStartDate) ?: return@associateWith 0
+        val weekNumber = SemesterDateResolver.weekNumberOf(date, semesterStartDate)
+            ?: return@associateWith emptyList()
         buildDayCourses(
             joinedRows = joinedRows,
             mirroredCourses = mirroredCourses,
@@ -117,9 +118,23 @@ fun countCoursesPerDay(
             date = date,
             exceptions = exceptions,
             semesterStartDate = semesterStartDate,
-        ).size
+        )
     }
 }
+
+fun countCoursesPerDay(
+    joinedRows: List<CourseWithSessionRow>,
+    mirroredCourses: List<CourseEntity>,
+    exceptions: List<CourseSessionException> = emptyList(),
+    semesterStartDate: LocalDate? = null,
+    dates: List<Long>,
+): Map<Long, Int> = coursesPerDay(
+    joinedRows = joinedRows,
+    mirroredCourses = mirroredCourses,
+    exceptions = exceptions,
+    semesterStartDate = semesterStartDate,
+    dates = dates,
+).mapValues { (_, courses) -> courses.size }
 
 /**
  * 把「课程 × 课时」的 JOIN 结果按星期几分桶（每门课一天一条）

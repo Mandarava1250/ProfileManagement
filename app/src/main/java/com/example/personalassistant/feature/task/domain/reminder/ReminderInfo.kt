@@ -14,5 +14,10 @@ data class ReminderInfo(
     val taskId: Long,
     val title: String,
     val body: String,
-    val triggerAt: Instant
+    val triggerAt: Instant,
+    /** 持续提醒：触发后每 5 分钟重复，直到任务完成或提醒被清除。 */
+    val persistent: Boolean = false,
 )
+
+/** 持续提醒的重复间隔。 */
+const val REMINDER_REPEAT_INTERVAL_MILLIS: Long = 5 * 60_000L

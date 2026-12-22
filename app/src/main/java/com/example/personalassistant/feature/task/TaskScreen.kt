@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import com.example.personalassistant.core.ui.components.BigTitleHeader
+import com.example.personalassistant.core.ui.components.NewTaskFab
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.task.presentation.activeConditionCount
@@ -257,23 +258,7 @@ fun TaskScreen(
                 )
             },
             floatingActionButton = {
-                // C 风格：46dp、14dp 圆角、品牌蓝底。
-                // FAB = 详细新建的完整表单；内联输入是快速加一条，两者分工不同。
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(AppRadii.card14))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable { navController.navigate(Screen.EditTask.build()) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "新建清单项",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                NewTaskFab(onClick = { navController.navigate(Screen.EditTask.build()) })
             },
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {

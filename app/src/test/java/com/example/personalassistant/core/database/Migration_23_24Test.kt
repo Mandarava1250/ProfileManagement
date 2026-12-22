@@ -296,7 +296,7 @@ class Migration_23_24Test {
         // → v28（Phase 31 3.3：记账金额改整数分）
         // → v29（Phase 32 B1：分类预算开关从 DataStore 迁进 Room）
         // Phase 34 又加了 v30（任务分类表）
-        assertEquals(30, APP_DATABASE_VERSION)
+        assertEquals(34, APP_DATABASE_VERSION)
     }
 
     @Test

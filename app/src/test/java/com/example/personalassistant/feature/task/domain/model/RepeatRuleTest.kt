@@ -118,27 +118,25 @@ class RepeatRuleTest {
 
     @Test
     fun `CustomWeekdays rejects empty set`() {
-        try {
-            RepeatRule.CustomWeekdays(emptySet())
-            fail("应该抛出 IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            assertNotNull(e.message)
-        }
+        assertEquals(
+            RepeatRule(RepeatType.WEEKLY, days = setOf(DayOfWeek.MONDAY)),
+            RepeatRule.CustomWeekdays(emptySet()),
+        )
     }
 
     // ===== Presets =====
 
     @Test
     fun `WEEKDAYS preset covers Mon to Fri`() {
-        assertEquals(5, RepeatRule.CustomWeekdays.WEEKDAYS.size)
-        assertTrue(DayOfWeek.SATURDAY !in RepeatRule.CustomWeekdays.WEEKDAYS)
+        assertEquals(5, RepeatRule.WEEKDAYS.size)
+        assertTrue(DayOfWeek.SATURDAY !in RepeatRule.WEEKDAYS)
     }
 
     @Test
     fun `WEEKEND preset covers Sat and Sun`() {
-        assertEquals(2, RepeatRule.CustomWeekdays.WEEKEND.size)
-        assertTrue(DayOfWeek.SATURDAY in RepeatRule.CustomWeekdays.WEEKEND)
-        assertTrue(DayOfWeek.SUNDAY in RepeatRule.CustomWeekdays.WEEKEND)
+        assertEquals(2, RepeatRule.WEEKEND.size)
+        assertTrue(DayOfWeek.SATURDAY in RepeatRule.WEEKEND)
+        assertTrue(DayOfWeek.SUNDAY in RepeatRule.WEEKEND)
     }
 
     // ===== RepeatType ↔ RepeatRule =====
@@ -156,7 +154,7 @@ class RepeatRuleTest {
     @Test
     fun `fromRepeatType with custom days promotes to CustomWeekdays`() {
         val days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
-        val rule = RepeatRule.fromRepeatType(RepeatType.DAILY, customDays = days)
+        val rule = RepeatRule.fromRepeatType(RepeatType.WEEKLY, customDays = days)
         assertEquals(RepeatRule.CustomWeekdays(days), rule)
     }
 
@@ -164,7 +162,7 @@ class RepeatRuleTest {
     fun `toRepeatType CustomWeekdays degrades to DAILY (Phase 4a)`() {
         val rule = RepeatRule.CustomWeekdays(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY))
         val (type, days) = RepeatRule.toRepeatType(rule)
-        assertEquals(RepeatType.DAILY, type)
+        assertEquals(RepeatType.WEEKLY, type)
         // days 实际还传出来了，但 DB 不会持久化（Mapper 暂不写）
         assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY), days)
     }

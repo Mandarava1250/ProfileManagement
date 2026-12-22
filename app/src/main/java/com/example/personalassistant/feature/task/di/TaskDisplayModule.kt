@@ -1,8 +1,10 @@
 package com.example.personalassistant.feature.task.di
 
 import com.example.personalassistant.feature.task.data.preferences.ChecklistDefaultsRepositoryImpl
+import com.example.personalassistant.feature.task.data.preferences.ReminderPreferencesRepositoryImpl
 import com.example.personalassistant.feature.task.data.preferences.TaskDisplayRepositoryImpl
 import com.example.personalassistant.feature.task.domain.repository.ChecklistDefaultsRepository
+import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskDisplayRepository
 import dagger.Binds
 import dagger.Module
@@ -35,4 +37,10 @@ abstract class TaskDisplayModule {
     abstract fun bindChecklistDefaultsRepository(
         impl: ChecklistDefaultsRepositoryImpl,
     ): ChecklistDefaultsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindReminderPreferencesRepository(
+        impl: ReminderPreferencesRepositoryImpl,
+    ): ReminderPreferencesRepository
 }

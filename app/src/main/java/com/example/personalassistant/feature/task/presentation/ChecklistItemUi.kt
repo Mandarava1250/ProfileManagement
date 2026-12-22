@@ -22,7 +22,7 @@ data class ChecklistItemUi(
     val category: String? = null,
     /** 截止时间（毫秒时间戳）。null = 无截止 */
     val dueDate: Long? = null,
-    val priority: TaskPriority = TaskPriority.MEDIUM,
+    val priority: TaskPriority = TaskPriority.NONE,
     /** 金额。null = 无金额 */
     val amount: Double? = null,
     /** 父清单项 id。null = 顶层项 */

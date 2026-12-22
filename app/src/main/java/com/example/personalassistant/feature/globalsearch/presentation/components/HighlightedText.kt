@@ -51,7 +51,7 @@ fun HighlightedText(
 fun buildHighlightedString(
     text: String,
     query: String,
-    highlightColor: ComposeColor = ComposeColor(0xFF0B57D0),
+    highlightColor: ComposeColor = com.example.personalassistant.core.ui.theme.PrimaryLight,
 ): AnnotatedString {
     val ranges = SearchHighlight.ranges(text, query)
     if (ranges.isEmpty()) return AnnotatedString(text)

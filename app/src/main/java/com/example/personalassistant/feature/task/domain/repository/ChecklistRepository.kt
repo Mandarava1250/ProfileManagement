@@ -50,7 +50,7 @@ interface ChecklistRepository {
         title: String,
         category: String? = null,
         dueDate: Long? = null,
-        priority: TaskPriority = TaskPriority.MEDIUM,
+        priority: TaskPriority = TaskPriority.NONE,
         amount: Double? = null,
         listId: Long = TaskList.INBOX_ID,
         /** Phase 22.5：提醒时间（绝对毫秒时间戳，null = 不提醒）。 */

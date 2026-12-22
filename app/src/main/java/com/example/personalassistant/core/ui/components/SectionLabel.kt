@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.ui.theme.AppSpacing
 
 /**
  * 分组标题 —— Phase 26 方案的分组语言。
@@ -31,13 +32,18 @@ fun SectionLabel(
     action: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 6.dp),
+        modifier = modifier.padding(
+            start = AppSpacing.lg,
+            end = AppSpacing.lg,
+            top = AppSpacing.lg,
+            bottom = AppSpacing.xs,
+        ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         if (count != null) {
@@ -45,7 +51,7 @@ fun SectionLabel(
                 text = count,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(start = AppSpacing.xs),
             )
         }
         if (action != null) {

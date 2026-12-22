@@ -371,10 +371,11 @@ internal fun categoryBarColor(category: String): Color {
 internal fun priorityInk(priority: TaskPriority): Color {
     val appColors = LocalAppColors.current
     return when (priority) {
-        TaskPriority.URGENT, TaskPriority.HIGH -> appColors.priorityHighInk
-        TaskPriority.MEDIUM -> appColors.priorityMediumInk
-        TaskPriority.NORMAL -> appColors.priorityLowInk
-        TaskPriority.LOW -> MaterialTheme.colorScheme.outline
+        TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
+        TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
+        TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
+        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
+        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
     }
 }
 

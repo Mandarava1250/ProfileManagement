@@ -11,10 +11,10 @@ import androidx.compose.ui.graphics.Color
 // =====================================================================
 
 // Light scheme
-val PrimaryLight = Color(0xFF0B57D0)            // 静谧蓝
+val PrimaryLight = Color(0xFF2F6FED)            // 时钟蓝：轻量、明亮、适合大号数字
 val OnPrimaryLight = Color(0xFFFFFFFF)
-val PrimaryContainerLight = Color(0xFFD8E2FF)
-val OnPrimaryContainerLight = Color(0xFF001A41)
+val PrimaryContainerLight = Color(0xFFE8F0FF)
+val OnPrimaryContainerLight = Color(0xFF173B8F)
 
 val SecondaryLight = Color(0xFF565E71)
 val OnSecondaryLight = Color(0xFFFFFFFF)
@@ -31,18 +31,18 @@ val OnErrorLight = Color(0xFFFFFFFF)
 val ErrorContainerLight = Color(0xFFFFDAD6)
 val OnErrorContainerLight = Color(0xFF410002)
 
-val BackgroundLight = Color(0xFFFAFBFF)         // 冷调白
+val BackgroundLight = Color(0xFFF7F8FC)         // 轻量冷白
 val OnBackgroundLight = Color(0xFF1A1B20)
-val SurfaceLight = Color(0xFFFAFBFF)
+val SurfaceLight = Color(0xFFF7F8FC)
 val OnSurfaceLight = Color(0xFF1A1B20)
-val SurfaceVariantLight = Color(0xFFE0E2EC)
-val OnSurfaceVariantLight = Color(0xFF44474E)
-val OutlineLight = Color(0xFF74777F)
-val OutlineVariantLight = Color(0xFFC4C6D0)
+val SurfaceVariantLight = Color(0xFFE9EDF6)
+val OnSurfaceVariantLight = Color(0xFF4C5668)
+val OutlineLight = Color(0xFF747E91)
+val OutlineVariantLight = Color(0xFFD3DAE8)
 val ScrimLight = Color(0xFF000000)
 
 // Dark scheme
-val PrimaryDark = Color(0xFFADC6FF)
+val PrimaryDark = Color(0xFFAFCBFF)
 val OnPrimaryDark = Color(0xFF002E69)
 val PrimaryContainerDark = Color(0xFF004494)
 val OnPrimaryContainerDark = Color(0xFFD8E2FF)
@@ -62,14 +62,14 @@ val OnErrorDark = Color(0xFF690005)
 val ErrorContainerDark = Color(0xFF93000A)
 val OnErrorContainerDark = Color(0xFFFFDAD6)
 
-val BackgroundDark = Color(0xFF1A1B20)
+val BackgroundDark = Color(0xFF151922)
 val OnBackgroundDark = Color(0xFFE3E2E6)
-val SurfaceDark = Color(0xFF1A1B20)
+val SurfaceDark = Color(0xFF151922)
 val OnSurfaceDark = Color(0xFFE3E2E6)
-val SurfaceVariantDark = Color(0xFF44474E)
-val OnSurfaceVariantDark = Color(0xFFC4C6D0)
-val OutlineDark = Color(0xFF8E9099)
-val OutlineVariantDark = Color(0xFF44474E)
+val SurfaceVariantDark = Color(0xFF262B36)
+val OnSurfaceVariantDark = Color(0xFFC2C9D8)
+val OutlineDark = Color(0xFF919BAD)
+val OutlineVariantDark = Color(0xFF374051)
 val ScrimDark = Color(0xFF000000)
 
 // =====================================================================

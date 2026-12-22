@@ -14,6 +14,7 @@ import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.feature.task.domain.model.parseQuickInput
 import com.example.personalassistant.feature.task.domain.model.removeTokenRange
+import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.AddTagToTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
@@ -28,6 +29,7 @@ import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCateg
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpsertTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.resolveReminderTime
 import com.example.personalassistant.navigation.Screen
 import com.example.personalassistant.feature.task.presentation.util.DefaultTagPalette
 import com.example.personalassistant.feature.task.presentation.edit.SubTaskProgress
@@ -81,6 +83,7 @@ open class TaskEditViewModel @Inject constructor(
     private val deleteTask: DeleteTaskUseCase,
     private val scheduleReminder: ScheduleReminderUseCase,
     private val cancelReminder: CancelReminderUseCase,
+    private val reminderPreferencesRepository: ReminderPreferencesRepository,
     private val notificationPermissionRequester: NotificationPermissionRequester,
     // Phase 33：分类候选（预设 + 已用过的自定义分类）与清单列表
     private val observeTaskCategories: ObserveTaskCategoriesUseCase,
@@ -99,15 +102,6 @@ open class TaskEditViewModel @Inject constructor(
 
     private val taskId: Long = savedStateHandle.get<Long>(Screen.EditTask.ARG_TASK_ID) ?: -1L
     private val isNew: Boolean = taskId <= 0L
-
-    /**
-     * Phase 33：日历带过来的选中日期（当天 00:00 时间戳）。
-     *
-     * 只有从日历进来时才有值 —— 有值就预填 09:00-10:00 的日程时段；
-     * 从任务模块进来则保持「普通待办」。
-     */
-    private val initialDate: Long? =
-        savedStateHandle.get<Long>(Screen.EditTask.ARG_DATE)?.takeIf { it > 0L }
 
     /**
      * Phase 5b: 改 `protected` 让单测 / 仪表测试能 fork VM 子类喂初始 state。
@@ -171,22 +165,13 @@ open class TaskEditViewModel @Inject constructor(
                 _uiState.update { it.copy(taskLists = lists.map { entry -> entry.list }) }
             }
         }
-        if (isNew) {
-            _uiState.update { state ->
-                // Phase 33：从日历进来 → 预填当天 09:00-10:00 的日程时段
-                val range = initialDate?.let { dayStart ->
-                    val zone = ZoneId.systemDefault()
-                    val date = Instant.ofEpochMilli(dayStart).atZone(zone).toLocalDate()
-                    val start = date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
-                    val end = date.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
-                    start to end
-                }
-                state.copy(
-                    isLoading = false,
-                    startAt = range?.first,
-                    endAt = range?.second,
-                )
+        viewModelScope.launch {
+            reminderPreferencesRepository.observeRecentOffsets().collect { offsets ->
+                _uiState.update { it.copy(recentReminderOffsets = offsets) }
             }
+        }
+        if (isNew) {
+            _uiState.update { it.copy(isLoading = false) }
         } else {
             viewModelScope.launch {
                 val result = getTaskWithSubTasks(taskId)
@@ -216,8 +201,17 @@ open class TaskEditViewModel @Inject constructor(
                         repeatRule = RepeatRule.fromRepeatType(
                             result.task.repeatType,
                             customDays = RepeatRule.parseDaysString(result.task.repeatDays),
+                            interval = result.task.repeatInterval,
+                            endDate = result.task.repeatEndDate?.let {
+                                Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+                            },
+                            count = result.task.repeatRemainingCount?.plus(1),
                         ),
+                        repeatAnchorDate = result.task.repeatAnchorDate,
                         reminderTime = result.task.reminderTime,
+                        reminderOffsetMinutes = result.task.reminderOffsetMinutes,
+                        reminderAtEnd = result.task.reminderAtEnd,
+                        persistentReminder = result.task.persistentReminder,
                         // Phase 8 Sub-step 8：节假日策略落库字段加载
                         holidayStrategy = result.task.holidayStrategy,
                         // Phase 33：归属清单
@@ -225,6 +219,7 @@ open class TaskEditViewModel @Inject constructor(
                         // Phase 33：日程时段（起止都有值 = 日历里的日程块）
                         startAt = result.task.startAt,
                         endAt = result.task.endAt,
+                        hasCustomEndTime = result.task.hasCustomEndTime,
                     )
                 }
             }
@@ -284,8 +279,35 @@ open class TaskEditViewModel @Inject constructor(
         _uiState.update { it.copy(dueDate = dateMillis, showDatePicker = false) }
     }
 
+    fun onScheduleSelected(
+        due: Long?,
+        start: Long?,
+        end: Long?,
+        hasCustomEndTime: Boolean,
+    ) {
+        _uiState.update {
+            it.copy(
+                dueDate = due,
+                startAt = start,
+                endAt = end ?: start,
+                hasCustomEndTime = start != null && end != null && hasCustomEndTime,
+                showDatePicker = false,
+                repeatAnchorDate = it.repeatAnchorDate ?: due?.let { millis ->
+                    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                },
+            )
+        }
+    }
+
     fun clearDueDate() {
-        _uiState.update { it.copy(dueDate = null) }
+        _uiState.update {
+            it.copy(
+                dueDate = null,
+                startAt = null,
+                endAt = null,
+                hasCustomEndTime = false,
+            )
+        }
     }
 
     // ===== 分类 =====
@@ -420,7 +442,7 @@ open class TaskEditViewModel @Inject constructor(
             val start = millis
             val end = when {
                 start == null -> null
-                state.endAt == null || state.endAt <= start -> start + ONE_HOUR_MILLIS
+                state.endAt == null || !state.hasCustomEndTime -> start
                 else -> state.endAt
             }
             state.copy(startAt = start, endAt = end, showStartPicker = false)
@@ -428,12 +450,18 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun onEndAtChange(millis: Long?) {
-        _uiState.update { it.copy(endAt = millis, showEndPicker = false) }
+        _uiState.update {
+            it.copy(
+                endAt = millis,
+                hasCustomEndTime = millis != null && millis != it.startAt,
+                showEndPicker = false,
+            )
+        }
     }
 
     /** 清除时段 → 退回普通待办 */
     fun clearTimeRange() {
-        _uiState.update { it.copy(startAt = null, endAt = null) }
+        _uiState.update { it.copy(startAt = null, endAt = null, hasCustomEndTime = false) }
     }
 
     // ===== 重复规则 =====
@@ -449,11 +477,47 @@ open class TaskEditViewModel @Inject constructor(
     // ===== 提醒 =====
 
     fun onReminderChange(millis: Long?) {
-        _uiState.update { it.copy(reminderTime = millis, showReminderPicker = false) }
+        _uiState.update {
+            it.copy(
+                reminderTime = millis,
+                reminderOffsetMinutes = if (millis == null) it.reminderOffsetMinutes else null,
+                reminderAtEnd = if (millis == null) it.reminderAtEnd else false,
+                showReminderPicker = false,
+            )
+        }
+    }
+
+    fun onReminderSelected(
+        millis: Long?,
+        offsetMinutes: Int?,
+        reminderAtEnd: Boolean = false,
+        persistent: Boolean = false,
+    ) {
+        _uiState.update {
+            it.copy(
+                reminderTime = millis,
+                reminderOffsetMinutes = offsetMinutes,
+                reminderAtEnd = offsetMinutes != null && reminderAtEnd,
+                persistentReminder = (millis != null || offsetMinutes != null) && persistent,
+                showReminderPicker = false,
+            )
+        }
+        if (offsetMinutes != null && !reminderAtEnd) {
+            viewModelScope.launch {
+                reminderPreferencesRepository.recordRecentOffset(offsetMinutes)
+            }
+        }
     }
 
     fun clearReminder() {
-        _uiState.update { it.copy(reminderTime = null) }
+        _uiState.update {
+            it.copy(
+                reminderTime = null,
+                reminderOffsetMinutes = null,
+                reminderAtEnd = false,
+                persistentReminder = false,
+            )
+        }
     }
 
     fun toggleReminderPicker() {
@@ -553,7 +617,7 @@ open class TaskEditViewModel @Inject constructor(
                     resolveListIdByName(token.name)
                 } ?: state.listId
                 // Phase 33：起止都有值才算一个日程（只有一列 = 没填完整，当作没时段）
-                val hasRange = state.startAt != null && state.endAt != null
+        val hasRange = state.startAt != null && state.endAt != null
                 // Phase 31：**从原任务 copy**，只覆盖 UI 真正编辑的字段。
                 //
                 // 修复前这里是「重新 new 一个 Task」，其余字段（listId / amount / isPinned /
@@ -571,9 +635,19 @@ open class TaskEditViewModel @Inject constructor(
                         dueDate = state.dueDate,
                         category = state.category,
                         reminderTime = state.reminderTime,
+                        reminderOffsetMinutes = state.reminderOffsetMinutes,
+                        reminderAtEnd = state.reminderAtEnd,
+                        persistentReminder = state.persistentReminder,
                         repeatType = repeatType,
                         // Phase 4b：把 CustomWeekdays 序列化为 "MON,..." 字符串，让自定义星期真持久化
                         repeatDays = RepeatRule.formatDaysString(customDays),
+                        repeatInterval = state.repeatRule.interval,
+                        repeatEndDate = state.repeatRule.endDate?.atStartOfDay(ZoneId.systemDefault())
+                            ?.toInstant()?.toEpochMilli(),
+                        repeatRemainingCount = state.repeatRule.count?.let { if (it > 1) it - 1 else 0 },
+                        repeatAnchorDate = (base.repeatAnchorDate ?: state.dueDate?.let {
+                            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                        }).takeIf { state.repeatRule.frequency != RepeatType.NONE },
                         // Phase 8 Sub-step 8：节假日处理策略落库
                         holidayStrategy = state.holidayStrategy,
                         // Phase 33：归属清单（用户可能在表单里改了）
@@ -581,6 +655,7 @@ open class TaskEditViewModel @Inject constructor(
                         // Phase 33：日程时段（起止都有才算日程）
                         startAt = if (hasRange) state.startAt else null,
                         endAt = if (hasRange) state.endAt else null,
+                        hasCustomEndTime = if (hasRange) state.hasCustomEndTime else false,
                         // updatedAt 刷新（内容确实变了）；createdAt **保持原值**
                         updatedAt = System.currentTimeMillis(),
                     )
@@ -593,17 +668,30 @@ open class TaskEditViewModel @Inject constructor(
                         dueDate = state.dueDate,
                         category = state.category,
                         reminderTime = state.reminderTime,
+                        reminderOffsetMinutes = state.reminderOffsetMinutes,
+                        reminderAtEnd = state.reminderAtEnd,
+                        persistentReminder = state.persistentReminder,
                         repeatType = repeatType,
                         repeatDays = RepeatRule.formatDaysString(customDays),
+                        repeatInterval = state.repeatRule.interval,
+                        repeatEndDate = state.repeatRule.endDate?.atStartOfDay(ZoneId.systemDefault())
+                            ?.toInstant()?.toEpochMilli(),
+                        repeatRemainingCount = state.repeatRule.count?.let { if (it > 1) it - 1 else 0 },
+                        repeatAnchorDate = state.repeatRule.frequency.takeIf {
+                            it != RepeatType.NONE
+                        }?.let { state.dueDate?.let {
+                            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                        } },
                         holidayStrategy = state.holidayStrategy,
                         // Phase 33：归属清单（默认收集箱，可由用户在表单里改）
                         listId = targetListId ?: TaskList.INBOX_ID,
                         // Phase 33：日程时段（起止都有才算日程）
                         startAt = if (hasRange) state.startAt else null,
                         endAt = if (hasRange) state.endAt else null,
+                        hasCustomEndTime = if (hasRange) state.hasCustomEndTime else false,
                     )
                 }
-                val newRowId = upsertTask(task, state.subTasks)
+        val newRowId = upsertTask(task, state.subTasks)
                 // Phase 34：标题里的 #标签 挂到刚存的任务上
                 // （同名标签复用已有的，没有就新建 —— 与清单页 attachTagByName 同一口径）
                 parsed.tagTokens.forEach { token ->
@@ -629,12 +717,12 @@ open class TaskEditViewModel @Inject constructor(
      * 3) 未授权 + 有 reminderTime               → 暂存 savedTask，等权限回调
      */
     private fun handleReminderAfterSave(task: Task) {
-        if (task.reminderTime == null) {
-            viewModelScope.launch { scheduleReminder(task) }
-            return
-        }
         viewModelScope.launch {
-            if (notificationPermissionRequester.isGranted()) {
+            // 先取消旧调度（含持续提醒链与旧通知），再按最新设置重新调度。
+            cancelReminder(task.id)
+            if (task.resolveReminderTime() == null) {
+                scheduleReminder(task)
+            } else if (notificationPermissionRequester.isGranted()) {
                 scheduleReminder(task)
             } else {
                 pendingReminderTask = task

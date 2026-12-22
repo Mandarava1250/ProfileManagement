@@ -43,53 +43,60 @@ class ObserveTasksByQuadrantUseCaseTest {
 
     @Test
     fun `classifyOne HIGH + dueDate in past is P1`() {
-        val t = task(dueDate = todayEnd - 1, priority = TaskPriority.HIGH)
+        val t = task(dueDate = todayEnd - 1, priority = TaskPriority.URGENT_IMPORTANT)
         assertEquals(TaskQuadrant.P1, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
     }
 
     @Test
     fun `classifyOne HIGH + dueDate exactly todayEnd is P1 (boundary inclusive)`() {
-        val t = task(dueDate = todayEnd, priority = TaskPriority.HIGH)
+        val t = task(dueDate = todayEnd, priority = TaskPriority.URGENT_IMPORTANT)
         assertEquals(TaskQuadrant.P1, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
     }
 
     @Test
-    fun `classifyOne HIGH + dueDate after today is P2`() {
-        val t = task(dueDate = todayEnd + 1, priority = TaskPriority.HIGH)
-        assertEquals(TaskQuadrant.P2, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
+    fun `classifyOne HIGH + dueDate after today is P1`() {
+        val t = task(dueDate = todayEnd + 1, priority = TaskPriority.URGENT_IMPORTANT)
+        assertEquals(TaskQuadrant.P1, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
     }
 
     @Test
-    fun `classifyOne MEDIUM + dueDate in past is P2`() {
-        val t = task(dueDate = todayEnd - 1, priority = TaskPriority.MEDIUM)
-        assertEquals(TaskQuadrant.P2, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
+    fun `classifyOne MEDIUM + dueDate in past is P3`() {
+        val t = task(dueDate = todayEnd - 1, priority = TaskPriority.URGENT_NOT_IMPORTANT)
+        assertEquals(TaskQuadrant.P3, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
     }
 
     @Test
     fun `classifyOne MEDIUM + dueDate after today is P3`() {
-        val t = task(dueDate = todayEnd + 1, priority = TaskPriority.MEDIUM)
+        val t = task(dueDate = todayEnd + 1, priority = TaskPriority.URGENT_NOT_IMPORTANT)
         assertEquals(TaskQuadrant.P3, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
     }
 
     @Test
-    fun `classifyOne LOW + dueDate in past is P3`() {
-        val t = task(dueDate = todayEnd - 1, priority = TaskPriority.LOW)
-        assertEquals(TaskQuadrant.P3, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
-    }
-
-    @Test
-    fun `classifyOne LOW + dueDate after today is P4`() {
-        val t = task(dueDate = todayEnd + 1, priority = TaskPriority.LOW)
+    fun `classifyOne LOW + dueDate in past is P4`() {
+        val t = task(dueDate = todayEnd - 1, priority = TaskPriority.NOT_URGENT_NOT_IMPORTANT)
         assertEquals(TaskQuadrant.P4, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
     }
 
     @Test
-    fun `classifyOne null dueDate is UNSCHEDULED for every priority`() {
+    fun `classifyOne LOW + dueDate after today is P4`() {
+        val t = task(dueDate = todayEnd + 1, priority = TaskPriority.NOT_URGENT_NOT_IMPORTANT)
+        assertEquals(TaskQuadrant.P4, ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd))
+    }
+
+    @Test
+    fun `classifyOne null dueDate is UNSCHEDULED except explicit four quadrants`() {
         TaskPriority.entries.forEach { p ->
             val t = task(dueDate = null, priority = p)
+            val expected = when (p) {
+                TaskPriority.URGENT_IMPORTANT -> TaskQuadrant.P1
+                TaskPriority.NOT_URGENT_IMPORTANT -> TaskQuadrant.P2
+                TaskPriority.URGENT_NOT_IMPORTANT -> TaskQuadrant.P3
+                TaskPriority.NOT_URGENT_NOT_IMPORTANT -> TaskQuadrant.P4
+                TaskPriority.NONE -> TaskQuadrant.UNSCHEDULED
+            }
             assertEquals(
-                "priority=$p should map to UNSCHEDULED when dueDate is null",
-                TaskQuadrant.UNSCHEDULED,
+                "priority=$p should map from its explicit urgency and importance",
+                expected,
                 ObserveTasksByQuadrantUseCase.classifyOne(t, todayEnd),
             )
         }
@@ -100,11 +107,11 @@ class ObserveTasksByQuadrantUseCaseTest {
     @Test
     fun `classify distributes active tasks into quadrants and keeps completed separate`() {
         val active = listOf(
-            task(id = 1L, dueDate = todayEnd - 1, priority = TaskPriority.HIGH),     // P1
-            task(id = 2L, dueDate = todayEnd + 1, priority = TaskPriority.HIGH),     // P2
-            task(id = 3L, dueDate = null, priority = TaskPriority.LOW),              // UNSCHEDULED
-            task(id = 4L, dueDate = todayEnd - 1, priority = TaskPriority.MEDIUM),  // P2
-            task(id = 5L, dueDate = todayEnd + 1, priority = TaskPriority.LOW),     // P4
+            task(id = 1L, priority = TaskPriority.URGENT_IMPORTANT),                 // P1
+            task(id = 2L, priority = TaskPriority.NOT_URGENT_IMPORTANT),             // P2
+            task(id = 3L, priority = TaskPriority.NONE),                             // UNSCHEDULED
+            task(id = 4L, priority = TaskPriority.URGENT_NOT_IMPORTANT),             // P3
+            task(id = 5L, priority = TaskPriority.NOT_URGENT_NOT_IMPORTANT),         // P4
         )
         val completed = listOf(
             task(id = 6L, dueDate = todayEnd - 1, isCompleted = true),
@@ -115,10 +122,8 @@ class ObserveTasksByQuadrantUseCaseTest {
 
         // P1: 只有 id=1
         assertEquals(listOf(1L), groups.byQuadrant[TaskQuadrant.P1]?.map { it.id })
-        // P2: id=2, 4
-        assertEquals(listOf(2L, 4L), groups.byQuadrant[TaskQuadrant.P2]?.map { it.id })
-        // P3: 空（没任务落进去）
-        assertNull("P3 应当不在 map 中", groups.byQuadrant[TaskQuadrant.P3])
+        assertEquals(listOf(2L), groups.byQuadrant[TaskQuadrant.P2]?.map { it.id })
+        assertEquals(listOf(4L), groups.byQuadrant[TaskQuadrant.P3]?.map { it.id })
         // P4: id=5
         assertEquals(listOf(5L), groups.byQuadrant[TaskQuadrant.P4]?.map { it.id })
         // UNSCHEDULED: id=3
@@ -152,9 +157,9 @@ class ObserveTasksByQuadrantUseCaseTest {
     fun `classify many active tasks preserve order within quadrant`() {
         // DAO 已经按 priority DESC, dueDate ASC 排过序；classify 不应改顺序
         val active = listOf(
-            task(id = 1L, dueDate = todayEnd - 1, priority = TaskPriority.HIGH),
-            task(id = 2L, dueDate = todayEnd - 2, priority = TaskPriority.HIGH),  // 更早
-            task(id = 3L, dueDate = todayEnd - 3, priority = TaskPriority.HIGH),  // 更更早
+            task(id = 1L, dueDate = todayEnd - 1, priority = TaskPriority.URGENT_IMPORTANT),
+            task(id = 2L, dueDate = todayEnd - 2, priority = TaskPriority.URGENT_IMPORTANT),  // 更早
+            task(id = 3L, dueDate = todayEnd - 3, priority = TaskPriority.URGENT_IMPORTANT),  // 更更早
         )
         val groups = ObserveTasksByQuadrantUseCase.classify(active, emptyList(), todayEnd)
         assertEquals(listOf(1L, 2L, 3L), groups.byQuadrant[TaskQuadrant.P1]?.map { it.id })

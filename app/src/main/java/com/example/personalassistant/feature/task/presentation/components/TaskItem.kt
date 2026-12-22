@@ -76,11 +76,11 @@ fun TaskItem(
     // - LOW → 中性灰
     val appColors = LocalAppColors.current
     val priorityColor = when (task.priority) {
-        TaskPriority.URGENT -> appColors.priorityHighInk
-        TaskPriority.HIGH -> appColors.priorityHighInk
-        TaskPriority.MEDIUM -> appColors.priorityMediumInk
-        TaskPriority.NORMAL -> appColors.priorityLowInk
-        TaskPriority.LOW -> MaterialTheme.colorScheme.outline
+        TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
+        TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
+        TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
+        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
+        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
     }
 
     // Phase 25：手势仲裁层（长按竖拖 = 排序）

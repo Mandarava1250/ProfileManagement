@@ -1098,9 +1098,11 @@ class CalendarViewModel @Inject constructor(
                         isToday = dateMillis == today,
                         eventCount = daySummary?.eventCount ?: 0,
                         taskCount = daySummary?.taskCount ?: 0,
+                        completedTaskCount = daySummary?.completedTaskCount ?: 0,
                         courseCount = daySummary?.courseCount ?: 0,
                         // Phase 24B：习惯打卡角标
                         habitCount = daySummary?.habitCount ?: 0,
+                   items = daySummary?.items.orEmpty(),
                     ),
                 )
             }

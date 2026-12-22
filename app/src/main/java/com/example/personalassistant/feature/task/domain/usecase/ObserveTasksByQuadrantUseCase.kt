@@ -42,17 +42,13 @@ class ObserveTasksByQuadrantUseCase @Inject constructor(
 
         /** 单条任务的象限判定。 */
         fun classifyOne(task: Task, todayEndMillis: Long): TaskQuadrant {
-            val due = task.dueDate ?: return TaskQuadrant.UNSCHEDULED
-            val isUrgent = due <= todayEndMillis
+            // 紧急与重要由优先级明确给出；截止日期只负责排序和到期展示。
             return when (task.priority) {
-                // Phase 8 Sub-step 2：URGENT 与 HIGH 同象限（紧急 = 重要）
-                TaskPriority.URGENT, TaskPriority.HIGH ->
-                    if (isUrgent) TaskQuadrant.P1 else TaskQuadrant.P2
-                TaskPriority.MEDIUM ->
-                    if (isUrgent) TaskQuadrant.P2 else TaskQuadrant.P3
-                // Phase 8 Sub-step 2：NORMAL 与 LOW 同象限（普通 = 不重要）
-                TaskPriority.NORMAL, TaskPriority.LOW ->
-                    if (isUrgent) TaskQuadrant.P3 else TaskQuadrant.P4
+                TaskPriority.URGENT_IMPORTANT -> TaskQuadrant.P1
+                TaskPriority.NOT_URGENT_IMPORTANT -> TaskQuadrant.P2
+                TaskPriority.URGENT_NOT_IMPORTANT -> TaskQuadrant.P3
+                TaskPriority.NOT_URGENT_NOT_IMPORTANT -> TaskQuadrant.P4
+                TaskPriority.NONE -> TaskQuadrant.UNSCHEDULED
             }
         }
 

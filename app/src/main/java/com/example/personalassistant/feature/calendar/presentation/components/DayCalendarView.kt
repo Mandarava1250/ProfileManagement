@@ -312,10 +312,11 @@ internal fun DayTodoRow(
 ) {
     val appColors = LocalAppColors.current
     val priorityColor = when (task.priority) {
-        TaskPriority.URGENT, TaskPriority.HIGH -> appColors.priorityHighInk
-        TaskPriority.MEDIUM -> appColors.priorityMediumInk
-        TaskPriority.NORMAL -> appColors.priorityLowInk
-        TaskPriority.LOW -> MaterialTheme.colorScheme.outline
+        TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
+        TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
+        TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
+        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
+        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
     }
     // Phase 20.1：带时间段的清单项显示它自己的时段（没有才显示截止时刻）
     val rangeText = remember(task.startAt, task.endAt) { taskTimeRangeText(task) }

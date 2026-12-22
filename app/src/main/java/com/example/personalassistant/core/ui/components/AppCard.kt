@@ -54,7 +54,7 @@ fun AppCard(
     modifier: Modifier = Modifier,
     accent: Color? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    contentPadding: PaddingValues = PaddingValues(AppSpacing.md),
+    contentPadding: PaddingValues = PaddingValues(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
     elevated: Boolean = true,
     shape: Shape = RoundedCornerShape(AppRadii.card),
     onClick: (() -> Unit)? = null,
@@ -76,7 +76,7 @@ fun AppCard(
                 .then(
                     if (elevated) {
                         Modifier.shadow(
-                            elevation = 3.dp,
+                            elevation = 2.dp,
                             shape = shape,
                             ambientColor = AppShadows.rest,
                             spotColor = AppShadows.rest,
@@ -148,6 +148,6 @@ fun AppMetaChip(
         modifier = modifier
             .clip(RoundedCornerShape(AppRadii.chip))
             .background(containerColor)
-            .padding(horizontal = AppSpacing.xs, vertical = 3.dp),
+            .padding(horizontal = AppSpacing.xs, vertical = AppSpacing.xxs),
     )
 }

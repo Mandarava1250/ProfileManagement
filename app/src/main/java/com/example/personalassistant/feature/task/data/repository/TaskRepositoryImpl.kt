@@ -13,6 +13,7 @@ import com.example.personalassistant.feature.task.data.mapper.toDomain
 import com.example.personalassistant.feature.task.data.mapper.toEntity
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
+import com.example.personalassistant.feature.task.domain.model.RepeatType
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskFilter
 import com.example.personalassistant.feature.task.domain.model.TaskSort
@@ -20,6 +21,7 @@ import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
 import com.example.personalassistant.feature.task.domain.model.toComparator
 import com.example.personalassistant.feature.task.domain.model.toExpression
 import com.example.personalassistant.feature.task.domain.model.matches
+import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTasksByQuadrantUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GenerateNextOccurrenceUseCase
@@ -70,6 +72,8 @@ class TaskRepositoryImpl @Inject constructor(
     @IoDispatcher private val dispatcher: CoroutineDispatcher,
     // Phase 34：重复任务完成后自动生成下一次实例
     private val generateNextOccurrence: GenerateNextOccurrenceUseCase,
+    // 完成后取消该任务的提醒（含持续提醒链与已展示通知）
+    private val reminderScheduler: ReminderScheduler,
 ) : TaskRepository {
 
     // ===== 观察流 =====
@@ -174,7 +178,7 @@ class TaskRepositoryImpl @Inject constructor(
     override suspend fun getTasksWithReminders(): List<Task> = withContext(dispatcher) {
         dao.getAllTasks()
             .asSequence()
-            .filter { !it.isCompleted && it.reminderTime != null }
+            .filter { !it.isCompleted && (it.reminderTime != null || it.reminderOffsetMinutes != null) }
             .map { it.toDomain() }
             .toList()
     }
@@ -271,13 +275,17 @@ class TaskRepositoryImpl @Inject constructor(
         withContext(dispatcher) {
             dao.setCompleted(id, completed, System.currentTimeMillis())
             if (!completed) return@withContext
+            reminderScheduler.cancel(id)
 
             val source = dao.getById(id)?.toDomain() ?: return@withContext
             val rule = RepeatRule.fromRepeatType(
                 source.repeatType,
                 customDays = RepeatRule.parseDaysString(source.repeatDays),
+                interval = source.repeatInterval,
             )
-            if (rule == RepeatRule.None) return@withContext
+            if (rule.frequency == RepeatType.NONE) return@withContext
+            if (source.repeatRemainingCount != null && source.repeatRemainingCount <= 0) return@withContext
+            if (source.repeatRemainingCount == null && source.repeatGeneratedCount >= 999) return@withContext
 
             val nextDate = generateNextOccurrence(source, rule) ?: return@withContext
             val zone = ZoneId.systemDefault()
@@ -287,11 +295,18 @@ class TaskRepositoryImpl @Inject constructor(
             } ?: LocalTime.of(9, 0)
             val nextDue = nextDate.atTime(sourceTime).atZone(zone).toInstant().toEpochMilli()
 
-            // 提醒：新实例的提醒相对新截止时间平移（保持「提前 N 分钟」的关系）
+            // 提醒：固定时间按相对原截止时间的偏移平移，相对模式保留提前分钟数。
             val reminderOffset = source.reminderTime?.let { reminder ->
                 source.dueDate?.let { due -> reminder - due }
             }
-            val nextReminder = reminderOffset?.let { nextDue + it }
+            val nextReminder = if (source.reminderOffsetMinutes == null) reminderOffset?.let { nextDue + it } else null
+
+            val sourceStart = source.startAt
+            val sourceEnd = source.endAt
+            val nextStart = sourceStart?.let { shiftByCalendarDays(it, source.dueDate, nextDue, zone) }
+            val nextEnd = if (sourceStart != null && sourceEnd != null && nextStart != null) {
+                nextStart + (sourceEnd - sourceStart)
+            } else null
 
             // Phase 34：新实例沿用原任务的清单 —— 写之前确认那行还在
             ensureTaskListExists(source.listId)
@@ -300,6 +315,15 @@ class TaskRepositoryImpl @Inject constructor(
                 id = 0L,
                 dueDate = nextDue,
                 reminderTime = nextReminder,
+                reminderOffsetMinutes = source.reminderOffsetMinutes,
+                startAt = nextStart,
+                endAt = nextEnd,
+                hasCustomEndTime = source.hasCustomEndTime,
+                repeatAnchorDate = source.repeatAnchorDate ?: source.dueDate?.let {
+                    Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString()
+                },
+            repeatRemainingCount = source.repeatRemainingCount?.let { (it - 1).coerceAtLeast(0) },
+                repeatGeneratedCount = source.repeatGeneratedCount + 1,
                 isCompleted = false,
                 completedAt = null,
                 // 新的实例不该继承「置顶」与「手动排序」
@@ -310,6 +334,14 @@ class TaskRepositoryImpl @Inject constructor(
             )
             dao.insert(next.toEntity())
         }
+
+    private fun shiftByCalendarDays(value: Long, oldDue: Long?, newDue: Long, zone: ZoneId): Long {
+        val oldDate = oldDue?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            ?: Instant.ofEpochMilli(value).atZone(zone).toLocalDate()
+        val newDate = Instant.ofEpochMilli(newDue).atZone(zone).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(oldDate, newDate)
+        return Instant.ofEpochMilli(value).atZone(zone).plusDays(days).toInstant().toEpochMilli()
+    }
 
     /**
      * Phase 16：子项与任务是同一张表，所以完成状态走同一个 [TaskDao.setCompleted]。

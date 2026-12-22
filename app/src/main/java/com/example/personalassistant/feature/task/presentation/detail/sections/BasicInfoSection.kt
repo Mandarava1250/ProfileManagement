@@ -16,6 +16,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.core.ui.theme.LocalAppColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -114,13 +116,13 @@ fun BasicInfoSection(
 
 @Composable
 private fun PriorityDot(priority: TaskPriority) {
-    // Phase 8 Sub-step 2：5 档颜色映射（与 TaskItem 保持一致）
+    val colors = LocalAppColors.current
     val color = when (priority) {
-        TaskPriority.URGENT -> MaterialTheme.colorScheme.error
-        TaskPriority.HIGH -> MaterialTheme.colorScheme.secondary
-        TaskPriority.MEDIUM -> MaterialTheme.colorScheme.tertiary
-        TaskPriority.NORMAL -> MaterialTheme.colorScheme.outlineVariant
-        TaskPriority.LOW -> MaterialTheme.colorScheme.outline
+        TaskPriority.URGENT_IMPORTANT -> colors.priorityHighInk
+        TaskPriority.NOT_URGENT_IMPORTANT -> colors.priorityMediumInk
+        TaskPriority.URGENT_NOT_IMPORTANT -> colors.priorityBlueInk
+        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> colors.priorityTealInk
+        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
     }
     Spacer(Modifier.size(10.dp).clip(CircleShape).background(color))
 }

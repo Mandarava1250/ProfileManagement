@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.example.personalassistant.core.utils.NotificationHelper
+import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -38,7 +40,7 @@ class AlarmManagerReminderScheduler @Inject constructor(
             Log.w(TAG, "triggerAt already past (${info.triggerAt}), skip scheduling for task=${info.taskId}")
             return
         }
-        val pi = buildPendingIntent(info.taskId, info.title, info.body)
+        val pi = buildPendingIntent(info.taskId, info.title, info.body, info.persistent)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (alarmManager.canScheduleExactAlarms()) {
@@ -59,6 +61,7 @@ class AlarmManagerReminderScheduler @Inject constructor(
     override suspend fun cancel(taskId: Long) {
         val pi = buildPendingIntent(taskId, "", "", mutable = false)
         alarmManager.cancel(pi)
+        NotificationHelper.cancel(context, NotificationIdGenerator.forTask(taskId))
         Log.i(TAG, "🟦 [AlarmManager] cancelled task=$taskId")
     }
 
@@ -71,6 +74,7 @@ class AlarmManagerReminderScheduler @Inject constructor(
         taskId: Long,
         title: String,
         body: String,
+        persistent: Boolean = false,
         mutable: Boolean = true,
     ): PendingIntent {
         val intent = Intent(context, TaskReminderReceiver::class.java).apply {
@@ -78,9 +82,10 @@ class AlarmManagerReminderScheduler @Inject constructor(
             putExtra(TaskReminderReceiver.EXTRA_TASK_ID, taskId)
             putExtra(TaskReminderReceiver.EXTRA_TITLE, title)
             putExtra(TaskReminderReceiver.EXTRA_BODY, body)
+            putExtra(TaskReminderReceiver.EXTRA_PERSISTENT, persistent)
             data = android.net.Uri.parse("task://$taskId")
         }
-        val requestCode = REQUEST_CODE_BASE + (taskId and 0x7FFF_FFFFL).toInt()
+        val requestCode = requestCodeFor(taskId)
         val flags = if (mutable) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -92,5 +97,38 @@ class AlarmManagerReminderScheduler @Inject constructor(
     companion object {
         private const val TAG = "TaskReminderAlarm"
         private const val REQUEST_CODE_BASE = 50_000
+
+        private fun requestCodeFor(taskId: Long): Int =
+            REQUEST_CODE_BASE + (taskId and 0x7FFF_FFFFL).toInt()
+
+        /** 持续提醒触发后由 Receiver 排下一次；取消 task 会清除同一个 PendingIntent。 */
+        fun scheduleNextPersistent(context: Context, taskId: Long, title: String, body: String) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, TaskReminderReceiver::class.java).apply {
+                action = TaskReminderReceiver.ACTION_TASK_REMINDER
+                putExtra(TaskReminderReceiver.EXTRA_TASK_ID, taskId)
+                putExtra(TaskReminderReceiver.EXTRA_TITLE, title)
+                putExtra(TaskReminderReceiver.EXTRA_BODY, body)
+                putExtra(TaskReminderReceiver.EXTRA_PERSISTENT, true)
+                data = android.net.Uri.parse("task://$taskId")
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                requestCodeFor(taskId),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val triggerAt = System.currentTimeMillis() + REMINDER_REPEAT_INTERVAL_MILLIS
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            } catch (se: SecurityException) {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                Log.w(TAG, "persistent exact alarm rejected: ${se.message}")
+            }
+        }
     }
 }

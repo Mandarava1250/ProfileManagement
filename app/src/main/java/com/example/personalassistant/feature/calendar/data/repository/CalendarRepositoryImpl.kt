@@ -9,11 +9,13 @@ import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.feature.calendar.data.local.EventDao
 import com.example.personalassistant.feature.calendar.data.local.EventEntity
 import com.example.personalassistant.feature.calendar.data.local.EventExDateEntity
-import com.example.personalassistant.feature.calendar.data.mapper.countCoursesPerDay
+import com.example.personalassistant.feature.calendar.data.mapper.coursesPerDay
 import com.example.personalassistant.feature.calendar.data.mapper.buildDayCourses
 import com.example.personalassistant.feature.calendar.data.mapper.toDomain
 import com.example.personalassistant.feature.calendar.data.mapper.toEntity
 import com.example.personalassistant.feature.calendar.domain.model.CalendarHabitItem
+import com.example.personalassistant.feature.calendar.domain.model.CalendarMonthItem
+import com.example.personalassistant.feature.calendar.domain.model.CalendarMonthItemKind
 import com.example.personalassistant.feature.calendar.domain.model.DayDetail
 import com.example.personalassistant.feature.calendar.domain.model.DaySummary
 import com.example.personalassistant.feature.calendar.domain.model.Event
@@ -476,6 +478,10 @@ class CalendarRepositoryImpl @Inject constructor(
                 timed = allTasks
                     .map { it.toDomain() }
                     .filter { CalendarTaskFilter.isTimed(it) && !it.isCompleted },
+                completedPlain = allTasks.map { it.toDomain() }
+                    .filter { it.isCompleted && it.dueDate != null && !CalendarTaskFilter.isTimed(it) },
+                completedTimed = allTasks.map { it.toDomain() }
+                    .filter { it.isCompleted && CalendarTaskFilter.isTimed(it) },
             )
         }
 
@@ -546,15 +552,17 @@ class CalendarRepositoryImpl @Inject constructor(
         // Phase 24B：当月每天「有打卡记录的习惯数」
         //
         // 只算**未归档**的习惯 —— 归档的习惯不再参与日常，历史记录留着但不占月网格角标。
-        val habitCountsFlow: Flow<Map<Long, Int>> = combine(
+        val habitItemsFlow: Flow<Map<Long, List<Habit>>> = combine(
             habitRepository.observeHabits(),
             habitRepository.observeCheckInsInRange(monthStart, monthEnd - 1),
         ) { habits, checkIns ->
-            val activeIds = habits.mapTo(HashSet()) { it.id }
+            val activeById = habits.associateBy { it.id }
             checkIns.asSequence()
-                .filter { it.habitId in activeIds }
+                .filter { it.habitId in activeById }
                 .groupBy { it.date }
-                .mapValues { (_, list) -> list.map { it.habitId }.distinct().size }
+                .mapValues { (_, list) ->
+                    list.mapNotNull { activeById[it.habitId] }.distinctBy { it.id }
+                }
         }
 
         // Phase 20.3：显示设置（课程 / 清单项 / 已完成 / 习惯打卡）
@@ -570,16 +578,26 @@ class CalendarRepositoryImpl @Inject constructor(
             eventsFlow,
             tasksFlow,
             coursesByDayFlow,
-            habitCountsFlow,
+            habitItemsFlow,
             extrasFlow,
-        ) { events, tasks, coursesData, habitCounts, extras ->
+        ) { events, tasks, coursesData, habitItems, extras ->
             val prefs = extras
             val summary = mutableMapOf<Long, DaySummary>()
 
             // 1. events 分组
             events.groupBy { it.date }.forEach { (date, evList) ->
                 val existing = summary[date] ?: DaySummary(date = date)
-                summary[date] = existing.copy(eventCount = evList.size)
+                summary[date] = existing.copy(
+                    eventCount = evList.size,
+                    items = existing.items + evList.map { event ->
+                        CalendarMonthItem(
+                            sourceId = event.id,
+                            title = event.title,
+                            kind = CalendarMonthItemKind.EVENT,
+                            colorArgb = event.color.toLong() and 0xFFFF_FFFFL,
+                        )
+                    },
+                )
             }
 
             // 2. tasks 分组
@@ -592,7 +610,16 @@ class CalendarRepositoryImpl @Inject constructor(
                     .forEach { (date, tList) ->
                         if (date in monthStart until monthEnd) {
                             val existing = summary[date] ?: DaySummary(date = date)
-                            summary[date] = existing.copy(taskCount = existing.taskCount + tList.size)
+                            summary[date] = existing.copy(
+                                taskCount = existing.taskCount + tList.size,
+                                items = existing.items + tList.map { task ->
+                                    CalendarMonthItem(
+                                        sourceId = task.id,
+                                        title = task.title,
+                                        kind = CalendarMonthItemKind.TASK,
+                                    )
+                                },
+                            )
                         }
                     }
                 // 2b. Phase 20.2：带时段的清单项按**占用的那几天**计数（跨午夜的占两天）
@@ -600,7 +627,48 @@ class CalendarRepositoryImpl @Inject constructor(
                     CalendarTaskFilter.occupiedDays(task).forEach { day ->
                         if (day in monthStart until monthEnd) {
                             val existing = summary[day] ?: DaySummary(date = day)
-                            summary[day] = existing.copy(taskCount = existing.taskCount + 1)
+                            summary[day] = existing.copy(
+                                taskCount = existing.taskCount + 1,
+                                items = existing.items + CalendarMonthItem(
+                                    sourceId = task.id,
+                                    title = task.title,
+                                    kind = CalendarMonthItemKind.TASK,
+                                ),
+                            )
+                        }
+                    }
+                }
+                tasks.completedPlain.filter { it.dueDate != null }
+                    .groupBy { startOfDayMillis(it.dueDate!!) }
+                    .forEach { (date, tList) ->
+                        if (date in monthStart until monthEnd) {
+                            val existing = summary[date] ?: DaySummary(date = date)
+                            summary[date] = existing.copy(
+                                completedTaskCount = existing.completedTaskCount + tList.size,
+                                items = existing.items + tList.map { task ->
+                                    CalendarMonthItem(
+                                        sourceId = task.id,
+                                        title = task.title,
+                                        kind = CalendarMonthItemKind.TASK,
+                                        isCompleted = true,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                tasks.completedTimed.forEach { task ->
+                    CalendarTaskFilter.occupiedDays(task).forEach { day ->
+                        if (day in monthStart until monthEnd) {
+                            val existing = summary[day] ?: DaySummary(date = day)
+                            summary[day] = existing.copy(
+                                completedTaskCount = existing.completedTaskCount + 1,
+                                items = existing.items + CalendarMonthItem(
+                                    sourceId = task.id,
+                                    title = task.title,
+                                    kind = CalendarMonthItemKind.TASK,
+                                    isCompleted = true,
+                                ),
+                            )
                         }
                     }
                 }
@@ -612,8 +680,8 @@ class CalendarRepositoryImpl @Inject constructor(
             // 月初在第 3 周、月末在第 8 周时整月用同一个周次，跨周月份的角标会不准。
             // 现在对月内每一天单独投影一次，周次按**那天**算。
             val monthDates = enumerateDatesInRange(monthStart, monthEnd)
-            val courseCounts = if (prefs.showCourses) {
-                countCoursesPerDay(
+            val dayCourses = if (prefs.showCourses) {
+                coursesPerDay(
                     joinedRows = coursesData.joined,
                     mirroredCourses = coursesData.mirrored,
                     exceptions = coursesData.exceptions,
@@ -627,17 +695,38 @@ class CalendarRepositoryImpl @Inject constructor(
                 // Phase 20.3：关掉「课程」开关 → 课程数记 0，
                 // 但**仍然要建出这一天的 entry**（isToday 标记挂在 entry 上）。
                 val existing = summary[date] ?: DaySummary(date = date)
-                summary[date] = existing.copy(courseCount = courseCounts[date] ?: 0)
+                val courses = dayCourses[date].orEmpty()
+                summary[date] = existing.copy(
+                    courseCount = courses.size,
+                    items = existing.items + courses.map { course ->
+                        CalendarMonthItem(
+                            sourceId = course.id,
+                            title = course.name,
+                            kind = CalendarMonthItemKind.COURSE,
+                            colorArgb = course.color.toLong() and 0xFFFF_FFFFL,
+                        )
+                    },
+                )
             }
 
             // 4. 习惯打卡（Phase 24B）
             //
             // 关掉「习惯打卡」开关 → 这一整段不算（月网格上不显示习惯角标）。
             if (prefs.showHabits) {
-                habitCounts.forEach { (date, count) ->
+                habitItems.forEach { (date, habits) ->
                     if (date in monthStart until monthEnd) {
                         val existing = summary[date] ?: DaySummary(date = date)
-                        summary[date] = existing.copy(habitCount = count)
+                        summary[date] = existing.copy(
+                            habitCount = habits.size,
+                            items = existing.items + habits.map { habit ->
+                                CalendarMonthItem(
+                                    sourceId = habit.id,
+                                    title = habit.name,
+                                    kind = CalendarMonthItemKind.HABIT,
+                                    isCompleted = true,
+                                )
+                            },
+                        )
                     }
                 }
             }
@@ -836,6 +925,8 @@ class CalendarRepositoryImpl @Inject constructor(
 private data class MonthTaskBuckets(
     val plain: List<Task> = emptyList(),
     val timed: List<Task> = emptyList(),
+    val completedPlain: List<Task> = emptyList(),
+    val completedTimed: List<Task> = emptyList(),
 )
 
 /**
@@ -871,6 +962,7 @@ internal fun TaskEntity.toDomain(): Task = Task(
     isCompleted = isCompleted,
     category = category,
     reminderTime = reminderTime,
+    reminderOffsetMinutes = reminderOffsetMinutes,
     createdAt = createdAt,
     updatedAt = updatedAt,
     repeatType = com.example.personalassistant.feature.task.domain.model.RepeatType.fromDb(repeatType),

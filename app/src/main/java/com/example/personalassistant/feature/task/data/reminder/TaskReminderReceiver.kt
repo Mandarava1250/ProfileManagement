@@ -33,7 +33,6 @@ class TaskReminderReceiver : BroadcastReceiver() {
             Log.w(TAG, "invalid reminder intent taskId=$taskId title='$title'")
             return
         }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -43,6 +42,9 @@ class TaskReminderReceiver : BroadcastReceiver() {
                 Log.w(TAG, "POST_NOTIFICATIONS not granted, skip showing notification")
                 return
             }
+        }
+        if (intent.getBooleanExtra(EXTRA_PERSISTENT, false)) {
+            AlarmManagerReminderScheduler.scheduleNextPersistent(context, taskId, title, body)
         }
 
         val notificationId = NotificationIdGenerator.forTask(taskId)
@@ -64,5 +66,6 @@ class TaskReminderReceiver : BroadcastReceiver() {
         const val EXTRA_TASK_ID = "taskId"
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"
+        const val EXTRA_PERSISTENT = "persistent"
     }
 }
