@@ -5229,3 +5229,99 @@ uses Gradle internal APIs, or use Gradle 9.5.
 
 按 AGENTS 的约定，用临时 `--init-script` 把 Maven Central 提前解决，没有改 `settings.gradle.kts`。
 脚本在 `artifacts/central-first-init.gradle`（`artifacts/` 已被忽略，不入库）。
+
+## 新建任务时间、优先级与重复规则优化
+
+### 完成内容
+
+- 新建任务页的日期入口合并为“日期与时间”：日期页保留已选时刻，时间段页支持开始、结束时间；开始时间首次选择时预填当前分钟，结束时间默认一小时，支持跨日显示及结束早于开始的校验。
+- 优先级统一为无优先级、不紧急且不重要（青色）、紧急但不重要（蓝色）、不紧急但重要（橙色）、紧急且重要（红色）；任务卡、详情点、清单、日历和矩阵使用对应颜色，矩阵直接使用优先级表达的紧急与重要属性。
+- 重复规则支持每 N 天 / 周 / 月 / 年、每周多选星期、结束日期和总次数；月末与闰日以首次日期为锚点，生成下一次实例时移动截止、开始、结束时间及提醒。
+- Room 升级到 v31，新增重复间隔、日期锚点和次数状态；v30 数据按确认的顺序转换优先级，并将旧 `daily + repeatDays` 自定义星期转换为按周重复。备份格式升级到 v10，解密后的旧任务 JSON 先经过兼容转换。
+
+### 验证
+
+- `:app:testDebugUnitTest`：2209 项通过。
+- `:app:assembleDebug`：通过。
+- `:app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.personalassistant.core.database.Migration_30_31Test`：1 项通过，真实执行 v30 → v31 并由 Room 校验 schema 与旧数据。
+- `:app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.personalassistant.feature.task.presentation.edit.TaskEditScreenTest`：2 项通过。
+- 在 pm_ui36 模拟器上安装并走查：新建任务页进入“日期与时间”，日期/时间段页签可切换；打开开始时间后默认显示当前小时和分钟，并按“小时 → 分钟”呈现。未完成全部保存路径和每次规则的手工走查。
+
+### 说明
+
+- 生成重复实例时提醒按相对原截止时间的偏移移动；未设置提醒则保持未设置。
+- 自动化测试和本次走查不能替代对所有主题、屏幕尺寸的最终视觉验收。
+
+### 后续交互调整
+
+- 时间段的时间选择从数字列表改为 24 小时时钟表盘，选择小时自动进入分钟表盘。
+- 优先级改为横向排列的五个旗帜图标，保留五种语义色和简短标签。
+- 重复面板先列常用周期；进入“自定义重复”后，再设置天 / 周 / 月 / 年、间隔、星期和结束方式。
+- 重新执行 `:app:assembleDebug` 与 `:app:testDebugUnitTest`，均通过；在 pm_ui36 模拟器检查了横向优先级、时间时钟表盘和自定义重复编辑页。
+
+### 时区、延迟提交与结束时间跟随
+
+- 时间表盘下方显示当前时区，点击可搜索并选择系统可用的全部时区；默认使用设备本地时区。
+- 日期、时间段、时间、时区和清除操作仅修改面板内的草稿，只有点击外层“确定”后才写入任务，取消或关闭保持原状态。
+- 未单独设置结束时间时，结束时间跟随开始时间；单独修改结束时间后才保留自定义值。Room schema 升级到 v32，备份格式升级到 v11，并兼容旧备份。
+- `:app:assembleDebug`、`:app:testDebugUnitTest` 通过；`:app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.personalassistant.core.database.Migration_31_32Test` 通过。
+- 在 pm_ui36 模拟器验证开始与结束时间默认一致；表盘下方显示本地时区，时区弹窗可打开并展示可用时区与搜索框。
+
+### 提醒时间选择器与全局时钟视觉
+
+- 抽取 `ClockTimePicker` 共享组件，任务时间段和提醒共用 12 小时制消息表盘、上午/下午切换、分钟选择、全部时区搜索和上午 12:00 午夜确认。
+- 提醒选择器支持选择具体日期与时间；选择只保存在面板草稿，点击外层“确定”后才写入提醒；支持“不提醒”清除。
+- 按确认范围统一全局视觉 token 与公共控件（主色、表面层级、圆角、字阶、留白、卡片和入口行样式），保留各页面现有布局。
+- 新增时钟 12/24 小时换算和跨时区绝对时间测试；`:app:assembleDebug`、`:app:testDebugUnitTest` 通过，任务编辑页仪器测试 2 项通过，Migration_30_31Test 在模拟器通过。
+- 在 pm_ui36 模拟器检查首页主题、新建任务页与提醒面板，确认提醒面板可打开日期页及 12 小时制时钟，时钟下方显示时区。
+
+### 提醒双模式、月视图详情与时区中文名
+
+- 未设置结束时间时，结束时间继续跟随开始时间；只有手动修改结束时间后才保留自定义值。
+- 任务提醒支持“指定日期时间”和“按任务时间提前 N 分钟”二选一；相对提醒在调度、重建和重复任务生成时依次以开始时间、截止时间减去提前分钟数计算触发时刻。Room 升级到 v33，备份格式升级到 v12，旧备份默认沿用固定时间提醒。
+- 日历与清单的新建任务入口统一为 `NewTaskFab`，均导航到共享的 `TaskEditScreen`；日历保留带入选中日期的行为。
+- 日历月视图日期格显示任务完成进度 `完成x/y`（无事但有日程时显示事项数），超过 3 项显示向下提示；点击日期后在底部展开可滚动的“当日事项”面板，可查看日程、任务、课程和习惯，并直接勾选任务。
+- 时区列表主名称全部改为中文（附 UTC 偏移，本地时区标注 `· 本地`），常见时区有稳定中文名，其余时区按区域中文名兜底；搜索仍支持中文名和英文 IANA ID，且新增遍历全部可用时区的测试确保主名称含中文。
+- `:app:testDebugUnitTest` 通过；`:app:assembleDebug` 与 `:app:compileDebugAndroidTestKotlin` 通过；`:app:connectedDebugAndroidTest` 聚焦 `Migration_32_33Test` 在 `pm_ui36` 模拟器 1 项通过，验证 v32 旧提醒数据迁移到 v33 后 `reminderTime` 保留且 `reminderOffsetMinutes` 默认为空。
+- 已在 `pm_ui36` 模拟器确认时区列表显示中文名称、本地时区默认并标注“本地”，以及点击月视图日期可展开“当日事项”面板。
+- 未运行整包 `connectedDebugAndroidTest`；月视图详情面板未填充大量事项做滚动实机走查，也未检查所有主题和屏幕尺寸。
+
+### 提醒列表、未设置状态与月视图事项标签
+
+- 提醒面板标题统一为“提醒”；“提前多久”改为图 1 风格的纵向列表：无、准时、提前 5 分钟、提前 30 分钟、提前 1 小时、提前 1 天、结束时、自定义；底部提供取消/确定与已有提醒的清除。自定义支持天/小时/分钟；最近使用通过 DataStore 持久化并最多保留 3 条。
+- 新增提醒结束基准 `reminderAtEnd` 与持续提醒 `persistentReminder`：结束时以结束时间（其次开始/截止时间）为基准；持续提醒每 5 分钟重复，直到任务完成、删除或清除提醒。完成后由 `TaskRepositoryImpl.toggleTaskComplete` 统一取消调度与通知；Room 升级到 v34，备份格式升级到 v13，旧备份字段默认关闭。
+- 新建任务不再隐藏预填日历传入日期的 09:00–10:00 时段；日期与时间未选择时属性行只显示“未设置”，清除日期会同时清除起止时间。
+- 移除月视图顶部“点击日期查看当日事项，向下滑动查看全部”提示；日期格改为显示当日事项的彩色标签（任务/日程/课程/习惯），超过 4 条显示 `+N`，保留点击日期打开的当日事项详情面板。
+- `:app:testDebugUnitTest` 通过（含新增提醒标签、结束时基准、持续提醒调度、最近使用、迁移 SQL 形状与月视图标签测试）；`:app:assembleDebug` 与 `:app:compileDebugAndroidTestKotlin` 通过；`:app:connectedDebugAndroidTest` 聚焦 `Migration_33_34Test` 与 `TaskEditScreenTest` 在 `pm_ui36` 模拟器 3 项通过。
+- 在 `pm_ui36` 模拟器确认：新建任务日期与时间仅显示“未设置”；提醒面板标题为“提醒”，列表/最近使用/清除显示正常；月视图无顶部提示词且当天事项以标签显示在日期格内。
+- 未运行整包 `connectedDebugAndroidTest`；持续提醒的跨 5 分钟真实通知链、自定义输入面板和不同主题/屏幕尺寸尚未做完整人工走查。
+
+### 周视图底部清单移除
+
+- 移除日历周视图底部的整周日期清单（`AgendaStream`），只保留周日历时间轴。
+- `:app:assembleDebug` 通过；在 `pm_ui36` 模拟器确认周视图底部不再显示“12月7日 星期一”等日期文本。
+
+---
+
+## 发版 v0.4.1（2026-12-23）
+
+### 版本号
+
+- `app/build.gradle.kts`：`versionCode` 8 → **9**，`versionName` `0.4.0` → **`0.4.1`**
+- 发布说明：`docs/v0.4.1-发布说明.md`
+- 工具链不变：AGP 8.13.2 / Kotlin 2.0.21 / KSP 2.0.21-1.0.28 / Gradle wrapper 9.5.0
+
+### 验证
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| JVM 单测 | `:app:testDebugUnitTest` | **2229 用例 / 0 失败 / 0 跳过** |
+| release | `:app:assembleRelease` | R8 + lintVital 通过，`app-release.apk` **4,737,770 字节** |
+| 签名 | `apksigner verify --print-certs` | 签名有效，`CN=ProfileManagement` |
+| 包信息 | `aapt2 dump badging` | `versionCode='9'` `versionName='0.4.1'`，`minSdk 26` / `targetSdk 34` |
+| androidTest 全量 | `:app:connectedDebugAndroidTest`（`pm_ui36`） | **151 条 / 0 失败 / 1 跳过**（SAF 路径按设计 `@Ignore`） |
+
+### 说明
+
+- 本版包含 Room v34（30 → 34 迁移）与备份格式 v13；迁移仪器测试、任务编辑页测试和整包仪器测试均已通过。
+- 已在 `pm_ui36` 模拟器人工检查新建任务未设置状态、提醒列表与最近使用、月视图事项标签和周视图底部清单移除；持续提醒的跨 5 分钟真实通知链、自定义输入面板及所有主题/屏幕尺寸尚未完整人工走查。
