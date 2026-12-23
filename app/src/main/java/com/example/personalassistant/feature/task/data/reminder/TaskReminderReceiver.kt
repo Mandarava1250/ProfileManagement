@@ -28,6 +28,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
         val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
+        val slotIndex = intent.getIntExtra(EXTRA_SLOT_INDEX, 0)
 
         if (taskId <= 0L || title.isBlank()) {
             Log.w(TAG, "invalid reminder intent taskId=$taskId title='$title'")
@@ -44,7 +45,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
             }
         }
         if (intent.getBooleanExtra(EXTRA_PERSISTENT, false)) {
-            AlarmManagerReminderScheduler.scheduleNextPersistent(context, taskId, title, body)
+            AlarmManagerReminderScheduler.scheduleNextPersistent(context, taskId, slotIndex, title, body)
         }
 
         val notificationId = NotificationIdGenerator.forTask(taskId)
@@ -67,5 +68,6 @@ class TaskReminderReceiver : BroadcastReceiver() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"
         const val EXTRA_PERSISTENT = "persistent"
+        const val EXTRA_SLOT_INDEX = "slotIndex"
     }
 }

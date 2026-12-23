@@ -10,6 +10,7 @@ import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
+import com.example.personalassistant.feature.task.domain.model.MAX_TASK_REMINDERS
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.ZoneId
 import javax.inject.Inject
@@ -40,7 +41,13 @@ class AlarmManagerReminderScheduler @Inject constructor(
             Log.w(TAG, "triggerAt already past (${info.triggerAt}), skip scheduling for task=${info.taskId}")
             return
         }
-        val pi = buildPendingIntent(info.taskId, info.title, info.body, info.persistent)
+        val pi = buildPendingIntent(
+            info.taskId,
+            info.title,
+            info.body,
+            info.persistent,
+            info.slotIndex,
+        ) ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (alarmManager.canScheduleExactAlarms()) {
@@ -59,8 +66,10 @@ class AlarmManagerReminderScheduler @Inject constructor(
     }
 
     override suspend fun cancel(taskId: Long) {
-        val pi = buildPendingIntent(taskId, "", "", mutable = false)
-        alarmManager.cancel(pi)
+        repeat(MAX_TASK_REMINDERS) { slot ->
+            buildPendingIntent(taskId, "", "", slotIndex = slot, mutable = false)
+                ?.let(alarmManager::cancel)
+        }
         NotificationHelper.cancel(context, NotificationIdGenerator.forTask(taskId))
         Log.i(TAG, "🟦 [AlarmManager] cancelled task=$taskId")
     }
@@ -75,17 +84,19 @@ class AlarmManagerReminderScheduler @Inject constructor(
         title: String,
         body: String,
         persistent: Boolean = false,
+        slotIndex: Int = 0,
         mutable: Boolean = true,
-    ): PendingIntent {
+    ): PendingIntent? {
         val intent = Intent(context, TaskReminderReceiver::class.java).apply {
             action = TaskReminderReceiver.ACTION_TASK_REMINDER
             putExtra(TaskReminderReceiver.EXTRA_TASK_ID, taskId)
             putExtra(TaskReminderReceiver.EXTRA_TITLE, title)
             putExtra(TaskReminderReceiver.EXTRA_BODY, body)
             putExtra(TaskReminderReceiver.EXTRA_PERSISTENT, persistent)
-            data = android.net.Uri.parse("task://$taskId")
+            putExtra(TaskReminderReceiver.EXTRA_SLOT_INDEX, slotIndex)
+            data = reminderUri(taskId, slotIndex)
         }
-        val requestCode = requestCodeFor(taskId)
+        val requestCode = requestCodeFor(taskId, slotIndex)
         val flags = if (mutable) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -98,11 +109,25 @@ class AlarmManagerReminderScheduler @Inject constructor(
         private const val TAG = "TaskReminderAlarm"
         private const val REQUEST_CODE_BASE = 50_000
 
-        private fun requestCodeFor(taskId: Long): Int =
-            REQUEST_CODE_BASE + (taskId and 0x7FFF_FFFFL).toInt()
+        private fun reminderUri(taskId: Long, slotIndex: Int) = android.net.Uri.parse(
+            if (slotIndex == 0) "task://$taskId" else "task://$taskId/reminders/$slotIndex",
+        )
+
+        private fun requestCodeFor(taskId: Long, slotIndex: Int): Int =
+            if (slotIndex == 0) {
+                REQUEST_CODE_BASE + (taskId and 0x7FFF_FFFFL).toInt()
+            } else {
+                REQUEST_CODE_BASE + 1_000 + ((taskId * MAX_TASK_REMINDERS + slotIndex) and 0x0FFF_FFFFL).toInt()
+            }
 
         /** 持续提醒触发后由 Receiver 排下一次；取消 task 会清除同一个 PendingIntent。 */
-        fun scheduleNextPersistent(context: Context, taskId: Long, title: String, body: String) {
+        fun scheduleNextPersistent(
+            context: Context,
+            taskId: Long,
+            slotIndex: Int,
+            title: String,
+            body: String,
+        ) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, TaskReminderReceiver::class.java).apply {
                 action = TaskReminderReceiver.ACTION_TASK_REMINDER
@@ -110,11 +135,12 @@ class AlarmManagerReminderScheduler @Inject constructor(
                 putExtra(TaskReminderReceiver.EXTRA_TITLE, title)
                 putExtra(TaskReminderReceiver.EXTRA_BODY, body)
                 putExtra(TaskReminderReceiver.EXTRA_PERSISTENT, true)
-                data = android.net.Uri.parse("task://$taskId")
+                putExtra(TaskReminderReceiver.EXTRA_SLOT_INDEX, slotIndex)
+                data = reminderUri(taskId, slotIndex)
             }
             val pi = PendingIntent.getBroadcast(
                 context,
-                requestCodeFor(taskId),
+                requestCodeFor(taskId, slotIndex),
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )

@@ -35,12 +35,15 @@ open class RebuildTaskRemindersUseCase @Inject constructor(
         val tasks = taskRepository.getTasksWithReminders()
         var count = 0
         for (task in tasks) {
-            val triggerAt = task.resolveReminderTime() ?: continue
-            // 提醒时间已经过去 —— 重排也没意义（响出来是过期信息）
-            // 持续提醒仍然有效，交给 ScheduleReminderUseCase 排到下个重复周期。
-            if (triggerAt <= now && !task.persistentReminder) continue
-            scheduleReminder(task)
-            count++
+            val resolved = task.resolveReminderTimes()
+            val activeCount = resolved.withIndex().count { (index, value) ->
+                // 持续提醒只挂在最后一条规则上，其余已过期的提前提醒直接跳过。
+                value.second > now || task.persistentReminder && index == resolved.lastIndex
+            }
+            if (activeCount > 0) {
+                scheduleReminder(task)
+                count += activeCount
+            }
         }
         return count
     }

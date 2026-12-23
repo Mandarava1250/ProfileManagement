@@ -151,4 +151,17 @@ class GpaRuleInputGuardTest {
         assertEquals(0, newMinScore)
         GradeMapping(minScore = newMinScore, gradePoint = 0.0)
     }
+
+    @Test
+    fun `grade point parser rejects values above school scale`() {
+        assertEquals(4.0, GpaRuleInputGuard.parseGradePoint("4.0", 4.0))
+        assertNull(GpaRuleInputGuard.parseGradePoint("4.3", 4.0))
+    }
+
+    @Test
+    fun `common GPA presets map their top scores to scale maximum`() {
+        GpaRule.COMMON_PRESETS.forEach { (_, rule) ->
+            assertEquals(rule.scaleMax, rule.scoreToGradePoint(95), 0.0)
+        }
+    }
 }

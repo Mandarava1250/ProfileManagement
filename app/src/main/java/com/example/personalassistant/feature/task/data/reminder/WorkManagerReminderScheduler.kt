@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
+import com.example.personalassistant.feature.task.domain.model.MAX_TASK_REMINDERS
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Duration
 import java.time.Instant
@@ -51,14 +52,16 @@ class WorkManagerReminderScheduler @Inject constructor(
             .putString(TaskReminderWorker.KEY_BODY, info.body)
             .putString(TaskReminderWorker.KEY_TRIGGER_AT, info.triggerAt.toString())
             .putBoolean(TaskReminderWorker.KEY_PERSISTENT, info.persistent)
+            .putInt(TaskReminderWorker.KEY_SLOT_INDEX, info.slotIndex)
             .build()
         val request = OneTimeWorkRequestBuilder<TaskReminderWorker>()
             .setInitialDelay(delay)
             .setInputData(data)
             .addTag(TAG)
+            .addTag(taskTag(info.taskId))
             .build()
         workManager.enqueueUniqueWork(
-            uniqueName(info.taskId),
+            uniqueName(info.taskId, info.slotIndex),
             ExistingWorkPolicy.REPLACE,
             request,
         )
@@ -66,7 +69,11 @@ class WorkManagerReminderScheduler @Inject constructor(
     }
 
     override suspend fun cancel(taskId: Long) {
-        workManager.cancelUniqueWork(uniqueName(taskId))
+        workManager.cancelAllWorkByTag(taskTag(taskId))
+        // 兼容升级前没有 task tag 的槽位 0 任务。
+        repeat(MAX_TASK_REMINDERS) { slot ->
+            workManager.cancelUniqueWork(uniqueName(taskId, slot))
+        }
         NotificationHelper.cancel(context, NotificationIdGenerator.forTask(taskId))
         Log.i(TAG, "🟦 [WorkManager] cancelled task=$taskId")
     }
@@ -79,6 +86,9 @@ class WorkManagerReminderScheduler @Inject constructor(
     companion object {
         internal const val TAG = "TaskReminderWM"
         private const val UNIQUE_PREFIX = "task-reminder-"
-        internal fun uniqueName(taskId: Long): String = "$UNIQUE_PREFIX$taskId"
+        internal fun uniqueName(taskId: Long, slotIndex: Int = 0): String =
+            if (slotIndex == 0) "$UNIQUE_PREFIX$taskId" else "$UNIQUE_PREFIX$taskId-$slotIndex"
+
+        internal fun taskTag(taskId: Long): String = "task-reminder-task-$taskId"
     }
 }

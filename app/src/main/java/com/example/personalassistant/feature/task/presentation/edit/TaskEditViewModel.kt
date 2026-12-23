@@ -12,6 +12,7 @@ import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.domain.model.TaskReminderRule
 import com.example.personalassistant.feature.task.domain.model.parseQuickInput
 import com.example.personalassistant.feature.task.domain.model.removeTokenRange
 import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
@@ -29,7 +30,7 @@ import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCateg
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpsertTaskUseCase
-import com.example.personalassistant.feature.task.domain.usecase.resolveReminderTime
+import com.example.personalassistant.feature.task.domain.usecase.resolveReminderTimes
 import com.example.personalassistant.navigation.Screen
 import com.example.personalassistant.feature.task.presentation.util.DefaultTagPalette
 import com.example.personalassistant.feature.task.presentation.edit.SubTaskProgress
@@ -102,6 +103,14 @@ open class TaskEditViewModel @Inject constructor(
 
     private val taskId: Long = savedStateHandle.get<Long>(Screen.EditTask.ARG_TASK_ID) ?: -1L
     private val isNew: Boolean = taskId <= 0L
+    private var initialNewTaskDateConsumed = false
+
+    /** 从日历新建时预填当前选中日；只生效一次，不改后续用户选择。 */
+    fun setInitialNewTaskDate(millis: Long) {
+        if (!isNew || initialNewTaskDateConsumed) return
+        initialNewTaskDateConsumed = true
+        _uiState.update { it.copy(dueDate = millis) }
+    }
 
     /**
      * Phase 5b: 改 `protected` 让单测 / 仪表测试能 fork VM 子类喂初始 state。
@@ -212,6 +221,7 @@ open class TaskEditViewModel @Inject constructor(
                         reminderOffsetMinutes = result.task.reminderOffsetMinutes,
                         reminderAtEnd = result.task.reminderAtEnd,
                         persistentReminder = result.task.persistentReminder,
+                        reminderRules = result.task.reminderRules,
                         // Phase 8 Sub-step 8：节假日策略落库字段加载
                         holidayStrategy = result.task.holidayStrategy,
                         // Phase 33：归属清单
@@ -493,19 +503,32 @@ open class TaskEditViewModel @Inject constructor(
         reminderAtEnd: Boolean = false,
         persistent: Boolean = false,
     ) {
+        val rule = when {
+            millis != null -> TaskReminderRule.at(millis)
+            offsetMinutes != null -> TaskReminderRule.relative(offsetMinutes, reminderAtEnd)
+            else -> null
+        }
+        onReminderRulesSelected(listOfNotNull(rule), persistent)
+    }
+
+    fun onReminderRulesSelected(rules: List<TaskReminderRule>, persistent: Boolean) {
+        val selected = rules.distinctBy {
+            Triple(it.timeMillis, it.offsetMinutes, it.atEnd)
+        }
+        val first = selected.firstOrNull()
         _uiState.update {
             it.copy(
-                reminderTime = millis,
-                reminderOffsetMinutes = offsetMinutes,
-                reminderAtEnd = offsetMinutes != null && reminderAtEnd,
-                persistentReminder = (millis != null || offsetMinutes != null) && persistent,
+                reminderRules = selected,
+                reminderTime = first?.timeMillis,
+                reminderOffsetMinutes = first?.offsetMinutes,
+                reminderAtEnd = first?.offsetMinutes != null && first.atEnd,
+                persistentReminder = selected.isNotEmpty() && persistent,
                 showReminderPicker = false,
             )
         }
-        if (offsetMinutes != null && !reminderAtEnd) {
-            viewModelScope.launch {
-                reminderPreferencesRepository.recordRecentOffset(offsetMinutes)
-            }
+        viewModelScope.launch {
+            selected.filter { it.offsetMinutes != null && !it.atEnd }
+                .forEach { reminderPreferencesRepository.recordRecentOffset(it.offsetMinutes!!) }
         }
     }
 
@@ -516,6 +539,7 @@ open class TaskEditViewModel @Inject constructor(
                 reminderOffsetMinutes = null,
                 reminderAtEnd = false,
                 persistentReminder = false,
+                reminderRules = emptyList(),
             )
         }
     }
@@ -638,6 +662,7 @@ open class TaskEditViewModel @Inject constructor(
                         reminderOffsetMinutes = state.reminderOffsetMinutes,
                         reminderAtEnd = state.reminderAtEnd,
                         persistentReminder = state.persistentReminder,
+                        reminderRules = state.reminderRules,
                         repeatType = repeatType,
                         // Phase 4b：把 CustomWeekdays 序列化为 "MON,..." 字符串，让自定义星期真持久化
                         repeatDays = RepeatRule.formatDaysString(customDays),
@@ -671,6 +696,7 @@ open class TaskEditViewModel @Inject constructor(
                         reminderOffsetMinutes = state.reminderOffsetMinutes,
                         reminderAtEnd = state.reminderAtEnd,
                         persistentReminder = state.persistentReminder,
+                        reminderRules = state.reminderRules,
                         repeatType = repeatType,
                         repeatDays = RepeatRule.formatDaysString(customDays),
                         repeatInterval = state.repeatRule.interval,
@@ -699,8 +725,11 @@ open class TaskEditViewModel @Inject constructor(
                 }
                 val savedTask = task.copy(id = newRowId)
                 // Phase 5b：按 reminder + 权限分三路调度
-                handleReminderAfterSave(savedTask)
-                _uiState.update { it.copy(isSaved = true) }
+                // 等权限结果落定后再关页；否则 launcher 所在页面先消失，
+                // 系统权限框返回时会把整个任务流带回桌面。
+                if (handleReminderAfterSave(savedTask)) {
+                    _uiState.update { it.copy(isSaved = true) }
+                }
             } catch (e: IllegalArgumentException) {
                 _uiState.update { it.copy(titleError = e.message ?: "保存失败") }
             } catch (e: Exception) {
@@ -716,21 +745,22 @@ open class TaskEditViewModel @Inject constructor(
      * 2) 已授权                                 → 直接 scheduleReminder
      * 3) 未授权 + 有 reminderTime               → 暂存 savedTask，等权限回调
      */
-    private fun handleReminderAfterSave(task: Task) {
-        viewModelScope.launch {
-            // 先取消旧调度（含持续提醒链与旧通知），再按最新设置重新调度。
-            cancelReminder(task.id)
-            if (task.resolveReminderTime() == null) {
-                scheduleReminder(task)
-            } else if (notificationPermissionRequester.isGranted()) {
-                scheduleReminder(task)
-            } else {
-                pendingReminderTask = task
-                _uiState.update {
-                    it.copy(shouldRequestNotificationPermission = true)
-                }
-            }
+    private suspend fun handleReminderAfterSave(task: Task): Boolean {
+        // 先取消旧调度（含持续提醒链与旧通知），再按最新设置重新调度。
+        cancelReminder(task.id)
+        if (task.resolveReminderTimes().isEmpty()) {
+            scheduleReminder(task)
+            return true
         }
+        if (notificationPermissionRequester.isGranted()) {
+            scheduleReminder(task)
+            return true
+        }
+        pendingReminderTask = task
+        _uiState.update {
+            it.copy(shouldRequestNotificationPermission = true)
+        }
+        return false
     }
 
     /**
@@ -817,10 +847,16 @@ open class TaskEditViewModel @Inject constructor(
         pendingReminderTask = null
         if (task == null) return
         if (granted) {
-            viewModelScope.launch { scheduleReminder(task) }
+            viewModelScope.launch {
+                scheduleReminder(task)
+                _uiState.update { it.copy(isSaved = true) }
+            }
         } else {
             _uiState.update {
-                it.copy(errorMessage = "已保存任务，但通知权限未开启，将不会响铃")
+                it.copy(
+                    errorMessage = "已保存任务，但通知权限未开启，将不会响铃",
+                    isSaved = true,
+                )
             }
         }
     }

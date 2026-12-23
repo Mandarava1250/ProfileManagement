@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.domain.usecase
 
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.domain.model.TaskReminderRule
 import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
@@ -28,30 +29,36 @@ open class ScheduleReminderUseCase @Inject constructor(
     private val isHolidayUseCase: IsHolidayUseCase,
 ) {
     open suspend operator fun invoke(task: Task) {
-        val rawTriggerAt = task.resolveReminderTime() ?: return
-        val triggerAt = if (task.persistentReminder && rawTriggerAt <= System.currentTimeMillis()) {
-            System.currentTimeMillis() + REMINDER_REPEAT_INTERVAL_MILLIS
-        } else {
-            rawTriggerAt
-        }
-        val triggerLocalDate = java.time.Instant.ofEpochMilli(triggerAt)
-            .atZone(ZoneId.systemDefault()).toLocalDate()
-        if (isHolidayUseCase(triggerLocalDate)) {
-            android.util.Log.i(
-                TAG,
-                "[HolidayAware] skip task=${task.id} trigger=${triggerLocalDate} (HOLIDAY)",
+        val resolved = task.resolveReminderTimes()
+        val persistentSlot = resolved.lastOrNull()?.first
+        resolved.forEach { (rule, rawTriggerAt) ->
+            // 持续提醒只延续最后一条通知，避免多个提前提醒同时建立循环链。
+            val persistent = task.persistentReminder && rule == persistentSlot
+            val triggerAt = if (persistent && rawTriggerAt <= System.currentTimeMillis()) {
+                System.currentTimeMillis() + REMINDER_REPEAT_INTERVAL_MILLIS
+            } else {
+                rawTriggerAt
+            }
+            val triggerLocalDate = java.time.Instant.ofEpochMilli(triggerAt)
+                .atZone(ZoneId.systemDefault()).toLocalDate()
+            if (isHolidayUseCase(triggerLocalDate)) {
+                android.util.Log.i(
+                    TAG,
+                    "[HolidayAware] skip task=${task.id} trigger=${triggerLocalDate} (HOLIDAY)",
+                )
+                return@forEach
+            }
+            scheduler.schedule(
+                ReminderInfo(
+                    taskId = task.id,
+                    title = task.title,
+                    body = task.description.orEmpty(),
+                    triggerAt = java.time.Instant.ofEpochMilli(triggerAt),
+                    persistent = persistent,
+                    slotIndex = task.slotIndex(rule),
+                )
             )
-            return
         }
-        scheduler.schedule(
-            ReminderInfo(
-                taskId = task.id,
-                title = task.title,
-                body = task.description.orEmpty(),
-                triggerAt = java.time.Instant.ofEpochMilli(triggerAt),
-                persistent = task.persistentReminder,
-            )
-        )
     }
 
     companion object {
@@ -59,10 +66,35 @@ open class ScheduleReminderUseCase @Inject constructor(
     }
 }
 
-/** 计算任务最终触发时间；固定提醒优先，相对提醒默认基于开始时间、其次截止时间。 */
-fun Task.resolveReminderTime(): Long? {
-    val offset = reminderOffsetMinutes ?: return reminderTime
-    val base = if (reminderAtEnd) {
+fun Task.effectiveReminderRules(): List<TaskReminderRule> = reminderRules.ifEmpty {
+    when {
+        reminderOffsetMinutes != null -> listOf(
+            TaskReminderRule(
+                id = "legacy-$id",
+                offsetMinutes = reminderOffsetMinutes,
+                atEnd = reminderAtEnd,
+            ),
+        )
+        reminderTime != null -> listOf(TaskReminderRule(id = "legacy-$id", timeMillis = reminderTime))
+        else -> emptyList()
+    }
+}
+
+/** 解析全部提醒并按时间排序；缺少相对基准的规则会被忽略。 */
+fun Task.resolveReminderTimes(): List<Pair<TaskReminderRule, Long>> =
+    effectiveReminderRules().mapNotNull { rule ->
+        resolveReminderTime(rule)?.let { rule to it }
+    }.sortedBy { it.second }
+
+/** 保留旧调用口径：返回最早的一条可解析提醒。 */
+fun Task.resolveReminderTime(): Long? = resolveReminderTimes().firstOrNull()?.second
+
+private fun Task.slotIndex(rule: TaskReminderRule): Int =
+    effectiveReminderRules().indexOfFirst { it.id == rule.id }.coerceAtLeast(0)
+
+private fun Task.resolveReminderTime(rule: TaskReminderRule): Long? {
+    val offset = rule.offsetMinutes ?: return rule.timeMillis
+    val base = if (rule.atEnd) {
         endAt ?: startAt ?: dueDate
     } else {
         startAt ?: dueDate

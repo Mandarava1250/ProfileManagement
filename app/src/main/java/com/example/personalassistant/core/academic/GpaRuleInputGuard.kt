@@ -86,6 +86,10 @@ object GpaRuleInputGuard {
     fun parseGradePoint(text: String): Double? =
         text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
 
+    /** 带学校上限的解析，避免把 9.0 写进 4.0 制规则时触发构造器异常。 */
+    fun parseGradePoint(text: String, scaleMax: Double): Double? =
+        parseGradePoint(text)?.takeIf { it <= scaleMax }
+
     /**
      * 解析「最高绩点」输入
      *

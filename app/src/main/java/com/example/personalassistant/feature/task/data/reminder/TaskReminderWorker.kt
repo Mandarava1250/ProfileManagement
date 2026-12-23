@@ -12,7 +12,7 @@ import androidx.work.WorkerParameters
 import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
-import com.example.personalassistant.feature.task.domain.usecase.resolveReminderTime
+import com.example.personalassistant.feature.task.domain.usecase.effectiveReminderRules
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
@@ -39,6 +39,7 @@ class TaskReminderWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val taskId = inputData.getLong(KEY_TASK_ID, -1L)
+        val slotIndex = inputData.getInt(KEY_SLOT_INDEX, 0)
         val title = inputData.getString(KEY_TITLE).orEmpty()
         val body = inputData.getString(KEY_BODY).orEmpty()
         if (taskId <= 0L || title.isBlank()) {
@@ -46,7 +47,7 @@ class TaskReminderWorker @AssistedInject constructor(
             return Result.success()
         }
         val task = taskRepository.observeTaskById(taskId).first()
-        if (task == null || task.isCompleted || task.resolveReminderTime() == null) {
+        if (task == null || task.isCompleted || task.effectiveReminderRules().getOrNull(slotIndex) == null) {
             Log.i(TAG, "skip task=$taskId (missing/completed/reminder cleared)")
             return Result.success()
         }
@@ -62,7 +63,7 @@ class TaskReminderWorker @AssistedInject constructor(
                 content = currentBody.ifBlank { "该任务到时间啦" },
             )
             if (inputData.getBoolean(KEY_PERSISTENT, false) && task.persistentReminder) {
-                scheduleNextPersistent(taskId, currentTitle, currentBody)
+                scheduleNextPersistent(taskId, slotIndex, currentTitle, currentBody)
             }
             Log.i(TAG, "🟦 [Worker] fired notification id=$notificationId task=$taskId title='$title'")
             Result.success()
@@ -76,7 +77,7 @@ class TaskReminderWorker @AssistedInject constructor(
         }
     }
 
-    private fun scheduleNextPersistent(taskId: Long, title: String, body: String) {
+    private fun scheduleNextPersistent(taskId: Long, slotIndex: Int, title: String, body: String) {
         val next = OneTimeWorkRequestBuilder<TaskReminderWorker>()
             .setInitialDelay(Duration.ofMillis(REMINDER_REPEAT_INTERVAL_MILLIS))
             .setInputData(
@@ -85,12 +86,14 @@ class TaskReminderWorker @AssistedInject constructor(
                     .putString(KEY_TITLE, title)
                     .putString(KEY_BODY, body)
                     .putBoolean(KEY_PERSISTENT, true)
+                    .putInt(KEY_SLOT_INDEX, slotIndex)
                     .build(),
             )
             .addTag(WorkManagerReminderScheduler.TAG)
+            .addTag(WorkManagerReminderScheduler.taskTag(taskId))
             .build()
         WorkManager.getInstance(applicationContext).enqueueUniqueWork(
-            WorkManagerReminderScheduler.uniqueName(taskId),
+            WorkManagerReminderScheduler.uniqueName(taskId, slotIndex),
             ExistingWorkPolicy.APPEND_OR_REPLACE,
             next,
         )
@@ -103,5 +106,6 @@ class TaskReminderWorker @AssistedInject constructor(
         const val KEY_BODY = "body"
         const val KEY_TRIGGER_AT = "triggerAt"
         const val KEY_PERSISTENT = "persistent"
+        const val KEY_SLOT_INDEX = "slotIndex"
     }
 }

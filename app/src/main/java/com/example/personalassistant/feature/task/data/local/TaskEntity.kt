@@ -113,6 +113,10 @@ data class TaskEntity(
     @ColumnInfo(name = "persistentReminder", defaultValue = "0")
     val persistentReminder: Boolean = false,
 
+    /** 多条提醒规则的 JSON；NULL 表示旧版本的单提醒数据，读取时回落到旧列。 */
+    @ColumnInfo(name = "reminderRulesJson")
+    val reminderRulesJson: String? = null,
+
     @ColumnInfo(name = "createdAt")
     val createdAt: Long = System.currentTimeMillis(),
 

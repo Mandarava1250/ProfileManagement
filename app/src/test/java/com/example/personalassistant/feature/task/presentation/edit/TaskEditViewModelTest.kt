@@ -415,7 +415,7 @@ class TaskEditViewModelTest {
         }
 
     @Test
-    fun `save() with reminderTime and permission NOT granted sets shouldRequest and skips schedule`() =
+    fun `save() with reminderTime and permission NOT granted waits for result before closing`() =
         runTest(testDispatcher) {
             permissionRequester.granted = false
             val vm = makeViewModel()
@@ -427,7 +427,7 @@ class TaskEditViewModelTest {
             advanceUntilIdle()
 
             assertEquals(1, upsertTaskUseCase.calls)
-            assertTrue(vm.uiState.value.isSaved)
+            assertFalse(vm.uiState.value.isSaved)
             assertEquals(1, permissionRequester.isGrantedCalls)
             assertEquals(0, scheduleReminderUseCase.calls)
             assertTrue(vm.uiState.value.shouldRequestNotificationPermission)

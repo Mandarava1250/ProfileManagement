@@ -188,8 +188,8 @@ object BackupFormatVersion {
      * 老备份解出来自然是「关」；`BackupValidator` 只拒绝 `formatVersion > FORMAT_VERSION`，
      * 所以升到 9 之后 **formatVersion ≤ 9 的备份依然能读**。
      */
-    /** v13：tasks 新增提醒结束基准与持续提醒字段，旧备份缺省为 false。 */
-    const val FORMAT_VERSION: Int = 13
+    /** v14：tasks 新增多提醒规则；旧备份缺省为 null，按旧提醒列还原。 */
+    const val FORMAT_VERSION: Int = 14
 
     /**
      * App 数据库 schema version（备份时的 schema 版本）

@@ -1,12 +1,11 @@
 package com.example.personalassistant.feature.calendar
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -18,11 +17,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
@@ -55,6 +62,8 @@ import com.example.personalassistant.feature.calendar.presentation.components.Mo
 import com.example.personalassistant.feature.calendar.presentation.components.MonthPickerSheet
 import com.example.personalassistant.feature.calendar.presentation.components.TaskTimeRangeSheet
 import com.example.personalassistant.feature.calendar.presentation.components.WeekCalendarView
+import com.example.personalassistant.feature.task.presentation.edit.TaskEditScreen
+import com.example.personalassistant.feature.task.presentation.edit.TaskEditViewModel
 import com.example.personalassistant.navigation.Screen
 import com.example.personalassistant.navigation.navigateToTab
 import kotlinx.coroutines.launch
@@ -99,6 +108,16 @@ fun CalendarScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshToday()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        viewModel.refreshToday()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // 路由变了就把 VM 切到对应视图
     LaunchedEffect(mode) { viewModel.applyMode(mode) }
 
@@ -113,6 +132,8 @@ fun CalendarScreen(
     var showMonthDetail by remember { mutableStateOf(false) }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showHabitCheckInSheet by remember { mutableStateOf(false) }
+    var showNewTaskSheet by remember { mutableStateOf(false) }
+    var newTaskSession by remember { mutableStateOf(0) }
 
     if (showMonthPicker) {
         MonthPickerSheet(
@@ -161,9 +182,15 @@ fun CalendarScreen(
         CalendarScreenMode.WEEK -> weekAgendaDays.sumOf { it.items.size }
         CalendarScreenMode.MONTH -> 0
     }
+    val todayStart = DateUtils.todayStartMillis()
+    val selectedDayIsToday = selectedDate == todayStart
+    val selectedWeekContainsToday = selectedDate?.let { date ->
+        val (weekStart, weekEndExclusive) = CalendarViewModel.computeWeekRange(date)
+        todayStart in weekStart until weekEndExclusive
+    } == true
     val subtitle = when (mode) {
-        CalendarScreenMode.DAY -> "今天 $itemCount 项安排 ⌄"
-        CalendarScreenMode.WEEK -> "本周 $itemCount 项安排 ⌄"
+        CalendarScreenMode.DAY -> (if (selectedDayIsToday) "今天" else "当日") + " $itemCount 项安排 ⌄"
+        CalendarScreenMode.WEEK -> (if (selectedWeekContainsToday) "本周" else "该周") + " $itemCount 项安排 ⌄"
         CalendarScreenMode.MONTH -> "本月安排 ⌄"
     }
 
@@ -221,9 +248,8 @@ fun CalendarScreen(
         floatingActionButton = {
             NewTaskFab(
                 onClick = {
-                    navController.navigate(
-                        Screen.EditTask.build(date = selectedDate ?: DateUtils.todayStartMillis())
-                    )
+                    newTaskSession++
+                    showNewTaskSheet = true
                 },
             )
         },
@@ -264,24 +290,16 @@ fun CalendarScreen(
                     )
                 }
 
-                // 周：整页一个滚动条 —— 上半周日历（时间轴跟着一起滚），
-                // 只保留周日历，不再在底部重复展示整周日期清单。
+                // 周：星期头部固定，只有时间轴滚动，避免日期头部被一起卷走。
                 CalendarScreenMode.WEEK -> {
-                    val weekScroll = rememberScrollState()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(weekScroll),
-                    ) {
-                        WeekCalendarView(
-                            timeline = weekTimeline,
-                            selectedDate = selectedDate,
-                            onDateClick = viewModel::onDateClick,
-                            onToggleTask = { task, done -> viewModel.toggleTask(task, done) },
-                            timeGridScrollState = weekScroll,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    // 时间轴独立滚动，星期与日期头部保持固定可见。
+                    WeekCalendarView(
+                        timeline = weekTimeline,
+                        selectedDate = selectedDate,
+                        onDateClick = viewModel::onDateClick,
+                        onToggleTask = { task, done -> viewModel.toggleTask(task, done) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 // 月：月日历网格在上，选中日标签列表在下
@@ -315,6 +333,26 @@ fun CalendarScreen(
                 }
             }
         }
+
+    if (showNewTaskSheet) {
+        val sheetViewModel: TaskEditViewModel = hiltViewModel(key = "calendar-new-task-$newTaskSession")
+        val newTaskDate = selectedDate ?: DateUtils.todayStartMillis()
+        LaunchedEffect(newTaskSession) { sheetViewModel.setInitialNewTaskDate(newTaskDate) }
+        val sheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.68f
+        ModalBottomSheet(
+            onDismissRequest = { showNewTaskSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+        ) {
+            Box(Modifier.fillMaxWidth().height(sheetHeight)) {
+                TaskEditScreen(
+                    taskId = -1L,
+                    onBack = { showNewTaskSheet = false },
+                    inModalSheet = true,
+                    viewModel = sheetViewModel,
+                )
+            }
+        }
+    }
 
         if (showMonthDetail && mode == CalendarScreenMode.MONTH) {
             MonthDayDetailSheet(

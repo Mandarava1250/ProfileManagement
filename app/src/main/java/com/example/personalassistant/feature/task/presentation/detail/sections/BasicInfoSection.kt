@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.domain.usecase.effectiveReminderRules
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import java.time.Instant
@@ -87,7 +88,13 @@ fun BasicInfoSection(
             val metaRows = listOfNotNull(
                 task.dueDate?.let { "截止：" to formatDueDate(it) },
                 task.category?.takeIf { it.isNotBlank() }?.let { "分类：" to it },
-                task.reminderTime?.let { "提醒：" to formatReminder(it) },
+                task.effectiveReminderRules().takeIf { it.isNotEmpty() }?.let { rules ->
+                    "提醒：" to if (rules.size == 1 && task.reminderTime != null) {
+                        formatReminder(task.reminderTime)
+                    } else {
+                        "${rules.size} 条"
+                    }
+                },
             )
             if (metaRows.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))

@@ -1,11 +1,15 @@
 package com.example.personalassistant.feature.calendar.presentation.components
 
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +33,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -138,52 +151,56 @@ private fun WeekDayHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = AppSpacing.sm),
+            .padding(vertical = AppSpacing.sm),
     ) {
-        days.forEach { day ->
-            val selected = selectedDate != null && day.date == selectedDate
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(AppSpacing.sm))
-                    .clickable { onDateClick(day.date) }
-                    .padding(vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = weekDayLabel(day.dayOfWeek),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
+        // 与时间轴左侧刻度列等宽，七天随后按同样宽度平分，日期中心才能和下方框线居中。
+        Spacer(Modifier.width(GutterWidth))
+        Row(modifier = Modifier.weight(1f)) {
+            days.forEach { day ->
+                val selected = selectedDate != null && day.date == selectedDate
+                Column(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .then(
-                            if (selected) {
-                                Modifier.background(MaterialTheme.colorScheme.primary)
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    contentAlignment = Alignment.Center,
+                        .weight(1f)
+                        .clip(RoundedCornerShape(AppSpacing.sm))
+                        .clickable { onDateClick(day.date) }
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = dayOfMonth(day.date),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        text = weekDayLabel(day.dayOfWeek),
+                        style = MaterialTheme.typography.labelSmall,
                         color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (selected) {
+                                    Modifier.background(MaterialTheme.colorScheme.primary)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = dayOfMonth(day.date),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -338,14 +355,19 @@ private fun WeekTimeGrid(
     // Phase 34: 分类名到颜色的映射（在 Composable 层解析，保持下面的纯函数不变）
     val categoryColors = rememberTaskCategoryColors()
 
-    // 打开就落在「现在」附近 —— 24 小时的轴从 00:00 划到上午十点要好几屏
-    LaunchedEffect(todayIndex) {
-        if (todayIndex >= 0) {
-            val target = with(density) {
-                (nowMinute / 60f * HourHeight.toPx() - 80.dp.toPx()).coerceAtLeast(0f)
-            }
-            scrollState.scrollTo(target.toInt())
+    // 周视图首先要能看见本周的实际安排；只有整周都空时才停在“现在”附近。
+    val firstArrangementMinute = remember(days, primary, categoryColors) {
+        days.flatMap { day -> day.buildWeekBlocks(primary, categoryColors) }
+            .minOfOrNull { it.startMinute }
+    }
+    val focusMinute = firstArrangementMinute ?: nowMinute
+
+    // 有安排时滚到最早一项附近，避免“现在”在深夜时把白天的任务整个滚出屏幕。
+    LaunchedEffect(todayIndex, focusMinute) {
+        val target = with(density) {
+            (focusMinute / 60f * HourHeight.toPx() - 80.dp.toPx()).coerceAtLeast(0f)
         }
+        scrollState.scrollTo(target.toInt())
     }
 
     Column(
@@ -358,7 +380,7 @@ private fun WeekTimeGrid(
                 .verticalScroll(ownScrollState)
         },
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(HourHeight * 24),
@@ -384,22 +406,124 @@ private fun WeekTimeGrid(
                 }
             }
 
-            // 右边：7 列
-            Row(
+            // 右边：7 列。按可用宽度显式分列，避免嵌套 Row 在纵向滚动容器里算错权重。
+            val gridWidth = maxWidth - GutterWidth
+            val columnWidth = if (days.isNotEmpty()) gridWidth / days.size else 0.dp
+            days.forEachIndexed { index, day ->
+                WeekDayColumnView(
+                    day = day,
+                    showNowLine = index == todayIndex,
+                    nowMinute = nowMinute,
+                    primary = primary,
+                    modifier = Modifier
+                        .width(columnWidth)
+                        .height(HourHeight * 24)
+                        .offset(x = GutterWidth + columnWidth * index),
+                )
+            }
+
+            val placedByDay = remember(days, primary, categoryColors) {
+                days.map { day -> day.buildWeekBlocks(primary, categoryColors).assignColumns() }
+            }
+            val hourLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            val dayFrameColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+            val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+            val textPaint = remember(onSurfaceColor) {
+                Paint().apply {
+                    isAntiAlias = true
+                    color = onSurfaceColor.toArgb()
+                }
+            }
+            val blocksDescription = remember(placedByDay) {
+                placedByDay.flatten().joinToString("；") { (block, _) -> block.title }
+            }
+            Canvas(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                    .matchParentSize()
+                    .semantics { contentDescription = blocksDescription }
+                    .pointerInput(placedByDay) {
+                        detectTapGestures { position ->
+                            val gutterPx = GutterWidth.toPx()
+                            val usableWidth = size.width.toFloat() - gutterPx
+                            val dayIndex = ((position.x - gutterPx) / (usableWidth / days.size.coerceAtLeast(1)))
+                                .toInt()
+                            val dayBlocks = placedByDay.getOrNull(dayIndex) ?: return@detectTapGestures
+                            val laneCount = dayBlocks.maxOfOrNull { it.second + 1 } ?: 1
+                            val dayLeft = gutterPx + dayIndex * usableWidth / days.size.coerceAtLeast(1)
+                            val laneWidth = usableWidth / days.size.coerceAtLeast(1) / laneCount
+                            val lane = ((position.x - dayLeft) / laneWidth).toInt()
+                            val minute = position.y / (HourHeight.toPx() / 60f)
+                            dayBlocks.firstOrNull { (block, col) ->
+                                col == lane && minute >= block.startMinute && minute <= block.endMinute
+                            }?.first?.task?.let { task -> onToggleTask(task, !task.isCompleted) }
+                        }
+                    },
             ) {
-                days.forEachIndexed { index, day ->
-                    WeekDayColumnView(
-                        day = day,
-                        showNowLine = index == todayIndex,
-                        nowMinute = nowMinute,
-                        primary = primary,
-                        categoryColors = categoryColors,
-                        onToggleTask = onToggleTask,
-                        modifier = Modifier.weight(1f),
+                val gutterPx = GutterWidth.toPx()
+                val usableWidth = (size.width - gutterPx).coerceAtLeast(0f)
+                val dayWidth = usableWidth / days.size.coerceAtLeast(1)
+                val pixelsPerMinute = HourHeight.toPx() / 60f
+                drawLine(
+                    color = hourLineColor,
+                    start = Offset(gutterPx, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1f,
+                )
+                repeat(24) { hour ->
+                    val y = hour * HourHeight.toPx()
+                    drawLine(
+                        color = hourLineColor,
+                        start = Offset(gutterPx, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1f,
                     )
+                }
+                // 每天用极淡的圆角框线独立框住；留出一点列间距，让相邻日期仍能看出分界。
+                val frameInset = 1.25.dp.toPx()
+                repeat(days.size) { dayIndex ->
+                    val frameWidth = (dayWidth - frameInset * 2).coerceAtLeast(1f)
+                    drawRoundRect(
+                        color = dayFrameColor,
+                        topLeft = Offset(
+                            x = gutterPx + dayIndex * dayWidth + frameInset,
+                            y = 0f,
+                        ),
+                        size = Size(frameWidth, size.height),
+                        cornerRadius = CornerRadius(6.dp.toPx()),
+                        style = Stroke(width = 0.75.dp.toPx()),
+                    )
+                }
+                placedByDay.forEachIndexed { dayIndex, placed ->
+                    val laneCount = placed.maxOfOrNull { it.second + 1 } ?: 1
+                    val laneWidth = dayWidth / laneCount
+                    placed.forEach { (block, lane) ->
+                        val left = gutterPx + dayIndex * dayWidth + lane * laneWidth + 1.dp.toPx()
+                        val top = block.startMinute * pixelsPerMinute
+                        val height = ((block.endMinute - block.startMinute) * pixelsPerMinute)
+                            .coerceAtLeast(18.dp.toPx())
+                        val width = (laneWidth - 2.dp.toPx()).coerceAtLeast(4.dp.toPx())
+                        val corner = CornerRadius(4.dp.toPx())
+                        drawRoundRect(
+                            color = block.color.copy(alpha = if (block.isCompleted) 0.14f else 0.30f),
+                            topLeft = Offset(left, top),
+                            size = Size(width, height),
+                            cornerRadius = corner,
+                        )
+                        drawRoundRect(
+                            color = block.color.copy(alpha = 0.65f),
+                            topLeft = Offset(left, top),
+                            size = Size(width, height),
+                            cornerRadius = corner,
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                        textPaint.textSize = 9.sp.toPx()
+                        drawContext.canvas.nativeCanvas.drawText(
+                            block.title.take(4),
+                            left + 4.dp.toPx(),
+                            top + minOf(height - 2.dp.toPx(), textPaint.textSize + 3.dp.toPx()),
+                            textPaint,
+                        )
+                    }
                 }
             }
         }
@@ -418,45 +542,14 @@ private fun WeekDayColumnView(
     showNowLine: Boolean,
     nowMinute: Int,
     primary: Color,
-    categoryColors: CategoryColorMap,
-    onToggleTask: (Task, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val blocks = remember(day, primary, categoryColors) { day.buildWeekBlocks(primary, categoryColors) }
-    // 同一天里时间撞上的块平分成几列并排，不然会盖住
-    val placed = remember(blocks) { blocks.assignColumns() }
-    // 按列分桶：placed 不变时桶也不变，别在 repeat(columnCount) 里反复全表扫描
-    val blocksByColumn = remember(placed) { placed.groupBy { it.second } }
-    val columnCount = placed.maxOfOrNull { it.second + 1 } ?: 1
-
     // 横线颜色在父层取一次：主题切换时父层重组 → 新颜色传下去
     val hourLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
 
     Box(modifier = modifier.fillMaxHeight()) {
         // 整点横线（独立子组件：颜色没变时这 24 个 Box 整段跳过）
         HourGridLines(hourLineColor)
-
-        // 块
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(HourHeight * 24),
-        ) {
-            repeat(columnCount) { col ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                ) {
-                    blocksByColumn[col].orEmpty().forEach { (block) ->
-                        TimelineBlockChip(
-                            block = block,
-                            onToggleTask = onToggleTask,
-                        )
-                    }
-                }
-            }
-        }
 
         // 「现在」线：只画在今天那一列，左边带个小圆点。
         //
@@ -508,70 +601,12 @@ private fun BoxScope.HourGridLines(color: Color) {
     }
 }
 
-@Composable
-private fun TimelineBlockChip(
-    block: WeekBlock,
-    onToggleTask: (Task, Boolean) -> Unit,
-) {
-    val top = HourHeight * (block.startMinute / 60f)
-    val height = HourHeight * ((block.endMinute - block.startMinute) / 60f)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 1.dp)
-            .offset(y = top)
-            .height(height - 1.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(block.color.copy(alpha = if (block.isCompleted) 0.10f else 0.18f))
-            .then(
-                if (block.task != null) {
-                    // 已完成的点一下是「取消完成」
-                    Modifier.clickable { onToggleTask(block.task, !block.task.isCompleted) }
-                } else {
-                    Modifier
-                }
-            ),
-    ) {
-        // 左侧 3dp 语义色条
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .fillMaxHeight()
-                .background(block.color),
-        )
-        Text(
-            text = block.title,
-            fontSize = 9.sp,
-            lineHeight = 11.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            // Phase 14：已完成的任务留在日历里，但划线 + 淡化，一眼分得清
-            textDecoration = if (block.isCompleted) TextDecoration.LineThrough else null,
-            color = if (block.isCompleted) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.padding(start = 5.dp, top = 2.dp, end = 2.dp),
-        )
-        // Phase 20.7：跨午夜的块标一下「跨天」
-        if (block.crossesMidnight) {
-            Text(
-                text = "跨天",
-                fontSize = 8.sp,
-                lineHeight = 9.sp,
-                maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 5.dp),
-            )
-        }
-    }
-}
-
-/** 一列里要画哪些块：课程 + 带时刻的事件 + 带时刻的清单项 */
-private fun WeekDayColumn.buildWeekBlocks(primary: Color, categoryColors: CategoryColorMap = emptyMap()): List<WeekBlock> {
+/** 一列里要画哪些块：课程 + 带时刻的事件 + 带时刻的清单项。 */
+private fun WeekDayColumn.buildWeekBlocks(
+    primary: Color,
+    categoryColors: CategoryColorMap = emptyMap(),
+): List<WeekBlock> {
     val courseBlocks = courses.flatMap { course ->
-        // Phase 28 P6：一个课时 = 一个块 —— 一门课在这一天有几个课时就画几个块
         course.sessionsOn(course.dayOfWeek).map { session ->
             WeekBlock(
                 title = course.name,
@@ -584,11 +619,6 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color, categoryColors: Catego
     }
     val eventBlocks = events.mapNotNull { event ->
         if (event.isEffectivelyAllDay) return@mapNotNull null
-        // Phase 15：startTime / endTime 是 epoch 毫秒时间戳（Event.kt:13），
-        // 之前 `?.toInt()` 截断当分钟数用 → 事件在周视图上的位置全是错的。
-        //
-        // Phase 20.7：统一走「跨天条」切段 —— 跨午夜的事件在第二天也能看到它的尾巴，
-        // 不再被截断成 1 小时。
         val startMillis = event.startTime ?: return@mapNotNull null
         val endMillis = event.endTime ?: startMillis
         val segment = CalendarTimeRange.segmentOn(startMillis, endMillis, date)
@@ -603,8 +633,6 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color, categoryColors: Catego
         )
     }
     val taskBlocks = tasks.mapNotNull { task ->
-        // Phase 20.2（过滤点 3）+ 20.4：带时间段的清单项按**真实时段**占位，
-        // 与课程、事件排在同一条轴上；没填时间段的才按截止时刻占 1 小时。
         if (CalendarTaskFilter.isTimed(task)) {
             val segment = CalendarTaskFilter.segmentOn(task, date) ?: return@mapNotNull null
             return@mapNotNull WeekBlock(
@@ -618,12 +646,10 @@ private fun WeekDayColumn.buildWeekBlocks(primary: Color, categoryColors: Catego
             )
         }
         val due = task.dueDate ?: return@mapNotNull null
-        // 只填了日期没填时刻的任务不进时间轴，它待在全天标签区
         val minute = minuteOfDay(due) ?: return@mapNotNull null
         WeekBlock(
             title = task.title,
             startMinute = minute,
-            // 任务没有时长概念，统一按 1 小时占位
             endMinute = minute + 60,
             color = taskScheduleColor(task, primary, categoryColors),
             task = task,

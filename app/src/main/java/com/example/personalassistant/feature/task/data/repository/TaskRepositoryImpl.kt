@@ -25,6 +25,7 @@ import com.example.personalassistant.feature.task.domain.reminder.ReminderSchedu
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTasksByQuadrantUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GenerateNextOccurrenceUseCase
+import com.example.personalassistant.feature.task.domain.usecase.effectiveReminderRules
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -178,8 +179,8 @@ class TaskRepositoryImpl @Inject constructor(
     override suspend fun getTasksWithReminders(): List<Task> = withContext(dispatcher) {
         dao.getAllTasks()
             .asSequence()
-            .filter { !it.isCompleted && (it.reminderTime != null || it.reminderOffsetMinutes != null) }
             .map { it.toDomain() }
+            .filter { !it.isCompleted && it.effectiveReminderRules().isNotEmpty() }
             .toList()
     }
 

@@ -17,6 +17,8 @@ data class ReminderInfo(
     val triggerAt: Instant,
     /** 持续提醒：触发后每 5 分钟重复，直到任务完成或提醒被清除。 */
     val persistent: Boolean = false,
+    /** 同一任务内的提醒槽位；0 兼容旧版单提醒调度。 */
+    val slotIndex: Int = 0,
 )
 
 /** 持续提醒的重复间隔。 */

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,13 +50,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.R
 import com.example.personalassistant.core.academic.CourseRecordType
+import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.core.ui.components.AppTopBar
 import com.example.personalassistant.core.ui.components.EmptyState
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
@@ -163,6 +167,7 @@ fun CourseRecordScreen(
     state.editor?.let { editor ->
         CourseRecordEditorDialog(
             editor = editor,
+            gpaRule = state.gpaRule,
             onScoreChange = viewModel::updateScoreText,
             onCreditChange = viewModel::updateCreditText,
             onTypeChange = viewModel::updateType,
@@ -446,6 +451,7 @@ private fun RecordRow(
 @Composable
 private fun CourseRecordEditorDialog(
     editor: CourseRecordEditorState,
+    gpaRule: GpaRule,
     onScoreChange: (String) -> Unit,
     onCreditChange: (String) -> Unit,
     onTypeChange: (CourseRecordType) -> Unit,
@@ -456,6 +462,8 @@ private fun CourseRecordEditorDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
+    val scoreValue = editor.scoreText.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -476,20 +484,36 @@ private fun CourseRecordEditorDialog(
                     onValueChange = onScoreChange,
                     label = { Text(stringResource(R.string.course_record_field_score)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }),
                     isError = editor.scoreError != null,
                     supportingText = editor.scoreError?.let { res ->
                         { Text(stringResource(res), color = MaterialTheme.colorScheme.error) }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                scoreValue?.let { score ->
+                    Text(
+                        "按当前规则：${formatDecimal(score)} 分 → ${formatDecimal(gpaRule.scoreToGradePoint(score))} 绩点",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = editor.creditText,
                     onValueChange = onCreditChange,
                     label = { Text(stringResource(R.string.course_record_field_credit)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     isError = editor.creditError != null,
                     supportingText = editor.creditError?.let { res ->
                         { Text(stringResource(res), color = MaterialTheme.colorScheme.error) }

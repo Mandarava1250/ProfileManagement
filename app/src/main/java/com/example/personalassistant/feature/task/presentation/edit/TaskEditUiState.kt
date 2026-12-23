@@ -7,6 +7,7 @@ import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.domain.model.TaskReminderRule
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -128,6 +129,8 @@ data class TaskEditUiState(
     val reminderAtEnd: Boolean = false,
     /** 是否持续提醒直到任务完成。 */
     val persistentReminder: Boolean = false,
+    /** 用户选中的全部提醒规则。 */
+    val reminderRules: List<TaskReminderRule> = emptyList(),
     /** 最近使用过的提醒提前分钟数（最多 3 条）。 */
     val recentReminderOffsets: List<Int> = emptyList(),
     /** 是否显示重复规则选择 sheet */
@@ -164,23 +167,39 @@ data class TaskEditUiState(
     val shouldRequestNotificationPermission: Boolean = false,
 ) {
     val canSave: Boolean
-        get() = !isLoading && title.isNotBlank()
+        get() = !isLoading && title.isNotBlank() && !hasReminderWithoutBase
 
     val dueDateLabel: String
         get() = dueDate?.let { formatDueDateLabel(it) } ?: "未设置"
 
     val reminderLabel: String
         get() {
-            val base = reminderOffsetMinutes?.let { offset ->
-                if (reminderAtEnd) {
-                    if (offset == 0) "结束时" else "结束前 " + formatReminderOffset(offset).removePrefix("提前")
-                } else {
-                    formatReminderOffset(offset)
+            val active = reminderRules.ifEmpty {
+                when {
+                    reminderOffsetMinutes != null -> listOf(
+                        TaskReminderRule(
+                            offsetMinutes = reminderOffsetMinutes,
+                            atEnd = reminderAtEnd,
+                        ),
+                    )
+                    reminderTime != null -> listOf(TaskReminderRule(timeMillis = reminderTime))
+                    else -> emptyList()
                 }
-            } ?: reminderTime?.let { formatReminderLabel(it) }
-                ?: return "未设置"
+            }
+            if (active.isEmpty()) return "未设置"
+            val base = if (active.size == 1) {
+                taskReminderRuleLabel(active.first())
+            } else {
+                "已选 ${active.size} 项 · ${taskReminderRuleLabel(active.first())}"
+            }
             return if (persistentReminder) "$base · 持续" else base
         }
+
+    val hasReminderBase: Boolean
+        get() = dueDate != null || startAt != null || endAt != null
+
+    val hasReminderWithoutBase: Boolean
+        get() = reminderRules.any { it.isRelative } && !hasReminderBase
 
     /** 日程起点文案（Phase 33） */
     val startAtLabel: String
@@ -308,4 +327,14 @@ private fun formatReminderOffset(minutes: Int): String {
         if (mins > 0) add("${mins}分钟")
     }
     return "提前" + parts.joinToString(" ")
+}
+
+internal fun taskReminderRuleLabel(rule: TaskReminderRule): String {
+    rule.timeMillis?.let { return formatReminderLabel(it) }
+    val offset = rule.offsetMinutes ?: return "无效提醒"
+    return if (rule.atEnd) {
+        if (offset == 0) "结束时" else "结束前 " + formatReminderOffset(offset).removePrefix("提前")
+    } else {
+        formatReminderOffset(offset)
+    }
 }

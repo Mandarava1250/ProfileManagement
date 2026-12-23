@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.calendar.presentation
 
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
+import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.core.lunar.DefaultLunarCalendar
 import com.example.personalassistant.feature.calendar.data.repository.FakeCalendarDisplayRepository
 import com.example.personalassistant.feature.calendar.data.repository.FakeHabitRepository
@@ -187,6 +188,19 @@ class WeekTimelineTest {
             timeline.days[2].tasks.first { it.title == "已完成" }.isCompleted,
         )
         assertTrue("别的列不该冒出来", timeline.days[0].tasks.isEmpty())
+    }
+
+    @Test
+    fun `refresh today moves a following selection but keeps a manually selected date`() = runTest(testDispatcher) {
+        vm.goToCurrent()
+        val nextDay = DateUtils.todayStartMillis() + WeekTimeline.ONE_DAY_MILLIS
+
+        vm.refreshToday(nextDay)
+        assertEquals(nextDay, vm.selectedDate.value)
+
+        vm.onDateClick(anchorMonday)
+        vm.refreshToday(nextDay + WeekTimeline.ONE_DAY_MILLIS)
+        assertEquals(anchorMonday, vm.selectedDate.value)
     }
 
     // ===== 事件归属 =====

@@ -61,6 +61,7 @@ class CourseRecordViewModel @Inject constructor(
         viewModelScope.launch {
             gpaRuleProvider.observeCurrentGpaRule().collect { rule ->
                 gpaRule = rule
+                _uiState.update { it.copy(gpaRule = rule) }
                 refreshComparison(_uiState.value.records)
             }
         }

@@ -23,6 +23,8 @@ data class Task(
     val reminderAtEnd: Boolean = false,
     /** 持续提醒：触发后每 5 分钟重复，直到任务完成或提醒被清除。 */
     val persistentReminder: Boolean = false,
+    /** 多条提醒规则；旧数据只有 reminderTime/reminderOffsetMinutes 时由映射层补成一条。 */
+    val reminderRules: List<TaskReminderRule> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val repeatType: RepeatType = RepeatType.NONE,

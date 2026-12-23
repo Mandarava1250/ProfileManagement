@@ -6,6 +6,11 @@ import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.domain.model.RepeatType
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.domain.model.TaskReminderRule
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+private val reminderJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 /**
  * TaskEntity ↔ Task 的双向映射
@@ -34,6 +39,9 @@ internal fun TaskEntity.toDomain(): Task = Task(
     reminderOffsetMinutes = reminderOffsetMinutes,
     reminderAtEnd = reminderAtEnd,
     persistentReminder = persistentReminder,
+    reminderRules = runCatching {
+        reminderRulesJson?.let { reminderJson.decodeFromString<List<TaskReminderRule>>(it) }
+    }.getOrNull() ?: legacyReminderRule(),
     createdAt = createdAt,
     updatedAt = updatedAt,
     repeatType = RepeatType.fromDb(repeatType),
@@ -74,6 +82,7 @@ internal fun Task.toEntity(): TaskEntity = TaskEntity(
     reminderOffsetMinutes = reminderOffsetMinutes,
     reminderAtEnd = reminderAtEnd,
     persistentReminder = persistentReminder,
+    reminderRulesJson = reminderJson.encodeToString(reminderRules),
     createdAt = createdAt,
     updatedAt = updatedAt,
     repeatType = repeatType.dbValue,
@@ -97,3 +106,17 @@ internal fun Task.toEntity(): TaskEntity = TaskEntity(
     completedAt = completedAt,
     isPinned = isPinned,
 )
+
+private fun TaskEntity.legacyReminderRule(): List<TaskReminderRule> = when {
+    reminderOffsetMinutes != null -> listOf(
+        TaskReminderRule(
+            id = "legacy-$id",
+            offsetMinutes = reminderOffsetMinutes,
+            atEnd = reminderAtEnd,
+        ),
+    )
+    reminderTime != null -> listOf(
+        TaskReminderRule(id = "legacy-$id", timeMillis = reminderTime),
+    )
+    else -> emptyList()
+}

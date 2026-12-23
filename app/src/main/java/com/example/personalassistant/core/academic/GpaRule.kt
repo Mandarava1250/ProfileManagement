@@ -160,5 +160,25 @@ data class GpaRule(
         )
 
         val DEFAULT = GpaRule()
+
+        /** 规则页的常用模板；4.3 与 5.0 采用常见的整档换算，用户仍可继续编辑。 */
+        val COMMON_PRESETS: List<Pair<String, GpaRule>> = listOf(
+            "4.0 制" to DEFAULT,
+            "4.3 制" to GpaRule(
+                scaleMax = 4.3,
+                gradingScale = listOf(
+                    GradeMapping(90, 4.3), GradeMapping(85, 4.0), GradeMapping(82, 3.7),
+                    GradeMapping(78, 3.3), GradeMapping(75, 3.0), GradeMapping(72, 2.7),
+                    GradeMapping(68, 2.3), GradeMapping(64, 2.0), GradeMapping(60, 1.0),
+                ),
+            ),
+            "5.0 制" to GpaRule(
+                scaleMax = 5.0,
+                gradingScale = listOf(
+                    GradeMapping(90, 5.0), GradeMapping(80, 4.0),
+                    GradeMapping(70, 3.0), GradeMapping(60, 2.0),
+                ),
+            ),
+        )
     }
 }

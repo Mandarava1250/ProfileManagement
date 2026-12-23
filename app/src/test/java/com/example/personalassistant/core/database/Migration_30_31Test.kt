@@ -9,7 +9,7 @@ import org.junit.Test
 class Migration_30_31Test {
     @Test
     fun `迁移注册到应用数据库`() {
-        assertEquals(34, APP_DATABASE_VERSION)
+        assertEquals(35, APP_DATABASE_VERSION)
         assertTrue(AppDatabase.ALL_MIGRATIONS.any { it === MIGRATION_30_31 })
     }
 

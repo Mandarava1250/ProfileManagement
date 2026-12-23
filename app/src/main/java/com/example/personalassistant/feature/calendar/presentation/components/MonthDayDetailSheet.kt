@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.utils.DateUtils
@@ -51,7 +52,9 @@ fun MonthDayDetailSheet(
     onCourseClick: (Course) -> Unit,
     onHabitClick: (CalendarHabitItem) -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 先停在半屏，用户向下看或上滑时再展开到完整高度。
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val listMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.84f
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
         Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.lg)) {
             Text("当日事项", style = MaterialTheme.typography.titleMedium)
@@ -76,14 +79,14 @@ fun MonthDayDetailSheet(
                 }
                 if (total > 4) {
                     Text(
-                        "向下滑动查看全部 " + total + " 项",
+                        "上滑展开并查看全部 " + total + " 项",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 Spacer(Modifier.height(AppSpacing.xs))
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
                 ) {
                     if (detail.events.isNotEmpty()) {

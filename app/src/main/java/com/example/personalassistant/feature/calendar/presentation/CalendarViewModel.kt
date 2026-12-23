@@ -275,7 +275,8 @@ class CalendarViewModel @Inject constructor(
     private val _savedConflictsByEventId = MutableStateFlow<Map<Long, EventConflictInfo>>(emptyMap())
     val savedConflictsByEventId: StateFlow<Map<Long, EventConflictInfo>> = _savedConflictsByEventId.asStateFlow()
 
-    private val today: Long = DateUtils.todayStartMillis()
+    // "今天"会跨午夜；不能像旧实现那样在 ViewModel 构造时固定一次。
+    private val _today = MutableStateFlow(DateUtils.todayStartMillis())
 
     /**
      * 主 UI State。
@@ -284,11 +285,12 @@ class CalendarViewModel @Inject constructor(
      * 拿到新月份的 MonthSummary → 客户端转 42 个 cell。
      */
     val uiState: StateFlow<CalendarUiState> = combine(
-        _currentYearMonth.flatMapLatest { yearMonth ->
-            val monthStart = DateUtils.monthStartMillis(yearMonth)
-            val monthEnd = DateUtils.monthEndMillis(yearMonth)
-            observeMonthSummary(monthStart, monthEnd, today)
-        },
+        combine(_currentYearMonth, _today) { yearMonth, today -> yearMonth to today }
+            .flatMapLatest { (yearMonth, today) ->
+                val monthStart = DateUtils.monthStartMillis(yearMonth)
+                val monthEnd = DateUtils.monthEndMillis(yearMonth)
+                observeMonthSummary(monthStart, monthEnd, today)
+            },
         _liveConflictInfo,
         _savedConflictsByEventId,
     ) { summary, live, saved ->
@@ -301,7 +303,7 @@ class CalendarViewModel @Inject constructor(
                 yearMonth = DateUtils.currentYearMonth(),
                 monthCells = emptyList(),
                 summary = emptyMap(),
-                today = today,
+                today = _today.value,
             ),
         )
 
@@ -352,9 +354,11 @@ class CalendarViewModel @Inject constructor(
      * Sub-step 4：周视图组件（WeekCalendarView）订阅这个流
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val weekCells: StateFlow<List<CalendarDayCell>> = _selectedDate
-        .filterNotNull()
-        .flatMapLatest { date ->
+    val weekCells: StateFlow<List<CalendarDayCell>> = combine(
+        _selectedDate.filterNotNull(),
+        _today,
+    ) { date, today -> date to today }
+        .flatMapLatest { (date, today) ->
             val (weekStart, weekEndExclusive) = computeWeekRange(date)
             observeMonthSummary(weekStart, weekEndExclusive, today)
                 .map { summary -> generateWeekCells(date, summary, today) }
@@ -459,7 +463,7 @@ class CalendarViewModel @Inject constructor(
         _viewType.value = type
         // 切换到周/日视图时，把 selectedDate 设为今天（首次进入视图的位置）
         if (_selectedDate.value == null) {
-            _selectedDate.value = today
+            _selectedDate.value = _today.value
         }
     }
 
@@ -474,8 +478,8 @@ class CalendarViewModel @Inject constructor(
         // 「工作日日程」聚合的是整周，翻一次就得翻一周。
         when (_navUnit.value) {
             CalendarNavUnit.MONTH -> _currentYearMonth.value = shiftMonth(_currentYearMonth.value, -1)
-            CalendarNavUnit.WEEK -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, -7) } ?: today
-            CalendarNavUnit.DAY -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, -1) } ?: today
+            CalendarNavUnit.WEEK -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, -7) } ?: _today.value
+            CalendarNavUnit.DAY -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, -1) } ?: _today.value
         }
     }
 
@@ -488,8 +492,8 @@ class CalendarViewModel @Inject constructor(
     fun goToNext() {
         when (_navUnit.value) {
             CalendarNavUnit.MONTH -> _currentYearMonth.value = shiftMonth(_currentYearMonth.value, 1)
-            CalendarNavUnit.WEEK -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, 7) } ?: today
-            CalendarNavUnit.DAY -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, 1) } ?: today
+            CalendarNavUnit.WEEK -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, 7) } ?: _today.value
+            CalendarNavUnit.DAY -> _selectedDate.value = _selectedDate.value?.let { shiftDay(it, 1) } ?: _today.value
         }
     }
 
@@ -500,7 +504,20 @@ class CalendarViewModel @Inject constructor(
      */
     fun goToCurrent() {
         _currentYearMonth.value = DateUtils.currentYearMonth()
-        _selectedDate.value = today
+        _selectedDate.value = _today.value
+    }
+
+    /** 页面回到前台时调用：跨午夜后同步“今天”，但保留用户正在手动查看的其它日期。 */
+    fun refreshToday(todayStart: Long = DateUtils.todayStartMillis()) {
+        val oldToday = _today.value
+        val refreshed = todayStart
+        if (refreshed == oldToday) return
+
+        val wasFollowingToday = _selectedDate.value == oldToday
+        val wasShowingCurrentMonth = _currentYearMonth.value == DateUtils.formatDate(oldToday).take(7)
+        _today.value = refreshed
+        if (wasFollowingToday) _selectedDate.value = refreshed
+        if (wasShowingCurrentMonth) _currentYearMonth.value = DateUtils.currentYearMonth()
     }
 
     /**
@@ -998,6 +1015,7 @@ class CalendarViewModel @Inject constructor(
         savedConflicts: Map<Long, EventConflictInfo>,
     ): CalendarUiState {
         val yearMonth = _currentYearMonth.value
+        val today = _today.value
         // 月网格缓存：冲突信息变化时直接复用，不重算 42 格与 42 次农历换算
         val cached = monthGridCache
         val grid = if (

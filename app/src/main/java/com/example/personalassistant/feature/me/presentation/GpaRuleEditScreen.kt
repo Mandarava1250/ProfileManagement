@@ -80,12 +80,17 @@ fun GpaRuleEditScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            try {
-                                viewModel.updateGpaRule(draft)
-                                errorText = null
-                                onBack()
-                            } catch (e: IllegalArgumentException) {
-                                errorText = e.message ?: "规则非法"
+                            val issue = gpaRuleValidationMessage(draft)
+                            if (issue != null) {
+                                errorText = issue
+                            } else {
+                                try {
+                                    viewModel.updateGpaRule(draft)
+                                    errorText = null
+                                    onBack()
+                                } catch (e: IllegalArgumentException) {
+                                    errorText = e.message ?: "规则非法"
+                                }
                             }
                         },
                     ) { Text("保存") }
@@ -107,11 +112,34 @@ fun GpaRuleEditScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            Text("常用模板", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GpaRule.COMMON_PRESETS.forEach { (name, preset) ->
+                    OutlinedButton(
+                        onClick = {
+                            draft = preset
+                            scaleMaxText = preset.scaleMax.toString()
+                            scaleMinText = preset.scaleMin.toString()
+                            errorText = null
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(name) }
+                }
+            }
+
             OutlinedTextField(
                 value = scaleMaxText,
                 onValueChange = { text ->
                     scaleMaxText = text
-                    GpaRuleInputGuard.parseScaleMax(text)?.let { draft = draft.copy(scaleMax = it) }
+                    GpaRuleInputGuard.parseScaleMax(text)?.let { newMax ->
+                        val ceiling = maxOf(newMax, 4.0)
+                        if (draft.gradingScale.all { it.gradePoint <= ceiling }) {
+                            runCatching { draft.copy(scaleMax = newMax) }.onSuccess { draft = it }
+                        }
+                    }
                 },
                 label = { Text("最高绩点（如 4.0 / 4.3 / 5.0）") },
                 singleLine = true,
@@ -142,6 +170,7 @@ fun GpaRuleEditScreen(
             sorted.forEachIndexed { idx, mapping ->
                 GradeMappingRow(
                     mapping = mapping,
+                    scaleMax = draft.scaleMax,
                     onMinScoreChange = { v ->
                         val newList = draft.gradingScale.toMutableList()
                         newList[draft.gradingScale.indexOf(mapping)] = mapping.copy(minScore = v)
@@ -149,8 +178,10 @@ fun GpaRuleEditScreen(
                     },
                     onGradePointChange = { v ->
                         val newList = draft.gradingScale.toMutableList()
-                        newList[draft.gradingScale.indexOf(mapping)] = mapping.copy(gradePoint = v)
-                        draft = draft.copy(gradingScale = newList)
+                        if (v <= draft.scaleMax) {
+                            newList[draft.gradingScale.indexOf(mapping)] = mapping.copy(gradePoint = v)
+                            runCatching { draft.copy(gradingScale = newList) }.onSuccess { draft = it }
+                        }
                     },
                     onDelete = {
                         val newList = draft.gradingScale.toMutableList()
@@ -178,17 +209,38 @@ fun GpaRuleEditScreen(
                 Text("新增一段")
             }
 
+            val liveIssue = gpaRuleValidationMessage(draft)
+            Text("换算预览", style = MaterialTheme.typography.titleMedium)
+            Text(
+                listOf(95, 85, 75, 65).joinToString("    ") { score ->
+                    "${score} 分 → ${draft.scoreToGradePoint(score)}"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+
             Spacer(Modifier.height(8.dp))
-            errorText?.let {
+            (errorText ?: liveIssue)?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
         }
     }
 }
 
+private fun gpaRuleValidationMessage(rule: GpaRule): String? {
+    val ordered = rule.gradingScale.sortedByDescending { it.minScore }
+    return when {
+        ordered.map { it.minScore }.distinct().size != ordered.size -> "分数段下限不能重复"
+        ordered.zipWithNext().any { (higher, lower) -> higher.gradePoint < lower.gradePoint } ->
+            "高分段对应的绩点不能低于低分段"
+        else -> null
+    }
+}
+
 @Composable
 private fun GradeMappingRow(
     mapping: GradeMapping,
+    scaleMax: Double,
     onMinScoreChange: (Int) -> Unit,
     onGradePointChange: (Double) -> Unit,
     onDelete: () -> Unit,
@@ -201,6 +253,7 @@ private fun GradeMappingRow(
     // **直接崩 App**（真机实录：输入 600 → IllegalArgumentException）。
     var minScoreText by remember(mapping.minScore) { mutableStateOf(mapping.minScore.toString()) }
     var gradePointText by remember(mapping.gradePoint) { mutableStateOf(mapping.gradePoint.toString()) }
+    val gradePointInvalid = gradePointText.toDoubleOrNull()?.let { it > scaleMax || !it.isFinite() } == true
 
     Row(
         modifier = Modifier
@@ -227,11 +280,13 @@ private fun GradeMappingRow(
             value = gradePointText,
             onValueChange = { text ->
                 gradePointText = text
-                GpaRuleInputGuard.parseGradePoint(text)?.let(onGradePointChange)
+                GpaRuleInputGuard.parseGradePoint(text, scaleMax)?.let(onGradePointChange)
             },
             label = { Text("绩点") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            isError = gradePointInvalid,
+            supportingText = if (gradePointInvalid) ({ Text("不能超过当前最高绩点") }) else null,
             modifier = Modifier.weight(1f).padding(end = 4.dp),
         )
         IconButton(onClick = onDelete) {

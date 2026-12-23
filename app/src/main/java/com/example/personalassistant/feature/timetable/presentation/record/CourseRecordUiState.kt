@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.timetable.presentation.record
 
 import androidx.annotation.StringRes
 import com.example.personalassistant.core.academic.CourseRecordType
+import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.timetable.domain.model.CourseRecord
 import com.example.personalassistant.feature.timetable.domain.usecase.CourseRecordComparison
 
@@ -36,6 +37,7 @@ data class CourseRecordUiState(
     val editor: CourseRecordEditorState? = null,
     val pendingDelete: CourseRecord? = null,
     val errorMessage: String? = null,
+    val gpaRule: GpaRule = GpaRule.DEFAULT,
 )
 
 /**

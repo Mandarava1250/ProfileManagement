@@ -34,7 +34,7 @@ class Migration_28_29Test {
         // ⚠️ 这条断言的是**当前**的 schema 版本，不是 MIGRATION_28_29 自己的版本 ——
         // 后续 Phase 34 又加了 v30，所以这里要跟着升（迁移本身的版本由
         // 「迁移给 user_profiles 加一列」那条用例守着）。
-        assertEquals(34, APP_DATABASE_VERSION)
+        assertEquals(35, APP_DATABASE_VERSION)
     }
 
     @Test

@@ -88,6 +88,7 @@ import com.example.personalassistant.feature.task.presentation.edit.components.R
 fun TaskEditScreen(
     taskId: Long,
     onBack: () -> Unit,
+    inModalSheet: Boolean = false,
     viewModel: TaskEditViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -129,27 +130,29 @@ fun TaskEditScreen(
 
     Scaffold(
         topBar = {
-            AppTopBar(
-                title = { Text(if (state.isNew) stringResource(R.string.task_new_title) else stringResource(R.string.task_edit_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                        )
-                    }
-                },
-                actions = {
-                    if (!state.isNew) {
-                        IconButton(onClick = viewModel::delete) {
+            if (!inModalSheet) {
+                AppTopBar(
+                    title = { Text(if (state.isNew) stringResource(R.string.task_new_title) else stringResource(R.string.task_edit_title)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.Rounded.Delete,
-                                contentDescription = "删除",
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
                             )
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        if (!state.isNew) {
+                            IconButton(onClick = viewModel::delete) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "删除",
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         // Phase 34：保存按钮挪到底部固定条（滴答风格）——
@@ -246,9 +249,18 @@ fun TaskEditScreen(
                 icon = Icons.Rounded.Alarm,
                 label = "提醒",
                 value = state.reminderLabel,
-                valueIsSet = state.reminderTime != null || state.reminderOffsetMinutes != null,
+                valueIsSet = state.reminderRules.isNotEmpty() ||
+                    state.reminderTime != null || state.reminderOffsetMinutes != null,
                 onClick = viewModel::toggleReminderPicker,
             )
+            if (state.hasReminderWithoutBase) {
+                Text(
+                    "相对提醒缺少日期或时间，请先设置后再保存。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = AppSpacing.lg),
+                )
+            }
             TaskAttributeRow(
                 icon = Icons.Rounded.Repeat,
                 label = "重复",
@@ -445,13 +457,16 @@ fun TaskEditScreen(
     // ===== ReminderTimePickerSheet =====
     if (state.showReminderPicker) {
         ReminderTimePickerSheet(
-            initialMillis = state.reminderTime,
-            initialOffsetMinutes = state.reminderOffsetMinutes,
-            initialAtEnd = state.reminderAtEnd,
+            initialRules = state.reminderRules,
+            hasRelativeBase = state.hasReminderBase,
             initialPersistent = state.persistentReminder,
             recentOffsets = state.recentReminderOffsets,
-            onConfirm = { time, offset, atEnd, persistent ->
-                viewModel.onReminderSelected(time, offset, atEnd, persistent)
+            onConfirm = { rules, persistent ->
+                viewModel.onReminderRulesSelected(rules, persistent)
+            },
+            onRequestDate = {
+                viewModel.toggleReminderPicker()
+                viewModel.toggleDatePicker()
             },
             onDismiss = viewModel::toggleReminderPicker,
         )

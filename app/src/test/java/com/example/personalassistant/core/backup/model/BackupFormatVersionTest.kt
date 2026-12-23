@@ -54,7 +54,7 @@ class BackupFormatVersionTest {
         // Phase 35：**再升到 v10** —— 任务优先级语义和自定义重复字段变化
         // （`categoryBudgetEnabled`，分类预算总开关从 DataStore 迁进 Room）。
         // 按「字段变更：FORMAT_VERSION + 1」的规则走。
-        assertEquals(13, BackupFormatVersion.FORMAT_VERSION)
+        assertEquals(14, BackupFormatVersion.FORMAT_VERSION)
     }
 
     @Test

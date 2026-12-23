@@ -1,11 +1,13 @@
 package com.example.personalassistant.core.backup.decode
 
+import com.example.personalassistant.feature.task.data.local.TaskEntity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LegacyTaskDecoderTest {
@@ -44,5 +46,15 @@ class LegacyTaskDecoderTest {
         val input = """[{"priority":5,"repeatInterval":2,"hasCustomEndTime":true,"reminderOffsetMinutes":10}]""".encodeToByteArray()
         val output = LegacyTaskDecoder.rewrite(mapOf("tasks" to input), json, 12)
         assertEquals(input, output.getValue("tasks"))
+    }
+
+    @Test
+    fun `v13 task JSON without multi reminder field still decodes with legacy reminder`() {
+        val task = json.decodeFromString<TaskEntity>(
+            """{"id":8,"title":"旧提醒","priority":1,"isCompleted":false,"reminderTime":5000,"createdAt":100,"updatedAt":100}""",
+        )
+        assertNull(task.reminderRulesJson)
+        assertEquals(5000L, task.reminderTime)
+        assertEquals("旧提醒", task.title)
     }
 }

@@ -2,6 +2,8 @@ package com.example.personalassistant.feature.task
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -14,12 +16,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -35,6 +40,8 @@ import com.example.personalassistant.core.ui.components.AppTopBar
 import com.example.personalassistant.feature.task.presentation.ChecklistTab
 import com.example.personalassistant.feature.task.presentation.ChecklistViewModel
 import com.example.personalassistant.feature.task.presentation.TaskViewModel
+import com.example.personalassistant.feature.task.presentation.edit.TaskEditScreen
+import com.example.personalassistant.feature.task.presentation.edit.TaskEditViewModel
 import com.example.personalassistant.feature.task.presentation.components.ChecklistDrawer
 import com.example.personalassistant.feature.task.presentation.components.RecordExpenseDialog
 import com.example.personalassistant.feature.task.presentation.components.TaskMatrixView
@@ -171,6 +178,8 @@ fun TaskScreen(
     // Phase 26：筛选面板的开关提到 TaskScreen ——
     // 筛选入口按钮跟着大标题搬到了右上角，面板开关状态跟着按钮走。
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showNewTaskSheet by remember { mutableStateOf(false) }
+    var newTaskSession by remember { mutableStateOf(0) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -258,7 +267,10 @@ fun TaskScreen(
                 )
             },
             floatingActionButton = {
-                NewTaskFab(onClick = { navController.navigate(Screen.EditTask.build()) })
+                NewTaskFab(onClick = {
+                    newTaskSession++
+                    showNewTaskSheet = true
+                })
             },
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -343,6 +355,24 @@ fun TaskScreen(
                         onDismiss = checklistViewModel::dismissExpense,
                     )
                 }
+            }
+        }
+    }
+
+    if (showNewTaskSheet) {
+        val sheetViewModel: TaskEditViewModel = hiltViewModel(key = "new-task-$newTaskSession")
+        val sheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.68f
+        ModalBottomSheet(
+            onDismissRequest = { showNewTaskSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+        ) {
+            Box(Modifier.fillMaxWidth().height(sheetHeight)) {
+                TaskEditScreen(
+                    taskId = -1L,
+                    onBack = { showNewTaskSheet = false },
+                    inModalSheet = true,
+                    viewModel = sheetViewModel,
+                )
             }
         }
     }
