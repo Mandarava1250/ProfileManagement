@@ -37,11 +37,11 @@ object AppSpacing {
  * AppShapes 供 Material 3 组件使用，AppRadii 供自绘组件使用。
  */
 object AppRadii {
-    val chip: Dp = 12.dp
-    val input: Dp = 16.dp
-    val card: Dp = 20.dp
+    val chip: Dp = 8.dp
+    val input: Dp = 12.dp
+    val card: Dp = 14.dp
     val fab: Dp = 20.dp
-    val hero: Dp = 28.dp
+    val hero: Dp = 24.dp
 
     /**
      * 14dp —— Phase 26「秩序 / 留白」方案的卡片圆角。
@@ -60,11 +60,11 @@ object AppRadii {
  * ambient / spot 颜色为樱花粉 tinted —— 这是「温柔感」的来源。
  */
 object AppShadows {
-    /** 静止卡片：0 3 14 rgba(11,87,208,.10) */
-    val rest = Color(0x1A2F6FED)
+    /** 静止卡片：极轻的中性阴影（滴答融合方案：靠细线分层，不靠阴影） */
+    val rest = Color(0x14000000)
 
-    /** 浮起元素（FAB / 弹出层）：0 6 22 rgba(11,87,208,.14) */
-    val raised = Color(0x242F6FED)
+    /** 浮起元素（FAB / 弹出层） */
+    val raised = Color(0x1F000000)
 }
 
 /**
@@ -137,7 +137,7 @@ val LightSemanticColors = AppSemanticColors(
     priorityHighInk = Color(0xFFB3261E),
     priorityHighContainer = Color(0xFFFDE8E6),
     onPriorityHighContainer = Color(0xFF8C1D18),
-    priorityMediumInk = SemanticBudgetLight,
+    priorityMediumInk = Color(0xFFE67E00),
     priorityMediumContainer = Color(0xFFFFF0DC),
     onPriorityMediumContainer = SemanticBudgetLight,
     priorityLowInk = Color(0xFF1B5E20),
@@ -176,7 +176,7 @@ val DarkSemanticColors = AppSemanticColors(
     priorityHighInk = Color(0xFFFFB4AB),
     priorityHighContainer = Color(0xFF4A1512),
     onPriorityHighContainer = Color(0xFFFFDAD6),
-    priorityMediumInk = SemanticBudgetDark,
+    priorityMediumInk = Color(0xFFFFA94D),
     priorityMediumContainer = Color(0xFF3D2B00),
     onPriorityMediumContainer = Color(0xFFFFE0B2),
     priorityLowInk = SemanticIncomeDark,
@@ -215,17 +215,17 @@ data class AppSurfaceColors(
 )
 
 val LightSurfaceColors = AppSurfaceColors(
-    paper = Color(0xFFF2F5FB),
-    divider = Color(0xFFE1E7F1),
-    dividerSoft = Color(0xFFEDF1F7),
-    barTrack = Color(0xFFE8EDF5),
+    paper = Color(0xFFF7F8FA),
+    divider = Color(0xFFEBEDF0),
+    dividerSoft = Color(0xFFF2F3F5),
+    barTrack = Color(0xFFEEF0F3),
 )
 
 val DarkSurfaceColors = AppSurfaceColors(
-    paper = Color(0xFF1D2432),
-    divider = Color(0xFF303A4D),
-    dividerSoft = Color(0xFF262F40),
-    barTrack = Color(0xFF2B3548),
+    paper = Color(0xFF23262B),
+    divider = Color(0xFF2E3238),
+    dividerSoft = Color(0xFF262A2F),
+    barTrack = Color(0xFF2E3238),
 )
 
 /** 表面色的读取入口。由 [PersonalAssistantTheme] 注入，深浅各一套。 */

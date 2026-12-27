@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.task.presentation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -16,6 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -48,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.EmptyState
+import com.example.personalassistant.core.ui.components.CanvasSurface
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.feature.task.domain.model.ChecklistGroup
 import com.example.personalassistant.feature.task.domain.model.ChecklistSort
@@ -106,10 +114,7 @@ import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
  * @param onToggleComplete 勾选 / 取消勾选
  * @param onDelete 删除清单项
  * @param onAdd 快速添加（只有标题）
- * @param onSaveItem 保存编辑结果（[ChecklistItemEdit.id] 为 null = 新建）
- * @param onClearItemFields 清空可空字段（分类 / 截止时间 / 金额）
- * @param onAttachTag 挂标签
- * @param onDetachTag 摘标签
+ * @param onEditItem 单条编辑入口（统一进入完整任务编辑页）
  * @param onAddSubTask 新增嵌套子清单项
  * @param onCategoryFilterChange 分类筛选
  * @param onTagFilterChange 标签筛选
@@ -134,10 +139,7 @@ fun ChecklistTab(
     onToggleComplete: (Long, Boolean) -> Unit,
     onDelete: (Task) -> Unit,
     onAdd: (String) -> Unit,
-    onSaveItem: (ChecklistItemEdit) -> Unit,
-    onClearItemFields: (Long, Boolean, Boolean, Boolean) -> Unit,
-    onAttachTag: (Long, Long) -> Unit,
-    onDetachTag: (Long, Long) -> Unit,
+    onEditItem: (ChecklistItemUi) -> Unit = {},
     onAddSubTask: (Long, String) -> Unit,
     onCategoryFilterChange: (String?) -> Unit,
     onTagFilterChange: (Long?) -> Unit,
@@ -167,9 +169,6 @@ fun ChecklistTab(
     onSetPinned: (Long, Boolean) -> Unit = { _, _ -> },
 ) {
     var input by rememberSaveable { mutableStateOf("") }
-    // ⚠️ 用 remember 而不是 rememberSaveable：ChecklistItemUi 不是 Parcelable/Serializable，
-    // rememberSaveable 在存状态时会直接抛异常。
-    var editingItem by remember { mutableStateOf<ChecklistItemUi?>(null) }
     var expandedIds by remember { mutableStateOf(emptySet<Long>()) }
 
     // Phase 18.6：批量操作面板的开关
@@ -228,7 +227,8 @@ fun ChecklistTab(
     val globalIds = state.allTopLevelIds
     LaunchedEffect(globalIds) { reorderVm.resetLocalOrder(globalIds) }
     val localOrder by reorderVm.localOrder.collectAsState()
-    val lazyState = rememberLazyListState()
+    val listScrollState = rememberScrollState()
+    val itemHeights = remember { mutableMapOf<Long, Int>() }
 
     // 正在被拖的那一项 + 它跟手的视觉偏移
     var draggingId by remember { mutableStateOf<Long?>(null) }
@@ -263,7 +263,7 @@ fun ChecklistTab(
 
     // 某个清单项在列表里的高度（像素）—— 用来判断「拖过半行就换位」
     val itemHeight: (Long) -> Int = { id ->
-        lazyState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "item-$id" }?.size ?: 0
+        itemHeights[id] ?: 0
     }
 
     val onItemDragStart: (Long) -> Unit = { id ->
@@ -329,27 +329,6 @@ fun ChecklistTab(
         }
     }
 
-    // 保存编辑结果：
-    // - id == null → 新建（onSaveItem 内部走 addItemWithDetails）
-    // - id != null → 更新；**清空**可空字段必须走 onClearItemFields
-    //   （数据层 updateItem 里 null 表示「不改」，所以「清空」是另一条路）
-    val saveItem: (ChecklistItemEdit) -> Unit = { edit ->
-        val original = editingItem
-        val id = edit.id
-        if (id != null) {
-            onSaveItem(edit)
-            // 清空语义：只有「原来是有的、现在要变成没有」才需要 clearItemFields。
-            // onClearItemFields 是函数类型的参数，不能用具名实参 —— 先算成局部变量再按位置传。
-            val clearCategory = edit.category == null && original?.category != null
-            val clearDueDate = edit.dueDate == null && original?.dueDate != null
-            val clearAmount = edit.amount == null && original?.amount != null
-            onClearItemFields(id, clearCategory, clearDueDate, clearAmount)
-        } else {
-            onSaveItem(edit)
-        }
-        editingItem = null
-    }
-
     Column(modifier = modifier.fillMaxSize()) {
         // ===== 顶部：快速添加区 =====
         // Phase 18.3：解析结果的 chip 行画在**输入框上方**。
@@ -375,17 +354,46 @@ fun ChecklistTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            start = AppSpacing.lg,
-                            end = AppSpacing.lg,
-                            top = AppSpacing.xxs,
-                            bottom = AppSpacing.sm,
+                            start = AppSpacing.md,
+                            end = AppSpacing.md,
+                            top = 8.dp,
+                            bottom = 10.dp,
                         ),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = 1.6.dp,
+                                color = if (canSubmit) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                                shape = CircleShape,
+                            )
+                            .clickable(enabled = canSubmit, onClick = submit),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.action_add),
+                            tint = if (canSubmit) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         value = input,
                         onValueChange = { input = it },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -402,8 +410,8 @@ fun ChecklistTab(
                                 if (input.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.checklist_input_hint),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                                        color = MaterialTheme.colorScheme.outline,
                                     )
                                 }
                                 innerTextField()
@@ -412,34 +420,20 @@ fun ChecklistTab(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(AppSpacing.xs))
-                    // 「＋」：44dp 触达区 + 内嵌 32dp 品牌蓝实心圆。
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clickable(enabled = canSubmit, onClick = submit),
+                            .border(
+                                width = 1.dp,
+                                color = LocalAppSurfaces.current.divider,
+                                shape = RoundedCornerShape(5.dp),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(
-                                    color = if (canSubmit) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                    shape = CircleShape,
-                                ),
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.action_add),
-                            tint = if (canSubmit) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = "明天 #学习",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.outline,
                         )
                     }
                 }
@@ -469,134 +463,139 @@ fun ChecklistTab(
         // 两条线叠在一起会显得页面被切成了三块。
 
         // ===== 列表 =====
-        when {
-            state.isLoading -> ChecklistListSkeleton()
-
-            state.itemDetails.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        illustration = R.drawable.ic_empty_checklist,
-                        title = stringResource(
-                            if (activeFilterCount > 0) {
-                                R.string.empty_checklist_filtered_title
-                            } else {
-                                R.string.empty_checklist_title
-                            }
-                        ),
-                        description = stringResource(
-                            if (activeFilterCount > 0) {
-                                R.string.empty_checklist_filtered_desc
-                            } else {
-                                R.string.empty_checklist_desc
-                            }
-                        ),
-                    )
-                }
-            }
-
-            else -> {
-                LazyColumn(state = lazyState, modifier = Modifier.fillMaxSize()) {
-                    // Phase 26：完成率卡（CompletionStatsCard）整卡删掉了 ——
-                    // 完成率改由大标题的副标题承载（「近 7 天完成率 N%」），
-                    // 那个卡是全页唯一带底色带圆角的块，比单条任务还重，层级倒挂。
-                    if (canReorder) {
-                        // 单组 + 手动排序：整段可以拖拽排序
-                        items(displayItems, key = { "item-${it.id}" }) { item ->
-                            ChecklistListItemCard(
-                                item = item,
-                                expandedIds = expandedIds,
-                                onToggleExpand = { id ->
-                                    expandedIds = if (expandedIds.contains(id)) {
-                                        expandedIds - id
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(bottom = 84.dp)
+                .verticalScroll(listScrollState),
+        ) {
+            CanvasSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 2.dp),
+                fillContent = false,
+            ) {
+                when {
+                    state.isLoading -> ChecklistListSkeleton()
+                    state.itemDetails.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                illustration = R.drawable.ic_empty_checklist,
+                                title = stringResource(
+                                    if (activeFilterCount > 0) {
+                                        R.string.empty_checklist_filtered_title
                                     } else {
-                                        expandedIds + id
+                                        R.string.empty_checklist_title
                                     }
-                                },
-                                onToggleComplete = onToggleComplete,
-                                onDelete = { onDelete(it.toSubTask()) },
-                                onEdit = { editingItem = it },
-                                onAddSubTask = { parentId, title -> onAddSubTask(parentId, title) },
-                                selectionMode = selectionMode,
-                                selectedIds = selectedIds,
-                                onToggleSelect = { id -> onToggleSelect(id) },
-                                dragEnabled = true,
-                                isDragging = draggingId == item.id,
-                                // ===== Phase 24：左滑 / 右滑 =====
-                                onSwipeChangeDate = onSwipeChangeDate,
-                                onSwipeMoveToList = onSwipeMoveToList,
-                                onSwipeDelete = onSwipeDelete,
-                                onSwipeComplete = onSwipeComplete,
-                                onSwipeTogglePin = onSwipeTogglePin,
-                                modifier = if (draggingId == item.id) {
-                                    // Phase 18.4：被拖的项跟着手指走
-                                    Modifier.offset { IntOffset(0, dragOffsetY.roundToInt()) }
-                                } else {
-                                    Modifier
-                                },
-                                onDragStart = { onItemDragStart(item.id) },
-                                onDrag = { delta -> onItemDrag(item.id, delta) },
-                                onDragEnd = onItemDragEnd,
+                                ),
+                                description = stringResource(
+                                    if (activeFilterCount > 0) {
+                                        R.string.empty_checklist_filtered_desc
+                                    } else {
+                                        R.string.empty_checklist_desc
+                                    }
+                                ),
                             )
                         }
-                    } else {
-                        state.sections.forEach { section ->
-                            if (section.items.isEmpty()) return@forEach
-                            // 不分组时只有一个「全部」section，标题是废话 —— 不画。
-                            if (state.filter.group != ChecklistGroup.NONE) {
-                                item(key = "section-${section.key}") {
-                                    // Phase 26：分组头换成统一的 SectionLabel ——
-                                    // 14sp 品牌蓝 + 分隔线改成 13.5sp 粗体 + 条数，不画线。
-                                    SectionLabel(
-                                        title = sectionTitle(section),
-                                        count = "${section.items.size}",
+                    }
+                    else -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (canReorder) {
+                                displayItems.forEach { item ->
+                                    ChecklistListItemCard(
+                                        item = item,
+                                        expandedIds = expandedIds,
+                                        onToggleExpand = { id ->
+                                            expandedIds = if (expandedIds.contains(id)) {
+                                                expandedIds - id
+                                            } else {
+                                                expandedIds + id
+                                            }
+                                        },
+                                        onToggleComplete = onToggleComplete,
+                                        onDelete = { onDelete(it.toSubTask()) },
+                                        onEdit = onEditItem,
+                                        onAddSubTask = { parentId, title -> onAddSubTask(parentId, title) },
+                                        selectionMode = selectionMode,
+                                        selectedIds = selectedIds,
+                                        onToggleSelect = { id -> onToggleSelect(id) },
+                                        dragEnabled = true,
+                                        isDragging = draggingId == item.id,
+                                        onSwipeChangeDate = onSwipeChangeDate,
+                                        onSwipeMoveToList = onSwipeMoveToList,
+                                        onSwipeDelete = onSwipeDelete,
+                                        onSwipeComplete = onSwipeComplete,
+                                        onSwipeTogglePin = onSwipeTogglePin,
+                                        modifier = Modifier
+                                            .onSizeChanged { itemHeights[item.id] = it.height }
+                                            .then(
+                                                if (draggingId == item.id) {
+                                                    Modifier.offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            ),
+                                        onDragStart = { onItemDragStart(item.id) },
+                                        onDrag = { delta -> onItemDrag(item.id, delta) },
+                                        onDragEnd = onItemDragEnd,
                                     )
                                 }
+                            } else {
+                                state.sections.forEach { section ->
+                                    if (section.items.isEmpty()) return@forEach
+                                    if (state.filter.group != ChecklistGroup.NONE) {
+                                        SectionLabel(
+                                            title = sectionTitle(section),
+                                            count = "${section.items.size}",
+                                        )
+                                    }
+                                    section.items.forEach { item ->
+                                        ChecklistListItemCard(
+                                            item = item,
+                                            expandedIds = expandedIds,
+                                            onToggleExpand = { id ->
+                                                expandedIds = if (expandedIds.contains(id)) {
+                                                    expandedIds - id
+                                                } else {
+                                                    expandedIds + id
+                                                }
+                                            },
+                                            onToggleComplete = onToggleComplete,
+                                            onDelete = { onDelete(it.toSubTask()) },
+                                            onEdit = onEditItem,
+                                            onAddSubTask = { parentId, title -> onAddSubTask(parentId, title) },
+                                            selectionMode = selectionMode,
+                                            selectedIds = selectedIds,
+                                            onToggleSelect = { onToggleSelect(item.id) },
+                                            dragEnabled = false,
+                                            isDragging = false,
+                                            onSwipeChangeDate = onSwipeChangeDate,
+                                            onSwipeMoveToList = onSwipeMoveToList,
+                                            onSwipeDelete = onSwipeDelete,
+                                            onSwipeComplete = onSwipeComplete,
+                                            onSwipeTogglePin = onSwipeTogglePin,
+                                            modifier = Modifier.onSizeChanged {
+                                                itemHeights[item.id] = it.height
+                                            },
+                                            onDragStart = {},
+                                            onDrag = {},
+                                            onDragEnd = {},
+                                        )
+                                    }
+                                }
                             }
-                            items(
-                                items = section.items,
-                                key = { "item-${it.id}" },
-                            ) { item ->
-                                ChecklistListItemCard(
-                                    item = item,
-                                    expandedIds = expandedIds,
-                                    onToggleExpand = { id ->
-                                        expandedIds = if (expandedIds.contains(id)) {
-                                            expandedIds - id
-                                        } else {
-                                            expandedIds + id
-                                        }
-                                    },
-                                    onToggleComplete = onToggleComplete,
-                                    onDelete = { onDelete(it.toSubTask()) },
-                                    onEdit = { editingItem = it },
-                                    onAddSubTask = { parentId, title -> onAddSubTask(parentId, title) },
-                                    selectionMode = selectionMode,
-                                    selectedIds = selectedIds,
-                                    onToggleSelect = { onToggleSelect(item.id) },
-                                    dragEnabled = false,
-                                    isDragging = false,
-                                    // ===== Phase 24：左滑 / 右滑 =====
-                                    onSwipeChangeDate = onSwipeChangeDate,
-                                    onSwipeMoveToList = onSwipeMoveToList,
-                                    onSwipeDelete = onSwipeDelete,
-                                    onSwipeComplete = onSwipeComplete,
-                                    onSwipeTogglePin = onSwipeTogglePin,
-                                    modifier = Modifier,
-                                    onDragStart = {},
-                                    onDrag = {},
-                                    onDragEnd = {},
-                                )
-                            }
+                            Spacer(Modifier.height(12.dp))
                         }
-                    }
-                    item(key = "bottom_spacer") {
-                        Spacer(Modifier.height(80.dp))
                     }
                 }
             }
         }
     }
-
     // ===== 筛选面板 =====
     if (showFilterSheet) {
         ChecklistFilterSheet(
@@ -711,28 +710,6 @@ fun ChecklistTab(
         )
     }
 
-    // ===== 编辑弹窗 =====
-    // Phase 26：新建不再走这个 BottomSheet —— 「详细新建」交给 FAB 的完整表单页，
-    // 这里只留「编辑既有项」这一条路径。
-    val currentEdit = editingItem
-    if (currentEdit != null) {
-        ChecklistItemEditSheet(
-            item = currentEdit,
-            availableTags = state.availableTags,
-            onDismiss = {
-                editingItem = null
-            },
-            onSave = saveItem,
-            onDelete = currentEdit.let { target ->
-                {
-                    onDelete(target.toSubTask())
-                    editingItem = null
-                }
-            },
-            onAttachTag = { tagId -> currentEdit.let { onAttachTag(it.id, tagId) } },
-            onDetachTag = { tagId -> currentEdit.let { onDetachTag(it.id, tagId) } },
-        )
-    }
 }
 
 /**
@@ -818,7 +795,7 @@ private fun ChecklistListSkeleton() {
     val placeholderColor = MaterialTheme.colorScheme.surfaceVariant
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

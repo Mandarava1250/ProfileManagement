@@ -16,15 +16,18 @@ import kotlinx.coroutines.flow.Flow
  * - 生产环境由 [SettingsRepository] 实现（DataStore 落盘）
  * - 单测里用内存 fake，零 IO，行为完全确定
  *
- * ## 为什么只抽这三个成员
+ * ## 为什么抽这几个成员
  *
  * 其它设置（备份、提醒时间等）没有"跨层写"的需求，
  * 保持直接依赖 [SettingsRepository] 即可，不做无谓抽象。
  */
 interface FinanceCutoffSettings {
 
-    /** 用户选的截止日（1-28），默认 1 = 自然月 */
+    /** 用户选的截止日（1-31），默认 1 = 自然月 */
     val financeMonthCutoffDay: Flow<Int>
+
+    /** 短月没有主截止日时使用的替代日（1-28），默认 28 */
+    val financeMonthCutoffFallbackDay: Flow<Int>
 
     /** 新截止日从哪个 ym 开始生效（"yyyy-MM"），默认 "1970-01" = 一直生效 */
     val financeMonthCutoffEffectiveFrom: Flow<String>
@@ -32,8 +35,8 @@ interface FinanceCutoffSettings {
     /**
      * 写入月截止日
      *
-     * @param day 截止日（1-28）
+     * @param day 截止日（1-31）
      * @param effectiveFromYm 新规则从哪个 ym 开始生效
      */
-    suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String)
+    suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String, fallbackDay: Int = 28)
 }

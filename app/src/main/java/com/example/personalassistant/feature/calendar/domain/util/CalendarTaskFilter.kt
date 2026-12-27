@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.calendar.domain.util
 
 import com.example.personalassistant.feature.task.domain.model.Task
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Phase 20.2：清单项「带时间段」的判定 —— **三个过滤点共用的唯一口径**
@@ -30,6 +32,39 @@ object CalendarTaskFilter {
 
     /** 是否是「带时间段」的清单项 */
     fun isTimed(task: Task): Boolean = task.startAt != null && task.endAt != null
+
+    /** 是否完全没有开始时间和结束时间。截止时间不等于时间段。 */
+    fun hasNoTimeRange(task: Task): Boolean = task.startAt == null && task.endAt == null
+
+    /** 周视图顶部「无日期任务」：没有截止日期，也没有开始时间。 */
+    fun isUndated(task: Task): Boolean = task.dueDate == null && task.startAt == null
+
+    /** 截止时间是否带有具体时刻（00:00 视为只有日期）。 */
+    fun hasDueTime(task: Task, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val due = task.dueDate ?: return false
+        val time = Instant.ofEpochMilli(due).atZone(zone).toLocalTime()
+        return time.hour != 0 || time.minute != 0
+    }
+
+    /**
+     * 周视图是否应把这条任务放到日期下方的任务区。
+     *
+     * 规则：
+     * - 没有开始时间（无论是否残留 endAt）：固定放在日期下方；
+     * - 有开始没有结束：保留既有行为（截止时间有时刻则按时间轴，否则日期下方）；
+     * - 开始和结束都有：进入时间轴，不进入日期下方。
+     */
+    fun shouldShowInWeekAllDay(
+        task: Task,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean = task.startAt == null ||
+        (!isTimed(task) && !hasDueTime(task, zone))
+
+    /** 周视图是否应把这条任务画到时间轴上。 */
+    fun shouldShowInWeekTimeline(
+        task: Task,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean = !shouldShowInWeekAllDay(task, zone)
 
     /**
      * 这个清单项占用了哪几天（当天 00:00 时间戳，升序）

@@ -123,9 +123,10 @@ class FinanceRepositoryImpl @Inject constructor(
      */
     private val cutoffPolicyFlow: Flow<MonthCutoffPolicy> = combine(
         settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffFallbackDay,
         settingsRepository.financeMonthCutoffEffectiveFrom,
-    ) { day, effectiveFrom ->
-        MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+    ) { day, fallbackDay, effectiveFrom ->
+        MonthCutoffPolicy(cutoffDay = day, fallbackDay = fallbackDay, effectiveFromYm = effectiveFrom)
     }
 
     // ===================== 流水 =====================

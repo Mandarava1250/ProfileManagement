@@ -28,31 +28,31 @@
 
     <!-- 标题栏：课程色圆点 -->
     <path
-        android:fillColor="#FFE91E63"
+        android:fillColor="#FF2F6FED"
         android:pathData="M36,36 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
 
     <!-- 标题栏：课程名横线 -->
     <path
-        android:fillColor="#FFE91E63"
+        android:fillColor="#FF2F6FED"
         android:pathData="M48,33.5 H76 A2.5,2.5 0 0 1 76,38.5 H48 A2.5,2.5 0 0 1 48,33.5 Z" />
 
     <!-- 分隔线 -->
     <path
-        android:fillColor="#FFE91E63"
+        android:fillColor="#FF2F6FED"
         android:pathData="M32,46 H76 A1.5,1.5 0 0 1 76,49 H32 A1.5,1.5 0 0 1 32,46 Z" />
 
     <!-- 课表格子（第一行） -->
     <path
-        android:fillColor="#FFE91E63"
+        android:fillColor="#FF2F6FED"
         android:pathData="M32,55 H76 A2,2 0 0 1 76,59 H32 A2,2 0 0 1 32,55 Z" />
 
     <!-- 课表格子（第二行） -->
     <path
-        android:fillColor="#FFE91E63"
+        android:fillColor="#FF2F6FED"
         android:pathData="M32,65 H76 A2,2 0 0 1 76,69 H32 A2,2 0 0 1 32,65 Z" />
 
     <!-- 课表格子（第三行，短一些） -->
     <path
-        android:fillColor="#FFE91E63"
+        android:fillColor="#FF2F6FED"
         android:pathData="M32,75 H60 A2,2 0 0 1 60,79 H32 A2,2 0 0 1 32,75 Z" />
 </vector>

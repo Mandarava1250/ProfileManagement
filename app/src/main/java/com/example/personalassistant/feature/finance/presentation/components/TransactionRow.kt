@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.finance.presentation.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import com.example.personalassistant.core.ui.components.ColorBar
 import com.example.personalassistant.core.ui.components.ensureBarContrast
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.core.ui.theme.AppRowTitle
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.Transaction
@@ -85,15 +88,17 @@ fun TransactionRow(
             .clickable(enabled = onClick != null) { onClick?.invoke() }
             // 左右 20dp 跟大标题 / 分组标题对齐（原来是 16dp，比标题少 4dp，
             // 整页左缘看起来是锯齿状的）
-            .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.sm),
+            .padding(horizontal = AppSpacing.md, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
     ) {
-        // 3dp 分类色竖条（转账用蓝灰，既不红也不绿）
+        // v3：8dp 分类色圆点（转账用蓝灰，既不红也不绿）
         val barColor = if (isTransfer) appColors.transferInk else ensureBarContrast(categoryColor)
-        ColorBar(
-            color = barColor,
-            modifier = Modifier.height(28.dp),
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(barColor),
         )
 
         // 中间：标题 + 备注 + 附件缩略图
@@ -109,7 +114,7 @@ fun TransactionRow(
                 } else {
                     categoryName
                 },
-                style = MaterialTheme.typography.bodyLarge,
+                style = AppRowTitle,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -119,8 +124,8 @@ fun TransactionRow(
             // 行高一跳一跳的列表很难扫。
             Text(
                 text = transaction.note?.takeIf { it.isNotBlank() } ?: "无备注",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
@@ -167,14 +172,14 @@ fun TransactionRow(
                 }
                 Text(
                     text = MoneyFormat.format(centsToYuan(signed)),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = AppRowTitle,
                     fontWeight = FontWeight.SemiBold,
                     color = color,
                 )
                 Text(
                     text = FinanceDateUtils.formatTimeOfDay(transaction.date),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.outline,
                 )
             }
         }

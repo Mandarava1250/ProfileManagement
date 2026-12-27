@@ -129,6 +129,13 @@ class PersonalAssistantApp : Application(), Configuration.Provider {
 
         listOf(
             NotificationChannel(
+                NotificationHelper.CHANNEL_HABIT,
+                "习惯提醒",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "按习惯设置的提醒时间发送打卡通知"
+            },
+            NotificationChannel(
                 NotificationHelper.CHANNEL_COURSE,
                 "课程提醒",
                 NotificationManager.IMPORTANCE_HIGH

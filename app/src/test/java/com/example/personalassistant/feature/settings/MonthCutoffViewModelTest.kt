@@ -64,7 +64,7 @@ class MonthCutoffViewModelTest {
 
     @Test
     fun `draftCutoffDay is null for out of range or non numeric`() = runTest(testDispatcher) {
-        vm.setCutoffDayText("29")
+        vm.setCutoffDayText("32")
         assertNull(vm.draftCutoffDay())
 
         vm.setCutoffDayText("0")
@@ -75,6 +75,29 @@ class MonthCutoffViewModelTest {
 
         vm.setCutoffDayText("")
         assertNull(vm.draftCutoffDay())
+    }
+
+    @Test
+    fun `cutoff 29 to 31 is accepted but requires fallback day`() = runTest(testDispatcher) {
+        vm.setCutoffDayText("31")
+        advanceUntilIdle()
+
+        assertEquals(31, vm.draftCutoffDay())
+        assertTrue(vm.requiresFallbackDay())
+        assertNull(vm.draftFallbackDay())
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(0, settings.writeCount)
+        assertNotNull(vm.message.value)
+        assertTrue(vm.message.value!!.contains("替代日"))
+
+        vm.setFallbackDayText("28")
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(31, settings.day.value)
+        assertEquals(28, settings.fallback.value)
     }
 
     @Test
@@ -108,7 +131,7 @@ class MonthCutoffViewModelTest {
 
     @Test
     fun `save with invalid value reports message and does not write`() = runTest(testDispatcher) {
-        vm.setCutoffDayText("29")
+        vm.setCutoffDayText("32")
         advanceUntilIdle()
         vm.save()
         advanceUntilIdle()
@@ -147,6 +170,7 @@ class MonthCutoffViewModelTest {
 private class FakeFinanceCutoffSettings : FinanceCutoffSettings {
 
     val day = MutableStateFlow(BillingCycle.DEFAULT_CUTOFF_DAY)
+    val fallback = MutableStateFlow(BillingCycle.MAX_FALLBACK_DAY)
     val effectiveFrom = MutableStateFlow(MonthCutoffPolicy.DEFAULT_EFFECTIVE_FROM)
 
     /** 写了几次，用来验证"没变就不重写" */
@@ -154,11 +178,13 @@ private class FakeFinanceCutoffSettings : FinanceCutoffSettings {
         private set
 
     override val financeMonthCutoffDay: Flow<Int> = day
+    override val financeMonthCutoffFallbackDay: Flow<Int> = fallback
     override val financeMonthCutoffEffectiveFrom: Flow<String> = effectiveFrom
 
-    override suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String) {
+    override suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String, fallbackDay: Int) {
         writeCount++
         this.day.value = day
+        this.fallback.value = fallbackDay
         this.effectiveFrom.value = effectiveFromYm
     }
 }

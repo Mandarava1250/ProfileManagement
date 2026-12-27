@@ -54,6 +54,24 @@ internal fun seedInboxTaskListSql(): String = """
          $INBOX_TASK_LIST_COLOR, '', 0, 1, 0, 0)
 """.trimIndent()
 
+/** 三个默认用户清单：学习 / 生活 / 工作。按规范化名去重，重复执行安全。 */
+internal fun seedDefaultTaskListsSql(): List<String> = listOf(
+    seedDefaultTaskListSql("学习", 0xFF7B8CC4L, 1),
+    seedDefaultTaskListSql("生活", 0xFF5B9E6BL, 2),
+    seedDefaultTaskListSql("工作", 0xFFB07070L, 3),
+)
+
+private fun seedDefaultTaskListSql(displayName: String, colorHex: Long, sortOrder: Int): String =
+    """
+        INSERT OR IGNORE INTO `task_lists`
+            (`nameNormalized`, `displayName`, `colorHex`, `iconKey`,
+             `sortOrder`, `isSystem`, `isArchived`, `createdAt`)
+        SELECT '$displayName', '$displayName', $colorHex, '', $sortOrder, 0, 0, 0
+        WHERE NOT EXISTS (
+            SELECT 1 FROM `task_lists` WHERE `nameNormalized` = '$displayName'
+        )
+    """.trimIndent()
+
 /**
  * Phase 34: seed SQL for the built-in task categories (工作 / 学习 / 生活 / 其他).
  *

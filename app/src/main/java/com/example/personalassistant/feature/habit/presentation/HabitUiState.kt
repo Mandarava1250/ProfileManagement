@@ -28,6 +28,7 @@ data class HabitUiState(
     val displayMonth: Int = 1,
     val showArchived: Boolean = false,
     val editor: HabitEditorState? = null,
+    val autoLogHabit: com.example.personalassistant.feature.habit.domain.model.Habit? = null,
     val showInCalendar: Boolean = false,
     val message: String? = null,
 ) {
@@ -131,6 +132,14 @@ data class HabitEditorState(
     val iconKey: String = "star",
     // Phase 26：与 Habit.color 同步换成蓝系默认色（见 Habit.kt 的说明）
     val color: Int = 0xFF3F7DE0.toInt(),
+    val encouragement: String = "好好放松一下自己",
+    val scheduleDays: Int = 0,
+    val intervalDays: String = "1",
+    val startDate: Long = com.example.personalassistant.core.utils.DateUtils.todayStartMillis(),
+    val durationDays: String = "",
+    val groupName: String = "",
+    val reminders: List<Int> = emptyList(),
+    val autoOpenLog: Boolean = false,
 ) {
     /** 是否是编辑（已有 id） */
     val isEditing: Boolean get() = id != 0L

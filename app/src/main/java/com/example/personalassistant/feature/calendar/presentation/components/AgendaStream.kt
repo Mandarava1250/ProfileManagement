@@ -26,8 +26,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.core.ui.components.SectionLabel
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.core.utils.DateUtils
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * 日程流 —— 日历主视图（Phase 26）。
@@ -84,15 +87,11 @@ fun AgendaStream(
 /** 一天的小标题（日期） */
 @Composable
 private fun AgendaDayTitle(day: AgendaDay) {
-    Text(
-        text = DateUtils.formatChineseDate(day.date),
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(
-            horizontal = AppSpacing.md,
-            vertical = AppSpacing.xs,
-        ),
+    val date = Instant.ofEpochMilli(day.date).atZone(ZoneId.systemDefault()).toLocalDate()
+    val weekday = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[day.dayOfWeek - 1]
+    SectionLabel(
+        title = "${date.monthValue} 月 ${date.dayOfMonth} 日 $weekday",
+        count = "${day.items.size} 项",
     )
 }
 
@@ -105,7 +104,7 @@ private fun AgendaRow(
 ) {
     // 任务没有自己的颜色 —— 用品牌蓝，跟日程 / 课程的分类色区分开
     val dotColor = when (item.kind) {
-        AgendaKind.EVENT, AgendaKind.COURSE -> Color(item.color)
+        AgendaKind.EVENT, AgendaKind.COURSE, AgendaKind.HABIT -> Color(item.color)
         AgendaKind.TASK -> MaterialTheme.colorScheme.primary
     }
     val titleColor = if (item.isCompleted) {
@@ -144,7 +143,7 @@ private fun AgendaRow(
                 text = item.title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = titleColor,
-                textDecoration = if (item.isCompleted) TextDecoration.LineThrough else null,
+                textDecoration = null,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -160,11 +159,4 @@ private fun AgendaRow(
             }
         }
     }
-    // 行间 1px 分隔
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(dividerColor),
-    )
 }

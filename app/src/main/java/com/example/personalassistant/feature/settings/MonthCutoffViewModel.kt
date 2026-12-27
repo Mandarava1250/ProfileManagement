@@ -47,9 +47,10 @@ class MonthCutoffViewModel @Inject constructor(
      */
     val cutoffPolicy: StateFlow<MonthCutoffPolicy> = combine(
         settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffFallbackDay,
         settingsRepository.financeMonthCutoffEffectiveFrom,
-    ) { day, effectiveFrom ->
-        MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+    ) { day, fallbackDay, effectiveFrom ->
+        MonthCutoffPolicy(cutoffDay = day, fallbackDay = fallbackDay, effectiveFromYm = effectiveFrom)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -60,12 +61,19 @@ class MonthCutoffViewModel @Inject constructor(
     private val _cutoffDayText = MutableStateFlow("")
     val cutoffDayText: StateFlow<String> = _cutoffDayText.asStateFlow()
 
+    private val _fallbackDayText = MutableStateFlow("")
+    val fallbackDayText: StateFlow<String> = _fallbackDayText.asStateFlow()
+
     /** 操作反馈（成功 / 提示），null = 无 */
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun setCutoffDayText(text: String) {
         _cutoffDayText.value = text
+    }
+
+    fun setFallbackDayText(text: String) {
+        _fallbackDayText.value = text
     }
 
     fun dismissMessage() {
@@ -94,10 +102,20 @@ class MonthCutoffViewModel @Inject constructor(
         return day
     }
 
+    fun draftFallbackDay(): Int? {
+        val day = _fallbackDayText.value.trim().toIntOrNull() ?: return null
+        if (day < BillingCycle.MIN_CUTOFF_DAY || day > BillingCycle.MAX_FALLBACK_DAY) return null
+        return day
+    }
+
+    /** 主截止日大于 28 时必须由用户填写短月替代日。 */
+    fun requiresFallbackDay(): Boolean = (draftCutoffDay() ?: 0) > BillingCycle.MAX_FALLBACK_DAY
+
     /** 保存截止日 */
     fun save() {
         val text = _cutoffDayText.value.trim()
         val day = text.toIntOrNull()
+        val draftFallback = draftFallbackDay()
         if (day == null ||
             day < BillingCycle.MIN_CUTOFF_DAY ||
             day > BillingCycle.MAX_CUTOFF_DAY
@@ -106,21 +124,33 @@ class MonthCutoffViewModel @Inject constructor(
                 "月截止日要在 ${BillingCycle.MIN_CUTOFF_DAY}-${BillingCycle.MAX_CUTOFF_DAY} 之间"
             return
         }
+        if (day > BillingCycle.MAX_FALLBACK_DAY && draftFallback == null) {
+            _message.value = "所选日期在部分月份不存在，请填写日期不足时的替代日（1-28）"
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 // 当前已保存的截止日 —— 直接读设置，不走 [cutoffPolicy].value：
                 // 那个 StateFlow 是 WhileSubscribed，没人订阅时 .value 永远是初值 1，
                 // 会把"没改截止日"误判成"改了"，从而重写生效 ym、把冻结点往前推。
                 val savedCutoffDay = settingsRepository.financeMonthCutoffDay.first()
-                if (day != savedCutoffDay) {
+                val savedFallbackDay = settingsRepository.financeMonthCutoffFallbackDay.first()
+                val fallbackDay = draftFallback ?: savedFallbackDay
+                if (day != savedCutoffDay || fallbackDay != savedFallbackDay) {
                     val currentCycleYm = currentCycleYm
                     settingsRepository.setFinanceMonthCutoff(
                         day = day,
+                        fallbackDay = fallbackDay,
                         // 从**当前账期**开始生效：更早的账期区间保持不变
                         effectiveFromYm = MonthCutoffPolicy.effectiveFromFor(currentCycleYm),
                     )
                     _cutoffDayText.value = ""
-                    _message.value = "月截止日已设为每月 $day 号"
+                    _fallbackDayText.value = ""
+                    _message.value = if (day > BillingCycle.MAX_FALLBACK_DAY) {
+                        "月截止日已设为每月 $day 号，短月使用 $fallbackDay 号"
+                    } else {
+                        "月截止日已设为每月 $day 号"
+                    }
                 } else {
                     _message.value = "月截止日没有变化"
                 }

@@ -30,7 +30,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +60,7 @@ import com.example.personalassistant.R
 import com.example.personalassistant.core.academic.CourseRecordType
 import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.core.ui.components.AppTopBar
+import com.example.personalassistant.core.ui.components.AppFab
 import com.example.personalassistant.core.ui.components.EmptyState
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.core.utils.DateUtils
@@ -110,9 +110,10 @@ fun CourseRecordScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = viewModel::openCreate) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.course_record_add))
-            }
+            AppFab(
+                onClick = viewModel::openCreate,
+                contentDescription = stringResource(R.string.course_record_add),
+            )
         },
     ) { padding ->
         Column(

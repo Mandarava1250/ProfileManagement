@@ -4,16 +4,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.BigTitleHeader
+import com.example.personalassistant.core.ui.components.CanvasSurface
 import com.example.personalassistant.core.ui.components.NewTaskFab
 import com.example.personalassistant.core.ui.components.UnderlineTabs
 import com.example.personalassistant.core.ui.theme.AppSpacing
@@ -62,11 +69,17 @@ import com.example.personalassistant.feature.calendar.presentation.components.Mo
 import com.example.personalassistant.feature.calendar.presentation.components.MonthPickerSheet
 import com.example.personalassistant.feature.calendar.presentation.components.TaskTimeRangeSheet
 import com.example.personalassistant.feature.calendar.presentation.components.WeekCalendarView
+import com.example.personalassistant.feature.calendar.presentation.components.buildAgendaDay
 import com.example.personalassistant.feature.task.presentation.edit.TaskEditScreen
 import com.example.personalassistant.feature.task.presentation.edit.TaskEditViewModel
 import com.example.personalassistant.navigation.Screen
 import com.example.personalassistant.navigation.navigateToTab
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 
 /**
  * 日历页（Phase 27）。
@@ -99,7 +112,6 @@ fun CalendarScreen(
     val eventCategories by viewModel.eventCategories.collectAsStateWithLifecycle()
     val showCategoryManager by viewModel.showCategoryManager.collectAsStateWithLifecycle()
     val categoryManagerError by viewModel.categoryManagerError.collectAsStateWithLifecycle()
-    val todayOverview by viewModel.todayOverview.collectAsStateWithLifecycle()
     val weekTimeline by viewModel.weekTimeline.collectAsStateWithLifecycle()
     val displayPreferences by viewModel.displayPreferences.collectAsStateWithLifecycle()
     val dayConflicts by viewModel.dayConflicts.collectAsStateWithLifecycle()
@@ -129,6 +141,7 @@ fun CalendarScreen(
     }
 
     var showMonthPicker by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showMonthDetail by remember { mutableStateOf(false) }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showHabitCheckInSheet by remember { mutableStateOf(false) }
@@ -180,7 +193,8 @@ fun CalendarScreen(
     val itemCount = when (mode) {
         CalendarScreenMode.DAY -> dayAgendaDays.sumOf { it.items.size }
         CalendarScreenMode.WEEK -> weekAgendaDays.sumOf { it.items.size }
-        CalendarScreenMode.MONTH -> 0
+        CalendarScreenMode.MONTH ->
+            uiState.monthCells.filter { it.isCurrentMonth }.sumOf { it.totalCount }
     }
     val todayStart = DateUtils.todayStartMillis()
     val selectedDayIsToday = selectedDate == todayStart
@@ -188,41 +202,84 @@ fun CalendarScreen(
         val (weekStart, weekEndExclusive) = CalendarViewModel.computeWeekRange(date)
         todayStart in weekStart until weekEndExclusive
     } == true
+    val monthAgendaDay = remember(selectedDate, selectedDayDetail) {
+        selectedDayDetail
+            ?.takeIf { it.date == selectedDate }
+            ?.let(::buildAgendaDay)
+    }
+    val headerDate = selectedDate ?: todayStart
+    val headerLocalDate = Instant.ofEpochMilli(headerDate).atZone(ZoneId.systemDefault()).toLocalDate()
+    val headerTitle = if (mode == CalendarScreenMode.DAY) {
+        headerLocalDate.format(DateTimeFormatter.ofPattern("M月d日", Locale.CHINA))
+    } else {
+        monthTitle(uiState.yearMonth)
+    }
+    val headerWeekday = headerLocalDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
     val subtitle = when (mode) {
-        CalendarScreenMode.DAY -> (if (selectedDayIsToday) "今天" else "当日") + " $itemCount 项安排 ⌄"
-        CalendarScreenMode.WEEK -> (if (selectedWeekContainsToday) "本周" else "该周") + " $itemCount 项安排 ⌄"
-        CalendarScreenMode.MONTH -> "本月安排 ⌄"
+        CalendarScreenMode.DAY -> "$headerWeekday · " +
+            (if (selectedDayIsToday) "今天" else "当日") + " $itemCount 项安排"
+        CalendarScreenMode.WEEK -> (if (selectedWeekContainsToday) "本周" else "该周") + " $itemCount 项安排"
+        CalendarScreenMode.MONTH -> "本月 ${itemCount} 项安排"
     }
 
     Scaffold(
         topBar = {
             Column {
                 BigTitleHeader(
-                    title = monthTitle(uiState.yearMonth),
+                    title = headerTitle,
                     subtitle = subtitle,
-                    navigationIcon = {
-                        // 左侧：时间导航（上一个 / 回到今天）
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { viewModel.goToPrevious() }) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一个")
-                            }
-                            IconButton(onClick = { viewModel.goToCurrent() }) {
-                                Icon(Icons.Rounded.Today, contentDescription = "回到今天")
-                            }
-                        }
-                    },
                     actions = {
-                        // 右侧：显示设置 / 选择月份 / 下一个
-                        IconButton(onClick = { showDisplaySettings = true }) {
-                            Icon(Icons.Rounded.Tune, contentDescription = "显示设置")
+                        IconButton(onClick = { viewModel.goToCurrent() }) {
+                            Icon(Icons.Rounded.Today, contentDescription = "回到今天")
                         }
-                        if (mode == CalendarScreenMode.MONTH) {
-                            IconButton(onClick = { showMonthPicker = true }) {
-                                Icon(Icons.Rounded.DateRange, contentDescription = "选择月份")
+                        Box {
+                            IconButton(onClick = { showMoreMenu = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "更多")
                             }
-                        }
-                        IconButton(onClick = { viewModel.goToNext() }) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = "下一个")
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("上一个") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.goToPrevious()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("下一个") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.goToNext()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("显示设置") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showDisplaySettings = true
+                                    },
+                                )
+                                if (mode == CalendarScreenMode.DAY) {
+                                    DropdownMenuItem(
+                                        text = { Text("今日零钱池") },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            navController.navigateToTab(Screen.Finance.route)
+                                        },
+                                    )
+                                }
+                                if (mode == CalendarScreenMode.MONTH) {
+                                    DropdownMenuItem(
+                                        text = { Text("选择月份") },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showMonthPicker = true
+                                        },
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -267,13 +324,15 @@ fun CalendarScreen(
                         DayCalendarView(
                             date = anchor,
                             dayDetail = selectedDayDetail,
-                            modifier = Modifier.weight(1f),
-                            overview = todayOverview,
+                            modifier = Modifier.fillMaxSize(),
                             onToggleTask = { task, done -> viewModel.toggleTask(task, done) },
-                            onBudgetClick = { navController.navigateToTab(Screen.Finance.route) },
                             onTaskClick = { task ->
                                 navController.navigate(Screen.DetailTask.build(task.id))
                             },
+                            onCourseClick = { course ->
+                                navController.navigate(Screen.EditCourse.build(course.id))
+                            },
+                            onEventClick = { event -> viewModel.startEditEvent(event) },
                             onTaskTimeRangeClick = { task -> viewModel.startEditTaskTimeRange(task) },
                             conflicts = dayConflicts,
                             onHabitCheckIn = { habitId, delta ->
@@ -283,56 +342,101 @@ fun CalendarScreen(
                     } else {
                         EmptyViewPlaceholder(text = "请回到今天")
                     }
-                    AgendaStream(
-                        days = dayAgendaDays,
-                        modifier = Modifier.weight(1f),
-                        onItemClick = { item -> openAgendaItem(navController, viewModel, dayAgendaDays, item) },
-                    )
                 }
 
                 // 周：星期头部固定，只有时间轴滚动，避免日期头部被一起卷走。
                 CalendarScreenMode.WEEK -> {
                     // 时间轴独立滚动，星期与日期头部保持固定可见。
-                    WeekCalendarView(
-                        timeline = weekTimeline,
-                        selectedDate = selectedDate,
-                        onDateClick = viewModel::onDateClick,
-                        onToggleTask = { task, done -> viewModel.toggleTask(task, done) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    CanvasSurface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 2.dp, bottom = 84.dp),
+                    ) {
+                        WeekCalendarView(
+                            timeline = weekTimeline,
+                            selectedDate = selectedDate,
+                            onDateClick = viewModel::onDateClick,
+                            onTaskClick = { task ->
+                                navController.navigate(Screen.DetailTask.build(task.id))
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
 
                 // 月：月日历网格在上，选中日标签列表在下
                 CalendarScreenMode.MONTH -> {
-                    MonthCalendarGrid(
-                        cells = uiState.monthCells,
-                        selectedDate = selectedDate,
-                        onDateClick = { date ->
-                            viewModel.onDateClick(date)
-                            showMonthDetail = true
-                        },
-                        lunarLabels = uiState.monthLunarLabels,
-                        onItemClick = { date, item ->
-                            when (item.kind) {
-                                CalendarMonthItemKind.TASK ->
-                                    navController.navigate(Screen.DetailTask.build(item.sourceId))
-                                CalendarMonthItemKind.COURSE ->
-                                    navController.navigate(Screen.EditCourse.build(item.sourceId))
-                                CalendarMonthItemKind.HABIT -> {
-                                    viewModel.onDateClick(date)
-                                    showHabitCheckInSheet = true
-                                }
-                                CalendarMonthItemKind.EVENT -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        CanvasSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(552.dp)
+                                .padding(horizontal = 12.dp)
+                                .padding(top = 2.dp),
+                        ) {
+                            MonthCalendarGrid(
+                                cells = uiState.monthCells,
+                                selectedDate = selectedDate,
+                                onDateClick = { date ->
                                     viewModel.onDateClick(date)
                                     showMonthDetail = true
-                                }
+                                },
+                                lunarLabels = uiState.monthLunarLabels,
+                                onItemClick = { date, item ->
+                                    when (item.kind) {
+                                        CalendarMonthItemKind.TASK ->
+                                            navController.navigate(Screen.DetailTask.build(item.sourceId))
+                                        CalendarMonthItemKind.COURSE ->
+                                            navController.navigate(Screen.EditCourse.build(item.sourceId))
+                                        CalendarMonthItemKind.HABIT -> {
+                                            viewModel.onDateClick(date)
+                                            showHabitCheckInSheet = true
+                                        }
+                                        CalendarMonthItemKind.EVENT -> {
+                                            viewModel.onDateClick(date)
+                                            showMonthDetail = true
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (monthAgendaDay != null && monthAgendaDay.items.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            CanvasSurface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                fillContent = false,
+                            ) {
+                                AgendaStream(
+                                    days = listOf(monthAgendaDay),
+                                    lazy = false,
+                                    onItemClick = { item ->
+                                        openAgendaItem(
+                                            navController = navController,
+                                            viewModel = viewModel,
+                                            days = listOf(monthAgendaDay),
+                                            item = item,
+                                            onHabitClick = { date ->
+                                                viewModel.onDateClick(date)
+                                                showHabitCheckInSheet = true
+                                            },
+                                        )
+                                    },
+                                )
                             }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                        }
+                        Box(Modifier.fillMaxWidth().height(84.dp))
+                    }
                 }
             }
-        }
+    }
 
     if (showNewTaskSheet) {
         val sheetViewModel: TaskEditViewModel = hiltViewModel(key = "calendar-new-task-$newTaskSession")
@@ -439,6 +543,7 @@ private fun openAgendaItem(
     viewModel: CalendarViewModel,
     days: List<AgendaDay>,
     item: com.example.personalassistant.feature.calendar.presentation.components.AgendaItem,
+    onHabitClick: (Long) -> Unit = {},
 ) {
     // Phase 28 P9：课程行直接带 courseId（key 里带了课时序号，拆不出课程 id）——
     // 用它跳转，不用在 days 里翻（那样会翻到 N 天 → 跳 N 次）。
@@ -456,6 +561,9 @@ private fun openAgendaItem(
             AgendaKind.TASK -> detail.tasks
                 .firstOrNull { "task-${it.id}" == item.key }
                 ?.let { navController.navigate(Screen.DetailTask.build(it.id)) }
+            AgendaKind.HABIT -> detail.habits
+                .firstOrNull { "habit-${it.habitId}" == item.key }
+                ?.let { onHabitClick(day.date) }
         }
     }
 }

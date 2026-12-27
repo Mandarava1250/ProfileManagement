@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.task.presentation.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
@@ -21,8 +23,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.feature.task.domain.model.ParsedQuickInput
 import com.example.personalassistant.feature.task.domain.model.QuickInputToken
 import com.example.personalassistant.feature.task.domain.model.QuickInputTokenKind
@@ -99,21 +103,26 @@ private fun QuickInputChip(
 
     Row(
         modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .border(
+                width = 1.dp,
+                color = LocalAppSurfaces.current.divider,
+                shape = RoundedCornerShape(999.dp),
+            )
             .clickable(onClick = onClick)
-            // 右侧留白把相邻两枚 chip 分开
-            .padding(end = AppSpacing.sm),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(13.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
@@ -122,8 +131,8 @@ private fun QuickInputChip(
             imageVector = Icons.Rounded.Close,
             // ⚠️ 硬编码文案：Phase 18.3 的约束是不动 res/strings.xml
             contentDescription = "移除这一项",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(13.dp),
         )
     }
 }

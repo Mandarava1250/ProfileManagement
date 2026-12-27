@@ -12,6 +12,7 @@ package com.example.personalassistant.feature.habit.domain.model
 enum class HabitTargetType(val dbValue: String) {
     DAILY("DAILY"),
     WEEKLY("WEEKLY"),
+    INTERVAL("INTERVAL"),
     ;
 
     companion object {

@@ -32,6 +32,9 @@ import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCa
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveAllTagsWithCountUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTagsForTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.RemoveTagFromTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
@@ -186,6 +189,9 @@ class TaskEditScreenTest {
         notificationPermissionRequester = FakeNotificationPermissionRequester(),
         observeTaskCategories = ObserveTaskCategoriesUseCase(NoopTaskCategoryRepository, NoopTaskRepository),
         observeTaskLists = ObserveTaskListsUseCase(NoopTaskListRepository),
+        observeAllTags = ObserveAllTagsWithCountUseCase(NoopTagRepository),
+        observeTagsForTask = ObserveTagsForTaskUseCase(NoopTagRepository),
+        removeTagFromTask = RemoveTagFromTaskUseCase(NoopTagRepository),
         // Phase 34: category create / rename / delete / recolor
         createTaskCategory = CreateTaskCategoryUseCase(NoopTaskCategoryRepository),
         renameTaskCategory = RenameTaskCategoryUseCase(NoopTaskCategoryRepository),

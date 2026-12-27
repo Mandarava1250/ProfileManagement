@@ -151,6 +151,14 @@ interface CalendarRepository {
     fun observeDayDetail(date: Long): Flow<DayDetail>
 
     /**
+     * 观察没有截止日期、也没有开始时间的顶层任务。
+     *
+     * 周视图把这些任务放在顶部「无日期任务」区域；不按日期拆分到七天，
+     * 避免同一任务在一周内重复出现。
+     */
+    fun observeUndatedTasks(): Flow<List<com.example.personalassistant.feature.task.domain.model.Task>>
+
+    /**
      * 观察月范围每日汇总（轻量版，只含计数 + today 标志）。
      *
      * UI 层（MonthCalendarGrid）按 date 索引 O(1) 取 badge 数据。

@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.task.presentation.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -40,15 +43,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import com.example.personalassistant.core.ui.components.ColorBar
 import com.example.personalassistant.core.ui.components.ensureBarContrast
+import com.example.personalassistant.core.ui.theme.AppRowTitle
 import com.example.personalassistant.feature.task.domain.model.ChecklistView
 import com.example.personalassistant.feature.task.domain.model.NamedFilter
 import com.example.personalassistant.feature.task.domain.model.SmartList
+import com.example.personalassistant.feature.task.domain.model.displayName
 import com.example.personalassistant.feature.task.domain.model.TaskListWithCount
 
 /**
@@ -68,6 +77,10 @@ import com.example.personalassistant.feature.task.domain.model.TaskListWithCount
 fun ChecklistDrawer(
     currentView: ChecklistView,
     lists: List<TaskListWithCount>,
+    smartListCounts: Map<SmartList, Int> = emptyMap(),
+    accountName: String = "",
+    accountSubtitle: String = "",
+    avatarUri: String? = null,
     onSelect: (ChecklistView) -> Unit,
     onCreateList: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -102,20 +115,69 @@ fun ChecklistDrawer(
         ) {
             Spacer(Modifier.height(12.dp))
 
-            // ===== 智能清单 =====
-            Text(
-                text = "智能清单",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(4.dp))
+            // ===== v3 抽屉头部：账户头像 + 名字 + 副标题 =====
+            val displayName = accountName.ifBlank { "默认账户" }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!avatarUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = avatarUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape),
+                        )
+                    } else {
+                        Text(
+                            text = displayName.take(1).ifBlank { "·" },
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = accountSubtitle.ifBlank { "记账账户" },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
 
-            SmartList.entries.forEach { smart ->
+            listOf(
+                SmartList.TODAY,
+                SmartList.TOMORROW,
+                SmartList.NEXT_7_DAYS,
+                SmartList.INBOX,
+                SmartList.ALL,
+                SmartList.COMPLETED,
+            ).forEach { smart ->
+                val count = smartListCounts[smart]?.takeIf { it > 0 }
                 DrawerRow(
                     icon = smart.icon(),
                     label = smart.displayName(),
-                    count = null,
+                    count = count,
                     selected = currentView == ChecklistView.Smart(smart),
                     onClick = { onSelect(ChecklistView.Smart(smart)) },
                 )
@@ -141,9 +203,7 @@ fun ChecklistDrawer(
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             // ===== 筛选器 =====
             // 用户把一组筛选条件存起来，起个名字，随时一键套用。
@@ -187,9 +247,7 @@ fun ChecklistDrawer(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             // ===== 用户清单 =====
             Text(
@@ -201,7 +259,7 @@ fun ChecklistDrawer(
             )
             Spacer(Modifier.height(4.dp))
 
-            lists.forEach { entry ->
+            lists.filterNot { it.list.isInbox }.forEach { entry ->
                 DrawerRow(
                     icon = null,
                     label = entry.list.displayName,
@@ -368,6 +426,8 @@ private fun DrawerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) brand.copy(alpha = 0.10f) else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -375,13 +435,6 @@ private fun DrawerRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 选中指示条
-        ColorBar(
-            color = if (selected) brand else Color.Transparent,
-            modifier = Modifier.height(20.dp),
-        )
-        Spacer(Modifier.width(9.dp))
-
         if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -390,13 +443,15 @@ private fun DrawerRow(
                 modifier = Modifier.size(20.dp),
             )
         } else {
-            // 清单用 3dp 竖条代替圆点。
-            // 竖条是「非文字的 UI 元素」，浅色清单色在白底上会糊掉，
-            // 所以统一走 ensureBarContrast 压暗到 ≥ 3:1。
+            // v3：清单用 10dp 圆点标识（压暗到 ≥ 3:1）
             Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                ColorBar(
-                    color = ensureBarContrast(Color(colorHex ?: 0xFF3F7DE0L)),
-                    modifier = Modifier.height(14.dp),
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(
+                            ensureBarContrast(Color(colorHex ?: 0xFF3F7DE0L))
+                        ),
                 )
             }
         }
@@ -404,7 +459,7 @@ private fun DrawerRow(
 
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = AppRowTitle,
             color = if (selected) brand else MaterialTheme.colorScheme.onSurface,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
@@ -530,16 +585,6 @@ private fun CreateListDialog(
             }
         },
     )
-}
-
-/** 智能清单的显示名 */
-private fun SmartList.displayName(): String = when (this) {
-    SmartList.INBOX -> "收集箱"
-    SmartList.TODAY -> "今天"
-    SmartList.TOMORROW -> "明天"
-    SmartList.NEXT_7_DAYS -> "最近 7 天"
-    SmartList.ALL -> "全部"
-    SmartList.COMPLETED -> "已完成"
 }
 
 /** 智能清单的图标 */

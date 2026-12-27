@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.task.presentation.components
 
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,14 +12,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.ColorBar
 import com.example.personalassistant.core.ui.components.RingCheckbox
+import com.example.personalassistant.core.ui.components.PriorityCheckbox
 import com.example.personalassistant.core.ui.components.ensureBarContrast
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.core.ui.theme.AppRowTitle
 import com.example.personalassistant.core.ui.theme.LocalAppColors
+import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
@@ -114,6 +124,7 @@ fun ChecklistItem(
  * @param selected 多选模式下该项是否被选中
  * @param onToggleSelect 多选模式下点勾选框的回调
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChecklistItemRow(
     title: String,
@@ -141,19 +152,23 @@ internal fun ChecklistItemRow(
     val currentLongPress by rememberUpdatedState(onLongPress)
 
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            // Phase 26：左右 20dp —— 大标题 / 分组标题 / meta 都用这一档，
-            // 行的左缘跟它们对齐，整页才是一条竖线。
-            .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         // 顶部对齐：圆环要跟**标题**齐平，而不是跟「标题 + meta」这一整块居中。
-        Row(verticalAlignment = Alignment.Top) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AppSpacing.md, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             // 圆环勾选框 —— 自带 28dp 布局槽（视觉圆环 + 右侧留白），不要再自己加 padding。
             // 多选模式下同一个圆环表达「已选中」，不再另画一个方框。
-            RingCheckbox(
+            PriorityCheckbox(
                 checked = if (selectionMode) selected else isCompleted,
+                priorityColor = if (priority != null) {
+                    priorityInk(priority)
+                } else {
+                    MaterialTheme.colorScheme.outline
+                },
                 onCheckedChange = {
                     if (selectionMode) onToggleSelect?.invoke() else onToggleComplete(it)
                 },
@@ -166,21 +181,17 @@ internal fun ChecklistItemRow(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .then(
-                                if (currentLongPress != null) {
-                                    Modifier.pointerInput(gestureKey) {
-                                        detectTapGestures(onLongPress = { currentLongPress?.invoke() })
-                                    }
-                                } else {
-                                    Modifier
-                                },
+                            .combinedClickable(
+                                enabled = !selectionMode && (onEdit != null || currentLongPress != null),
+                                onClick = { onEdit?.invoke() },
+                                onLongClick = currentLongPress?.let { { it() } },
                             ),
                     ) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = AppRowTitle,
                             color = if (isCompleted) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                MaterialTheme.colorScheme.outline
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
@@ -195,7 +206,7 @@ internal fun ChecklistItemRow(
                             // 上取不到行基线与行宽，编译不过。
                             // 改回 TextDecoration.LineThrough：删除线跟着文字色走，
                             // 跟日历页、任务详情页、清单编辑页的画法完全一致。
-                            textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
+                            textDecoration = null,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -210,20 +221,9 @@ internal fun ChecklistItemRow(
                     onTagClick = onTagClick,
                 )
             }
-            // 多选模式：编辑 / 删除按钮让位给「选中」语义
-            if (!selectionMode) {
-                if (onEdit != null) {
-                    IconButton(onClick = onEdit) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.checklist_item_edit),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // Phase 25：间隔只在「编辑」按钮真的存在时才有 ——
-                    // 没有编辑按钮时这个 Spacer 是一段莫名其妙的空隙。
-                    Spacer(Modifier.width(AppSpacing.xxs))
-                }
+            // 独立清单页：点标题进编辑 + 滑动删除，行尾不再挂编辑/删除大图标（滴答式）。
+            // 详情页的子任务列表没有「点标题编辑」入口，保留删除按钮。
+            if (!selectionMode && onEdit == null) {
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Rounded.Delete,
@@ -260,28 +260,22 @@ private fun ChecklistMetaRow(
     if (!hasMeta) return
 
     val appColors = LocalAppColors.current
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val muted = MaterialTheme.colorScheme.outline
 
     // meta 区跟标题左缘对齐：它跟标题在同一个 Column 里，
     // 所以这里**不能再加左缩进**（之前多缩进 4dp，色点跟标题不在一条竖线上）。
     Column(modifier = Modifier.padding(top = AppSpacing.xxs)) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xxs),
         ) {
             if (category != null) {
                 CategoryLabel(category = category)
             }
-            if (priority != null) {
-                MetaText(
-                    text = priority.label,
-                    color = priorityInk(priority),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
             if (dueDate != null) {
                 val overdue = isOverdue(dueDate)
-                MetaText(
+                MetaIconItem(
+                    icon = Icons.Rounded.CalendarMonth,
                     text = dueDateLabel(dueDate),
                     // 逾期是唯一需要「喊一下」的信息 —— 用支出语义色（固定色，不跟主题色走）
                     color = if (overdue) appColors.expenseInk else muted,
@@ -313,6 +307,31 @@ private fun ChecklistMetaRow(
     }
 }
 
+@Composable
+private fun MetaIconItem(
+    icon: ImageVector,
+    text: String,
+    color: Color,
+    fontWeight: FontWeight = FontWeight.Normal,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = 1,
+        )
+    }
+}
+
 /** meta 区里的一小段纯文字（无底色）。 */
 @Composable
 private fun MetaText(
@@ -338,19 +357,11 @@ private fun MetaText(
  */
 @Composable
 private fun CategoryLabel(category: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ColorBar(
-            color = ensureBarContrast(categoryBarColor(category)),
-            modifier = Modifier.height(11.dp),
-        )
-        Spacer(Modifier.width(AppSpacing.xxs))
-        Text(
-            text = category,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-    }
+    MetaIconItem(
+        icon = Icons.Rounded.Folder,
+        text = category,
+        color = MaterialTheme.colorScheme.outline,
+    )
 }
 
 /**

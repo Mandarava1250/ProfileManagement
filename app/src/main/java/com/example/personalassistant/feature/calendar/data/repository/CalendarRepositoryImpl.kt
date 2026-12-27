@@ -29,6 +29,7 @@ import com.example.personalassistant.feature.calendar.domain.util.WeekCalculator
 import com.example.personalassistant.feature.habit.domain.model.Habit
 import com.example.personalassistant.feature.habit.domain.model.HabitCheckIn
 import com.example.personalassistant.feature.habit.domain.model.HabitTargetType
+import com.example.personalassistant.feature.habit.domain.util.isScheduledOn
 import com.example.personalassistant.feature.habit.domain.repository.HabitDisplayRepository
 import com.example.personalassistant.feature.habit.domain.repository.HabitRepository
 import com.example.personalassistant.feature.task.data.local.TaskDao
@@ -447,6 +448,13 @@ class CalendarRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun observeUndatedTasks(): Flow<List<Task>> =
+        taskDao.observeAll().map { entities ->
+            entities.map { it.toDomain() }.filter { task ->
+                CalendarTaskFilter.isUndated(task)
+            }
+        }
+
     override fun observeMonthSummary(monthStart: Long, monthEnd: Long, today: Long): Flow<MonthSummary> {
         // Phase 31：月汇总的事件角标要数**展开后的 occurrence**
         //
@@ -830,7 +838,7 @@ class CalendarRepositoryImpl @Inject constructor(
                 dayCounts[checkIn.habitId] = (dayCounts[checkIn.habitId] ?: 0) + checkIn.count
             }
         }
-        return habits.map { habit ->
+        return habits.filter { it.isScheduledOn(date) }.map { habit ->
             val count = dayCounts[habit.id] ?: 0
             val met = if (habit.targetType == HabitTargetType.WEEKLY) {
                 (weekCounts[habit.id] ?: 0) >= habit.targetCount

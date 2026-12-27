@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
@@ -62,6 +67,8 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Repeat
 import com.example.personalassistant.core.ui.components.AppDivider
 import com.example.personalassistant.core.ui.components.ThinProgressBar
+import com.example.personalassistant.core.ui.components.RingCheckbox
+import com.example.personalassistant.core.ui.theme.AppRowTitle
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskAttributeRow
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskPlainTextField
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskSectionTitle
@@ -76,6 +83,7 @@ import com.example.personalassistant.feature.task.presentation.edit.components.T
 import com.example.personalassistant.feature.task.presentation.edit.components.ReminderTimePickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskListPickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.RepeatRulePickerSheet
+import com.example.personalassistant.feature.task.presentation.components.TagChip
 
 /**
  * 任务编辑页（新建 / 编辑复用）
@@ -83,7 +91,7 @@ import com.example.personalassistant.feature.task.presentation.edit.components.R
  * - 顶部 AppBar：返回 + 标题（"新建任务" / "编辑任务"）+ 保存按钮（编辑模式额外有删除）
  * - 主体：标题 / 描述 / 优先级 / 截止日期 / 子清单
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskEditScreen(
     taskId: Long,
@@ -170,9 +178,12 @@ fun TaskEditScreen(
                 Button(
                     onClick = viewModel::save,
                     enabled = state.canSave,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
                 ) {
-                    Text("保存")
+                    Text("保存", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -213,13 +224,17 @@ fun TaskEditScreen(
                 )
             }
 
-            Column(modifier = Modifier.padding(horizontal = AppSpacing.lg)) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 TaskPlainTextField(
                     value = state.title,
                     onValueChange = viewModel::onTitleChange,
                     placeholder = "要做什么？",
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.headlineSmall,
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 state.titleError?.let { msg ->
@@ -231,10 +246,16 @@ fun TaskEditScreen(
                 }
             }
 
-            Spacer(Modifier.height(AppSpacing.md))
+            Spacer(Modifier.height(12.dp))
 
             // ===== 属性区（滴答的属性行）=====
             AppDivider()
+            TaskSectionTitle("优先级")
+            PriorityPicker(
+                current = state.priority,
+                onSelect = { viewModel.onPriorityChange(it) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             TaskAttributeRow(
                 icon = Icons.Rounded.CalendarMonth,
                 label = "日期与时间",
@@ -269,32 +290,44 @@ fun TaskEditScreen(
                 onClick = viewModel::toggleRepeatRuleSheet,
             )
             TaskAttributeRow(
-                icon = Icons.Rounded.Flag,
-                label = "优先级",
-                value = state.priority.label,
-                onClick = { showPriorityPicker = !showPriorityPicker },
-            )
-            // 优先级：点一下就地展开图标选择（滴答是弹面板，这里就地展开省一次点击）
-            if (showPriorityPicker) {
-                PriorityPicker(
-                    current = state.priority,
-                    onSelect = {
-                        viewModel.onPriorityChange(it)
-                        showPriorityPicker = false
-                    },
-                    modifier = Modifier.padding(
-                        horizontal = AppSpacing.lg,
-                        vertical = AppSpacing.xs,
-                    ),
-                )
-            }
-            TaskAttributeRow(
                 icon = Icons.Rounded.Label,
                 label = "分类",
                 value = state.category ?: "无分类",
                 valueIsSet = state.category != null,
                 onClick = viewModel::toggleCategorySheet,
             )
+            TaskSectionTitle("金额")
+            TaskPlainTextField(
+                value = state.amountText,
+                onValueChange = viewModel::onAmountChange,
+                placeholder = "输入金额（元）",
+                singleLine = true,
+                modifier = Modifier.padding(horizontal = AppSpacing.lg),
+            )
+            state.amountError?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = AppSpacing.lg),
+                )
+            }
+            if (state.availableTags.isNotEmpty()) {
+                TaskSectionTitle("标签")
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = AppSpacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                ) {
+                    state.availableTags.forEach { tag ->
+                        TagChip(
+                            tag = tag,
+                            selected = tag.id in state.selectedTagIds,
+                            onClick = { viewModel.toggleTag(tag) },
+                        )
+                    }
+                }
+            }
             TaskAttributeRow(
                 icon = Icons.Rounded.FolderOpen,
                 label = "清单",
@@ -481,21 +514,25 @@ private fun SubTaskRow(
     onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        androidx.compose.material3.Checkbox(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+        RingCheckbox(
             checked = item.isCompleted,
             onCheckedChange = { onToggle() },
         )
+        Spacer(Modifier.width(8.dp))
         Text(
             text = item.title,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
+            style = AppRowTitle,
             textDecoration = if (item.isCompleted) TextDecoration.LineThrough else null,
             color = if (item.isCompleted)
-                MaterialTheme.colorScheme.onSurfaceVariant
+                MaterialTheme.colorScheme.outline
             else
                 MaterialTheme.colorScheme.onSurface,
         )
@@ -503,11 +540,12 @@ private fun SubTaskRow(
             Icon(
                 imageVector = Icons.Rounded.Delete,
                 contentDescription = "删除",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.outline,
             )
         }
+        }
+        HorizontalDivider(thickness = 1.dp, color = com.example.personalassistant.core.ui.theme.LocalAppSurfaces.current.divider)
     }
-    HorizontalDivider()
 }
 
 /**

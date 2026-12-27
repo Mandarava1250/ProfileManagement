@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.calendar.presentation.components
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,8 +54,10 @@ import com.example.personalassistant.feature.calendar.domain.recurrence.Recurren
 import com.example.personalassistant.feature.calendar.domain.recurrence.RecurrenceRule
 import com.example.personalassistant.feature.calendar.domain.recurrence.WeekDay
 import com.example.personalassistant.core.utils.DateUtils
+import com.example.personalassistant.core.ui.components.ClockTimePickerDialog
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -402,14 +406,6 @@ private fun CategoryChip(
     }
 }
 
-/**
- * "HH:mm" 格式时间输入（两个 Int 字段）
- *
- * 涟宝没用 TimePickerDialog（保持简单）。
- * 解析规则：
- * - 输入必须是 "HH:mm"（2 位 hour + 2 位 minute）
- * - 解析失败时本次输入被忽略
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeField(
@@ -419,30 +415,37 @@ private fun TimeField(
     onChange: (hour: Int, minute: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var text by remember(hour, minute) {
-        mutableStateOf(
-            if (hour != null && minute != null) {
-                "%02d:%02d".format(hour, minute)
-            } else ""
+    var showPicker by remember { mutableStateOf(false) }
+    val resolvedHour = hour ?: 0
+    val resolvedMinute = minute ?: 0
+    Column(
+        modifier = modifier
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .clickable { showPicker = true }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = if (hour != null && minute != null) "%02d:%02d".format(hour, minute) else "未设置",
+            style = MaterialTheme.typography.bodyLarge,
         )
     }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { newText ->
-            text = newText
-            if (newText.length == 5 && newText[2] == ':') {
-                val h = newText.substring(0, 2).toIntOrNull()
-                val m = newText.substring(3, 5).toIntOrNull()
-                if (h != null && m != null && h in 0..23 && m in 0..59) {
-                    onChange(h, m)
-                }
-            }
-        },
-        label = { Text(label) },
-        singleLine = true,
-        placeholder = { Text("HH:mm") },
-        modifier = modifier,
-    )
+    if (showPicker) {
+        ClockTimePickerDialog(
+            title = "${label}时间",
+            initial = LocalTime.of(resolvedHour, resolvedMinute),
+            initialZone = ZoneId.systemDefault(),
+            onConfirm = { time, _ ->
+                onChange(time.hour, time.minute)
+                showPicker = false
+            },
+            onDismiss = { showPicker = false },
+        )
+    }
 }
 
 /**

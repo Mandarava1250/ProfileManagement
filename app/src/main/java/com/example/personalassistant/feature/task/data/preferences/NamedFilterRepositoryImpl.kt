@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.personalassistant.feature.task.domain.model.NamedFilter
+import com.example.personalassistant.feature.task.domain.model.FilterExpression
+import com.example.personalassistant.feature.task.domain.model.toSpec
 import com.example.personalassistant.feature.task.domain.repository.NamedFilterRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,13 +39,15 @@ class NamedFilterRepositoryImpl @Inject constructor(
 
     override fun observe(): Flow<List<NamedFilter>> =
         dataStore.data.map { prefs ->
-            val raw = prefs[KEY_NAMED_FILTERS] ?: return@map emptyList()
-            decode(raw)
+            val raw = prefs[KEY_NAMED_FILTERS]
+            withDefaults(if (raw == null) emptyList() else decode(raw))
         }
 
     override suspend fun save(filter: NamedFilter) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_NAMED_FILTERS]?.let { decode(it) } ?: emptyList()
+            val current = withDefaults(
+                prefs[KEY_NAMED_FILTERS]?.let { decode(it) } ?: emptyList()
+            )
             // 同名覆盖：先去掉旧的，再按 sortOrder 插回去
             val withoutSame = current.filterNot { it.name == filter.name }
             val merged = (withoutSame + filter).sortedBy { it.sortOrder }
@@ -85,5 +89,35 @@ class NamedFilterRepositoryImpl @Inject constructor(
 
     private companion object {
         val KEY_NAMED_FILTERS = stringPreferencesKey("task_named_filters")
+
+        fun defaultNamedFilters(): List<NamedFilter> = listOf(
+            NamedFilter(
+                name = "本周学习任务",
+                expression = FilterExpression.And(
+                    FilterExpression.ActiveOnly,
+                    FilterExpression.And(
+                        FilterExpression.ByCategory("学习"),
+                        FilterExpression.DueThisWeek,
+                    ),
+                ).toSpec(),
+                sortOrder = 0,
+            ),
+            NamedFilter(
+                name = "逾期未完成",
+                expression = FilterExpression.And(
+                    FilterExpression.ActiveOnly,
+                    FilterExpression.Overdue,
+                ).toSpec(),
+                sortOrder = 1,
+            ),
+        )
+
+        fun withDefaults(stored: List<NamedFilter>): List<NamedFilter> {
+            val defaults = defaultNamedFilters()
+            val defaultNames = defaults.map { it.name }.toSet()
+            return (defaults + stored.filterNot { it.name in defaultNames })
+                .sortedBy { it.sortOrder }
+                .mapIndexed { index, filter -> filter.copy(sortOrder = index) }
+        }
     }
 }

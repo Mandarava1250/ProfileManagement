@@ -4,7 +4,16 @@
     <!-- 这里只提供一个 Splash/Pre-Compose 阶段使用的基础主题，避免启动闪烁 -->
 
     <style name="Theme.PersonalAssistant" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:statusBarColor">@color/seed</item>
+        <!-- XML 主题属性：供 vector 插画（?attr/colorPrimary）与启动画面取色 -->
+        <item name="colorPrimary">@color/seed</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">#FFE8F0FF</item>
+        <item name="colorOnPrimaryContainer">#FF173B8F</item>
+        <item name="colorSurface">@color/background_light</item>
+        <item name="colorOnSurface">#FF1F2329</item>
+        <item name="colorOnSurfaceVariant">#FF5F6672</item>
+        <item name="colorOutline">#FF8F959E</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
