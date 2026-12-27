@@ -5606,3 +5606,28 @@ uses Gradle internal APIs, or use Gradle 9.5.
 | 示例 HTML | 无头 Edge 渲染 | 更新后的无分割线 / 自适应高度示例正常显示 |
 
 未覆盖：未运行整包 `connectedDebugAndroidTest`；深色、横屏 / 平板及列表很长时的滚动 / 拖拽未逐项实测。
+
+---
+
+## 发版 v0.4.3（2026-12-27）
+
+- `app/build.gradle.kts`：`versionCode` 10 → **11**，`versionName` `0.4.2` → **`0.4.3`**。
+- 发布说明：[v0.4.3-发布说明.md](docs/v0.4.3-发布说明.md)。
+- 主要内容：v3 风格严格对齐、内容画布与第二层导航、任务/清单表现与筛选默认项、习惯两步编辑与字段扩展、日历日/周/月与课表时间线、统一时间滚轮。
+- 数据库升至 **v37**（v35 → v36 习惯扩展、v36 → v37 默认清单）；备份格式保持 **v14**。
+
+### 发布验证
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| JVM 单测 | `:app:testDebugUnitTest` | **2259 用例 / 0 失败 / 0 跳过** |
+| 迁移仪器测试 | `Migration_35_36Test`、`Migration_36_37Test` | 各 1 项通过（`pm_ui36`） |
+| 导航 UI 测试 | `MoreMenuTest` | 4 项通过 |
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| androidTest 编译 | `:app:compileDebugAndroidTestKotlin` | 通过 |
+| release 构建 | `:app:assembleRelease` | R8 + lintVital 通过，已签名 |
+| APK 大小 | `app/build/outputs/apk/release/app-release.apk` | **4,757,270 字节** |
+| 包信息 | `aapt dump badging` | `versionCode='11'` `versionName='0.4.3'`，`minSdk 26` / `targetSdk 34` |
+| APK SHA-256 | `Get-FileHash` | `b10c325798f63a64989713804a8098cbbfad1f70d055335a4c7228bbceebf84d` |
+
+未运行整包 `connectedDebugAndroidTest`；已安装到 `pm_ui36` 模拟器进行界面截图走查和提醒 Alarm 注册验证。
