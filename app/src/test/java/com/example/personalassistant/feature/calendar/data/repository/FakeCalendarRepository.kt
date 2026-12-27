@@ -143,6 +143,9 @@ class FakeCalendarRepository : CalendarRepository {
             )
         }
 
+    override fun observeUndatedTasks(): Flow<List<com.example.personalassistant.feature.task.domain.model.Task>> =
+        eventsState.map { emptyList() }
+
     override fun observeMonthSummary(monthStart: Long, monthEnd: Long, today: Long): Flow<MonthSummary> =
         eventsState.map { _ -> emptyMap() }
 

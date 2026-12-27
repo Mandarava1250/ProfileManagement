@@ -60,6 +60,12 @@ data class TaskEditUiState(
      */
     val parsedInput: ParsedQuickInput = ParsedQuickInput(title = "", dueDate = null, sourceText = ""),
     val description: String = "",
+    /** 清单金额（元，空串 = 未设置） */
+    val amountText: String = "",
+    val amountError: String? = null,
+    /** 当前任务的标签 id；保存时同步 task_tag_cross_ref */
+    val selectedTagIds: Set<Long> = emptySet(),
+    val availableTags: List<com.example.personalassistant.feature.task.domain.model.Tag> = emptyList(),
     val priority: TaskPriority = TaskPriority.NONE,
     val dueDate: Long? = null,
     val subTasks: List<Task> = emptyList(),
@@ -167,7 +173,7 @@ data class TaskEditUiState(
     val shouldRequestNotificationPermission: Boolean = false,
 ) {
     val canSave: Boolean
-        get() = !isLoading && title.isNotBlank() && !hasReminderWithoutBase
+        get() = !isLoading && title.isNotBlank() && !hasReminderWithoutBase && amountError == null
 
     val dueDateLabel: String
         get() = dueDate?.let { formatDueDateLabel(it) } ?: "未设置"

@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Phase 6c：[FilterExpression] 评估测试。
@@ -58,6 +60,28 @@ class FilterExpressionTest {
         val t = task(id = 1L)
         assertTrue(FilterExpression.ActiveOnly.matches(t, todayEnd, tagIndex))
         assertTrue(FilterExpression.CompletedOnly.matches(t, todayEnd, tagIndex))
+    }
+
+    @Test
+    fun `DueThisWeek matches only dates in the current Monday-to-Sunday week`() {
+        val zone = ZoneId.systemDefault()
+        val monday = LocalDate.of(2026, 12, 21)
+        val todayEnd = monday.plusDays(3).atStartOfDay(zone).plusDays(1).toInstant().toEpochMilli() - 1
+        fun at(date: LocalDate): Long = date.atStartOfDay(zone).toInstant().toEpochMilli() + 9 * 3_600_000L
+        assertTrue(FilterExpression.DueThisWeek.matches(task(dueDate = at(monday)), todayEnd))
+        assertTrue(FilterExpression.DueThisWeek.matches(task(dueDate = at(monday.plusDays(6))), todayEnd))
+        assertFalse(FilterExpression.DueThisWeek.matches(task(dueDate = at(monday.plusDays(7))), todayEnd))
+    }
+
+    @Test
+    fun `Overdue matches only dates before today`() {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.of(2026, 12, 24)
+        val todayEnd = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        fun at(date: LocalDate): Long = date.atStartOfDay(zone).toInstant().toEpochMilli() + 9 * 3_600_000L
+        assertTrue(FilterExpression.Overdue.matches(task(dueDate = at(today.minusDays(1))), todayEnd))
+        assertFalse(FilterExpression.Overdue.matches(task(dueDate = at(today)), todayEnd))
+        assertFalse(FilterExpression.Overdue.matches(task(dueDate = null), todayEnd))
     }
 
     @Test

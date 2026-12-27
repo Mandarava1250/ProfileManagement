@@ -70,7 +70,12 @@ data class TimelineBlock(
     val filled: Boolean = false,
     val isCompleted: Boolean = false,
     val crossesMidnight: Boolean = false,
+    val sourceKind: TimelineSourceKind? = null,
+    val sourceId: Long? = null,
 )
+
+/** 时间轴行点回源对象时使用的类型，避免从 key 字符串反解析 id。 */
+enum class TimelineSourceKind { COURSE, EVENT, TASK }
 
 /**
  * 1 小时行轴（Phase 14）
@@ -238,6 +243,8 @@ internal fun buildTimelineBlocks(
                 endMinute = session.endTime,
                 color = Color(course.color),
                 filled = true,
+                sourceKind = TimelineSourceKind.COURSE,
+                sourceId = course.id,
             )
         }
     }
@@ -262,6 +269,8 @@ internal fun buildTimelineBlocks(
                 endMinute = segment.endMinute,
                 color = Color(event.color),
                 crossesMidnight = segment.crossesMidnight,
+                sourceKind = TimelineSourceKind.EVENT,
+                sourceId = event.id,
             )
         }
 
@@ -277,6 +286,8 @@ internal fun buildTimelineBlocks(
             startMinute = start,
             endMinute = end,
             color = Color(event.color),
+            sourceKind = TimelineSourceKind.EVENT,
+            sourceId = event.id,
         )
     }
     val taskBlocks = tasks.mapNotNull { task ->
@@ -295,6 +306,8 @@ internal fun buildTimelineBlocks(
                 color = taskScheduleColor(task, primaryColor, categoryColors),
                 isCompleted = task.isCompleted,
                 crossesMidnight = segment.crossesMidnight,
+                sourceKind = TimelineSourceKind.TASK,
+                sourceId = task.id,
             )
         }
         // 没填时间段的清单项：按截止时刻占 1 小时（Phase 14 的老行为）
@@ -311,6 +324,8 @@ internal fun buildTimelineBlocks(
             // Phase 15 P0-1.3：完成态透传到卡片 —— 之前这里没带，
             // 时间轴上的任务块就永远不变灰
             isCompleted = task.isCompleted,
+            sourceKind = TimelineSourceKind.TASK,
+            sourceId = task.id,
         )
     }
     return (courseBlocks + eventBlocks + taskBlocks).sortedBy { it.startMinute }

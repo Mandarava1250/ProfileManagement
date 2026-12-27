@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import com.example.personalassistant.R
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -32,8 +33,9 @@ class MoreMenuTest {
     fun shows_me_and_settings_entries() {
         composeTestRule.setContent { MoreMenu(onNavigate = {}) }
 
-        composeTestRule.onNodeWithText(text(R.string.tab_me)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(text(R.string.tab_settings)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(text(R.string.tab_me)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(text(R.string.tab_settings)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("习惯").assertIsDisplayed()
     }
 
     /** 点「我」→ 回调拿到 Me 的 route */
@@ -42,7 +44,7 @@ class MoreMenuTest {
         var navigated: String? = null
         composeTestRule.setContent { MoreMenu(onNavigate = { navigated = it }) }
 
-        composeTestRule.onNodeWithText(text(R.string.tab_me)).performClick()
+        composeTestRule.onNodeWithContentDescription(text(R.string.tab_me)).performClick()
 
         assertEquals(Screen.Me.route, navigated)
     }
@@ -53,8 +55,18 @@ class MoreMenuTest {
         var navigated: String? = null
         composeTestRule.setContent { MoreMenu(onNavigate = { navigated = it }) }
 
-        composeTestRule.onNodeWithText(text(R.string.tab_settings)).performClick()
+        composeTestRule.onNodeWithContentDescription(text(R.string.tab_settings)).performClick()
 
         assertEquals(Screen.Settings.route, navigated)
+    }
+
+    @Test
+    fun click_habits_calls_navigate_with_habits_route() {
+        var navigated: String? = null
+        composeTestRule.setContent { MoreMenu(onNavigate = { navigated = it }) }
+
+        composeTestRule.onNodeWithContentDescription("习惯").performClick()
+
+        assertEquals(Screen.Habits.route, navigated)
     }
 }

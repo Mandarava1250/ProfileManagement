@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.example.personalassistant.core.holiday.di.HolidayReminderScheduler
 import com.example.personalassistant.feature.calendar.domain.usecase.RebuildEventRemindersUseCase
+import com.example.personalassistant.feature.habit.domain.repository.HabitRepository
 import com.example.personalassistant.feature.settings.SettingsRepository
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import com.example.personalassistant.feature.task.domain.usecase.RebuildTaskRemindersUseCase
@@ -69,6 +70,8 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var rebuildTaskReminders: RebuildTaskRemindersUseCase
     @Inject lateinit var courseReminderRescheduler: CourseReminderRescheduler
+    @Inject lateinit var habitReminderScheduler: HabitReminderScheduler
+    @Inject lateinit var habitRepository: HabitRepository
     // Phase 31：事件提醒也要重建 —— 以前只有任务提醒与课程闹钟被重建，
     // 用户设的日历事件提醒重启后永远不响（且不打开 App 就排不回来）。
     @Inject lateinit var rebuildEventReminders: RebuildEventRemindersUseCase
@@ -98,6 +101,11 @@ class BootReceiver : BroadcastReceiver() {
                         // Phase 30：课程闹钟同样在重启后被系统清空了 —— 一并重排
                         runStep("reschedule course reminders") {
                             courseReminderRescheduler.rescheduleAll()
+                        }
+                        runStep("reschedule habit reminders") {
+                            habitReminderScheduler.rescheduleAll(
+                                habitRepository.observeHabits(includeArchived = false).first()
+                            )
                         }
                         // Phase 31：事件提醒同样在重启后被系统清空了 —— 一并重建
                         runStep("rebuild event reminders") {
@@ -141,6 +149,11 @@ class BootReceiver : BroadcastReceiver() {
                         }
                         runStep("reschedule course reminders after time change") {
                             courseReminderRescheduler.rescheduleAll()
+                        }
+                        runStep("reschedule habit reminders after time change") {
+                            habitReminderScheduler.rescheduleAll(
+                                habitRepository.observeHabits(includeArchived = false).first()
+                            )
                         }
                         runStep("rebuild event reminders after time change") {
                             val rebuilt = rebuildEventReminders()

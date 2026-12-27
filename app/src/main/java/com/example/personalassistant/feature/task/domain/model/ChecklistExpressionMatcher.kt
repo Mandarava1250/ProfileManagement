@@ -22,6 +22,21 @@ internal fun FilterExpression.matchesItem(
     FilterExpression.All -> true
     FilterExpression.ActiveOnly -> !item.task.isCompleted
     FilterExpression.CompletedOnly -> item.task.isCompleted
+    FilterExpression.DueThisWeek -> item.task.dueDate?.let { due ->
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(todayEndMillis - 1)
+            .atZone(zone).toLocalDate()
+        val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        val weekEnd = weekStart.plusDays(7)
+        val dueDate = java.time.Instant.ofEpochMilli(due).atZone(zone).toLocalDate()
+        !dueDate.isBefore(weekStart) && dueDate.isBefore(weekEnd)
+    } ?: false
+    FilterExpression.Overdue -> item.task.dueDate?.let { due ->
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(todayEndMillis - 1)
+            .atZone(zone).toLocalDate()
+        java.time.Instant.ofEpochMilli(due).atZone(zone).toLocalDate().isBefore(today)
+    } ?: false
     is FilterExpression.ByCategory ->
         item.task.category.equals(categoryName, ignoreCase = true)
     is FilterExpression.ByTag -> item.tags.any { it.id == tagId }

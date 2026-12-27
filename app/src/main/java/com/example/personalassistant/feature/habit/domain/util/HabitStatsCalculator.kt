@@ -289,6 +289,8 @@ fun buildHabitStats(
             dayCounts = dayCounts,
             currentWeekStart = HabitDates.startOfWeekMillis(HabitDates.toLocalDate(today)),
         )
+    } else if (habit.scheduleDays != 0 || habit.targetType == HabitTargetType.INTERVAL) {
+        computeScheduledStreak(dayCounts, today, habit)
     } else {
         computeDailyStreak(dayCounts, today)
     }
@@ -303,6 +305,37 @@ fun buildHabitStats(
         monthCells = buildMonthGrid(year, month, dayCounts, habit.targetCount, weekly),
         heatmapWeeks = buildYearHeatmap(year, dayCounts, habit.targetCount, weekly),
     )
+}
+
+/** 按星期 / 间隔排的习惯只数「应打卡日」，休息日不会把连续打断。 */
+private fun computeScheduledStreak(
+    dayCounts: Map<Long, Int>,
+    today: Long,
+    habit: Habit,
+): Int {
+    val checkInDates = dayCounts.toCheckInDates()
+    val todayDate = HabitDates.toLocalDate(today)
+    val start = HabitDates.toLocalDate(habit.startDate ?: habit.createdAt)
+    fun isDue(date: LocalDate): Boolean =
+        !date.isBefore(start) && habit.isScheduledOn(HabitDates.startOfDayMillis(date))
+    fun previousDue(date: LocalDate): LocalDate? {
+        var cursor = date.minusDays(1)
+        while (!cursor.isBefore(start)) {
+            if (isDue(cursor)) return cursor
+            cursor = cursor.minusDays(1)
+        }
+        return null
+    }
+
+    var cursor: LocalDate? = todayDate
+    if (cursor != null && !isDue(cursor)) cursor = previousDue(cursor)
+    if (cursor != null && cursor !in checkInDates) cursor = previousDue(cursor)
+    var streak = 0
+    while (cursor != null && cursor in checkInDates) {
+        streak++
+        cursor = previousDue(cursor)
+    }
+    return streak
 }
 
 /**

@@ -17,6 +17,7 @@ import com.example.personalassistant.feature.calendar.domain.usecase.DeleteEvent
 import com.example.personalassistant.feature.calendar.domain.usecase.DetectEventLiveConflictsUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.DetectEventSavedConflictsUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveDayDetailUseCase
+import com.example.personalassistant.feature.calendar.domain.usecase.ObserveUndatedTasksUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveEventCategoriesUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveMonthEventsUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveMonthSummaryUseCase
@@ -144,6 +145,17 @@ class WeekTimelineTest {
     }
 
     @Test
+    fun `undated tasks are exposed once above the week instead of in a day column`() = runTest(testDispatcher) {
+        val undated = Task(id = 21L, title = "无日期任务")
+        repo.setUndatedTasks(listOf(undated))
+        vm.onDateClick(anchorMonday)
+        val timeline = vm.weekTimeline.first { it.undatedTasks.isNotEmpty() }
+
+        assertEquals(listOf(21L), timeline.undatedTasks.map { it.id })
+        assertTrue(timeline.days.all { column -> column.tasks.none { it.id == 21L } })
+    }
+
+    @Test
     fun `task spanning several days shows up once on each of its days`() = runTest(testDispatcher) {
         // 同一个任务（同 id）落在周一和周四 —— 典型的跨天任务
         val spanning = Task(id = 9L, title = "跨天任务", dueDate = dayDate(0))
@@ -229,6 +241,7 @@ class WeekTimelineTest {
         return CalendarViewModel(
             observeMonthSummary = ObserveMonthSummaryUseCase(calendarRepository),
             observeDayDetail = ObserveDayDetailUseCase(calendarRepository),
+            observeUndatedTasks = ObserveUndatedTasksUseCase(calendarRepository),
             addEvent = AddEventUseCase(calendarRepository),
             updateEvent = UpdateEventUseCase(calendarRepository),
             deleteEventUseCase = DeleteEventUseCase(calendarRepository),
@@ -276,16 +289,23 @@ class WeekTimelineTest {
         private val baseRepo = base
 
         private val tasksByDate = MutableStateFlow<Map<Long, List<Task>>>(emptyMap())
+        private val undatedTasks = MutableStateFlow<List<Task>>(emptyList())
 
         /** 设置「哪一天有哪些任务」 */
         fun setTasks(tasks: Map<Long, List<Task>>) {
             tasksByDate.value = tasks
         }
 
+        fun setUndatedTasks(tasks: List<Task>) {
+            undatedTasks.value = tasks
+        }
+
         override fun observeDayDetail(date: Long): Flow<DayDetail> =
             combine(baseRepo.observeDayDetail(date), tasksByDate) { detail, tasks ->
                 detail.copy(tasks = tasks[date].orEmpty())
             }
+
+        override fun observeUndatedTasks(): Flow<List<Task>> = undatedTasks
     }
 
     private fun localStartOfDay(date: LocalDate): Long =

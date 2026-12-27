@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import java.io.InputStream
 import androidx.compose.material3.TextButton
@@ -96,6 +100,7 @@ fun SettingsScreen(
 
     val cutoffPolicy by cutoffViewModel.cutoffPolicy.collectAsStateWithLifecycle()
     val cutoffDayText by cutoffViewModel.cutoffDayText.collectAsStateWithLifecycle()
+    val fallbackDayText by cutoffViewModel.fallbackDayText.collectAsStateWithLifecycle()
     val cutoffMessage by cutoffViewModel.message.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -227,7 +232,17 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             // Tab 页不放返回箭头 —— 与其它 5 个 Tab 保持一致。
-            BigTitleHeader(title = stringResource(R.string.settings_title))
+            BigTitleHeader(
+                title = stringResource(R.string.settings_title),
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回",
+                        )
+                    }
+                },
+            )
         },
     ) { padding ->
         Column(
@@ -256,12 +271,11 @@ fun SettingsScreen(
 
                 // ===== 任务 =====
                 item(key = "section_task") {
-                    TaskSection()
-                }
-
-                // ===== Phase 22.5：清单 =====
-                item(key = "section_checklist") {
-                    ChecklistSection()
+                    Column {
+                        TaskSection()
+                        Spacer(Modifier.height(24.dp))
+                        ChecklistSection()
+                    }
                 }
 
                 // ===== 记账 =====
@@ -287,6 +301,10 @@ fun SettingsScreen(
                         cutoffPolicy = cutoffPolicy,
                         cutoffDayText = cutoffDayText,
                         onCutoffDayTextChange = cutoffViewModel::setCutoffDayText,
+                        fallbackDayText = fallbackDayText,
+                        onFallbackDayTextChange = cutoffViewModel::setFallbackDayText,
+                        requiresFallbackDay = cutoffViewModel.requiresFallbackDay(),
+                        draftFallbackDay = cutoffViewModel.draftFallbackDay(),
                         currentCycleYm = cutoffViewModel.currentCycleYm,
                         draftCutoffDay = cutoffViewModel.draftCutoffDay(),
                         onSaveCutoff = cutoffViewModel::save,

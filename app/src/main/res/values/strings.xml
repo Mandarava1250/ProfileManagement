@@ -259,7 +259,7 @@
     <string name="task_filter_unlimited">不限</string>
     <string name="task_quadrant_rename_hint">长按象限可重命名</string>
     <!-- Phase 15：清单页（任务 → 清单）UI -->
-    <string name="checklist_input_hint">添加清单项…</string>
+    <string name="checklist_input_hint">记一件事…</string>
     <string name="checklist_detail_add">详细添加清单项</string>
     <string name="checklist_filter_button">筛选</string>
     <string name="checklist_filter_category">分类</string>

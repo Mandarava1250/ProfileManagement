@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.timetable.presentation.components
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -25,10 +28,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.utils.DateUtils
+import com.example.personalassistant.core.ui.components.ClockTimePickerDialog
 // 本包里已经有一个同名的 `CourseSlot`（TimetableLayout 里算「块画在哪、多高」的布局结果类），
 // 这里要的是**课表上画的那一块**（带状态 / 日期 / 例外 id）—— 用别名导入区分。
 import com.example.personalassistant.feature.timetable.presentation.CourseSlot as Slot
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * 课表格子上能触发的**例外操作**（Phase 31 3.1）
@@ -165,6 +171,7 @@ fun MoveSessionDialog(
     var startText by remember(target) { mutableStateOf("") }
     var endText by remember(target) { mutableStateOf("") }
     var errorText by remember(target) { mutableStateOf<String?>(null) }
+    var editingTime by remember(target) { mutableStateOf<Boolean?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -191,35 +198,25 @@ fun MoveSessionDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
+                    MoveTimeChoice(
+                        label = "开始",
                         value = startText,
-                        onValueChange = {
-                            startText = it
+                        hint = target.originalStartMinute?.let { DateUtils.formatMinutesOfDay(it) },
+                        onClick = {
+                            editingTime = true
                             errorText = null
                         },
-                        label = { Text("开始") },
-                        placeholder = {
-                            val hint = target.originalStartMinute?.let { DateUtils.formatMinutesOfDay(it) }
-                            Text(hint ?: "HH:mm")
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(
+                    MoveTimeChoice(
+                        label = "结束",
                         value = endText,
-                        onValueChange = {
-                            endText = it
+                        hint = target.originalEndMinute?.let { DateUtils.formatMinutesOfDay(it) },
+                        onClick = {
+                            editingTime = false
                             errorText = null
                         },
-                        label = { Text("结束") },
-                        placeholder = {
-                            val hint = target.originalEndMinute?.let { DateUtils.formatMinutesOfDay(it) }
-                            Text(hint ?: "HH:mm")
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -281,6 +278,52 @@ fun MoveSessionDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+
+    editingTime?.let { isStart ->
+        val fallback = if (isStart) {
+            target.originalStartMinute ?: 8 * 60
+        } else {
+            target.originalEndMinute ?: target.originalStartMinute?.plus(45) ?: (9 * 60 + 45)
+        }
+        val minute = DateUtils.parseMinutesOfDay(
+            (if (isStart) startText else endText).takeIf { it.isNotBlank() }
+                ?: DateUtils.formatMinutesOfDay(fallback)
+        ) ?: fallback
+        ClockTimePickerDialog(
+            title = if (isStart) "开始时间" else "结束时间",
+            initial = LocalTime.of((minute / 60).coerceIn(0, 23), minute % 60),
+            initialZone = ZoneId.systemDefault(),
+            onConfirm = { time, _ ->
+                val text = DateUtils.formatMinutesOfDay(time.hour * 60 + time.minute)
+                if (isStart) startText = text else endText = text
+                editingTime = null
+            },
+            onDismiss = { editingTime = null },
+        )
+    }
+}
+
+@Composable
+private fun MoveTimeChoice(
+    label: String,
+    value: String,
+    hint: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = value.ifBlank { hint ?: "选择时间" },
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (value.isBlank()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 /** 本地日期 → `yyyy-MM-dd`（走既有的 [DateUtils.formatDate] 口径，不自己造格式器） */

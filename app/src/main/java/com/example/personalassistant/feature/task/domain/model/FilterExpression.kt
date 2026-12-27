@@ -1,5 +1,10 @@
 package com.example.personalassistant.feature.task.domain.model
 
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+
 /**
  * Phase 6c：任务筛选表达式（可组合的过滤树）
  *
@@ -47,6 +52,12 @@ sealed class FilterExpression {
     /** 仅已完成（与 [TaskFilter.CompletedOnly] 等价） */
     data object CompletedOnly : FilterExpression()
 
+    /** 截止时间落在本周（周一至周日）。 */
+    data object DueThisWeek : FilterExpression()
+
+    /** 截止时间早于今天且尚未完成。 */
+    data object Overdue : FilterExpression()
+
     // ===== 组合 case（Phase 6c 新增） =====
 
     /** 两两个条件都满足（AND） */
@@ -81,6 +92,19 @@ internal fun FilterExpression.matches(
     FilterExpression.All,
     FilterExpression.ActiveOnly,
     FilterExpression.CompletedOnly -> true
+    FilterExpression.DueThisWeek -> task.dueDate?.let { due ->
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(todayEndMillis - 1).atZone(zone).toLocalDate()
+        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekEnd = weekStart.plusDays(7)
+        val dueDate = Instant.ofEpochMilli(due).atZone(zone).toLocalDate()
+        !dueDate.isBefore(weekStart) && dueDate.isBefore(weekEnd)
+    } ?: false
+    FilterExpression.Overdue -> task.dueDate?.let { due ->
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(todayEndMillis - 1).atZone(zone).toLocalDate()
+        Instant.ofEpochMilli(due).atZone(zone).toLocalDate().isBefore(today)
+    } ?: false
     is FilterExpression.ByCategory -> task.category.equals(categoryName, ignoreCase = true)
     is FilterExpression.ByQuadrant -> {
         com.example.personalassistant.feature.task.domain.usecase.ObserveTasksByQuadrantUseCase

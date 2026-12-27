@@ -1,9 +1,16 @@
 package com.example.personalassistant.core.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
@@ -12,6 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import androidx.compose.foundation.layout.padding
 
@@ -56,26 +66,43 @@ fun AppTopBar(
     val primary = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
 
-    TopAppBar(
-        title = title,
-        modifier = modifier.padding(horizontal = AppSpacing.xxs).then(
-            if (showGradient) {
-                Modifier.background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            primary.copy(alpha = 0.18f),
-                            primary.copy(alpha = 0.06f),
-                            surface,
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (showGradient) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                primary.copy(alpha = 0.18f),
+                                primary.copy(alpha = 0.06f),
+                                surface,
+                            ),
                         ),
-                    ),
-                )
-            } else {
-                Modifier
-            }
-        ),
-        navigationIcon = { navigationIcon?.invoke() },
-        actions = actions,
-        scrollBehavior = scrollBehavior,
-        colors = colors,
-    )
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .statusBarsPadding()
+            .height(48.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        navigationIcon?.invoke()
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 6.dp),
+        ) {
+            ProvideTextStyle(
+                value = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.sp,
+                ),
+            ) { title() }
+        }
+        actions()
+    }
 }

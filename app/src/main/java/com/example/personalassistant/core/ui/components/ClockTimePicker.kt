@@ -1,4 +1,4 @@
-package com.example.personalassistant.feature.task.presentation.edit.components
+package com.example.personalassistant.core.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -42,7 +42,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
-internal fun clockTimeToLocalTime(hour12: Int, minute: Int, isPm: Boolean): LocalTime {
+fun clockTimeToLocalTime(hour12: Int, minute: Int, isPm: Boolean): LocalTime {
     val hour = when {
         isPm && hour12 == 12 -> 12
         isPm -> hour12 + 12
@@ -52,9 +52,9 @@ internal fun clockTimeToLocalTime(hour12: Int, minute: Int, isPm: Boolean): Loca
     return LocalTime.of(hour, minute)
 }
 
-internal fun localTimeToClockHour(time: LocalTime): Int = ((time.hour + 11) % 12) + 1
+fun localTimeToClockHour(time: LocalTime): Int = ((time.hour + 11) % 12) + 1
 
-internal fun clockZoneLabel(zone: ZoneId): String {
+fun clockZoneLabel(zone: ZoneId): String {
     val city = zone.id.substringAfterLast('/').replace('_', ' ')
     val localizedCity = zoneChineseName(zone)
     val suffix = if (zone == ZoneId.systemDefault()) " · 本地" else ""
@@ -136,7 +136,7 @@ private fun regionDisplayName(zoneId: String): String = when (zoneId.substringBe
 }
 
 @Composable
-internal fun ClockTimePickerDialog(
+fun ClockTimePickerDialog(
     title: String,
     initial: LocalTime,
     initialZone: ZoneId,

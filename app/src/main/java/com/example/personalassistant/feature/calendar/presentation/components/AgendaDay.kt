@@ -38,7 +38,7 @@ data class AgendaItem(
 )
 
 /** 这一行来自哪一类内容 */
-enum class AgendaKind { EVENT, COURSE, TASK }
+enum class AgendaKind { EVENT, COURSE, TASK, HABIT }
 
 /**
  * 日程流里的一天。
@@ -145,6 +145,21 @@ fun buildAgendaDay(dayDetail: DayDetail): AgendaDay {
             isCompleted = task.isCompleted,
             isAllDay = minute == null,
             sortMinute = minute ?: -1,
+        )
+    }
+
+    // 习惯没有具体时刻，作为全天事项参与月视图的选中日议程。
+    dayDetail.habits.forEach { habit ->
+        items += AgendaItem(
+            key = "habit-${habit.habitId}",
+            kind = AgendaKind.HABIT,
+            title = habit.name,
+            timeText = null,
+            subtitle = "习惯打卡 · ${if (habit.isMet) "已完成" else "未完成"} ${habit.progressText}",
+            color = habit.color,
+            isCompleted = habit.isMet,
+            isAllDay = true,
+            sortMinute = -1,
         )
     }
 

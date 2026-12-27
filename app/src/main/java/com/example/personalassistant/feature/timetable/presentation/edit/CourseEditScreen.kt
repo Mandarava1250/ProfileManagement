@@ -29,8 +29,17 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,8 +49,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -49,6 +61,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,13 +72,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.AppTopBar
+import com.example.personalassistant.core.ui.components.ClockTimePickerDialog
+import com.example.personalassistant.core.ui.components.SectionCaption
+import com.example.personalassistant.core.ui.theme.AppSectionTitle
+import com.example.personalassistant.core.ui.components.GroupEntryRow
+import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.core.ui.theme.CoursePalette
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.timetable.domain.model.Period
@@ -73,6 +94,8 @@ import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSche
 import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.presentation.edit.components.WeekPeriodPickerDialog
 import com.example.personalassistant.feature.timetable.presentation.edit.components.WeekRangePickerDialog
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * 课程编辑页：新增或编辑**整门课**（Phase 28：一门课 = 课程本体 + N 个课时）
@@ -106,6 +129,12 @@ fun CourseEditScreen(
 
     val accent = CoursePalette[state.colorIndex.coerceIn(0, CoursePalette.lastIndex)]
 
+    var editingSessionKey by remember { mutableStateOf<Long?>(null) }
+    var editingField by remember { mutableStateOf<CourseEditField?>(null) }
+    var showSemesterPicker by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(false) }
+    var showReminderDialog by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
             AppTopBar(
@@ -116,10 +145,10 @@ fun CourseEditScreen(
                     }
                 },
                 actions = {
-                    // 删除挪到页面**底部**（滴答清单的惯例）——
-                    // 顶栏的 🗑 紧挨着「保存」，太容易误触。
-                    IconButton(onClick = { viewModel.save() }, enabled = state.isValid && !state.isSaving) {
-                        Icon(Icons.Rounded.Done, contentDescription = "保存")
+                    if (state.isEdit) {
+                        IconButton(onClick = viewModel::delete) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "删除")
+                        }
                     }
                 },
             )
@@ -130,12 +159,11 @@ fun CourseEditScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(vertical = 8.dp),
         ) {
-            // 课程名卡片（滴答清单式）：左边一个颜色圆点，右边是名称
+            // 课程名：v3 的大号输入行，不再套卡片和颜色圆点。
             CourseNameCard(
                 name = state.name,
-                accent = accent,
                 isError = state.nameError != null,
                 onNameChange = viewModel::updateName,
             )
@@ -146,207 +174,317 @@ fun CourseEditScreen(
                 InlineError(it)
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // 颜色紧挨着名称 —— 名字和颜色本来就是同一件事
-            ColorPaletteRow(
-                selected = state.colorIndex,
-                onSelect = viewModel::updateColorIndex,
+            SectionCaption("基本信息")
+            CoursePropertyRow(
+                title = "学期",
+                value = state.semester.ifBlank { "未选择" },
+                icon = Icons.Rounded.School,
+                valueMuted = state.semester.isBlank(),
+                onClick = { showSemesterPicker = true },
             )
-
-            Spacer(Modifier.height(16.dp))
-
-            // ====== 上课时间（= 课时列表）======
-            Text("上课时间", style = MaterialTheme.typography.titleSmall)
-
-            Spacer(Modifier.height(6.dp))
-
-            // Phase 28 P9：按 **localKey** 定位，不按下标 —— 下标会随删除而错位
-            state.sessions.forEachIndexed { index, session ->
-                val key = session.localKey
-                SessionBlock(
-                    index = index,
-                    session = session,
-                    schedule = state.availableTimeSlots,
-                    accent = accent,
-                    courseWeeks = state.weeks,
-                    courseTeacher = state.teacher,
-                    courseLocation = state.location,
-                    canDelete = state.sessions.size > 1,
-                    onPickPeriod = { viewModel.openPeriodPicker(key) },
-                    onPickWeeks = { viewModel.openWeeksPicker(key) },
-                    onClearWeeks = { viewModel.clearSessionWeeks(key) },
-                    onTeacherChange = { viewModel.updateSessionTeacher(key, it) },
-                    onLocationChange = { viewModel.updateSessionLocation(key, it) },
-                    onStartChange = { viewModel.updateSessionStartMinutes(key, it) },
-                    onEndChange = { viewModel.updateSessionEndMinutes(key, it) },
-                    onToggleAdvanced = { viewModel.toggleSessionExpanded(key) },
-                    onDelete = { viewModel.removeSession(key) },
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-
-            // ＋ 添加其他时间（放**底部** —— 滴答清单就是这个位置）
-            TextButton(
-                onClick = viewModel::addSession,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("添加其他时间")
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Text("学期", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
             if (state.availableSemesters.isEmpty() && !state.isEdit) {
                 Text(
                     text = "还没有学期，请先到课表页创建一个",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.availableSemesters) { name ->
-                        val active = state.semester == name
-                        FilterChip(
-                            selected = active,
-                            onClick = { viewModel.updateSemester(name) },
-                            label = { Text(name) },
-                            leadingIcon = if (active) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                        )
-                    }
+            }
+            CoursePropertyRow(
+                title = "教师",
+                value = state.teacher.ifBlank { "未设置" },
+                icon = Icons.Rounded.Person,
+                valueMuted = state.teacher.isBlank(),
+                onClick = { editingField = CourseEditField.TEACHER },
+            )
+            CoursePropertyRow(
+                title = "地点",
+                value = state.location.ifBlank { "未设置" },
+                icon = Icons.Rounded.LocationOn,
+                valueMuted = state.location.isBlank(),
+                onClick = { editingField = CourseEditField.LOCATION },
+            )
+            CoursePropertyRow(
+                title = "学分",
+                value = state.creditText.ifBlank { "未设置" },
+                icon = Icons.Rounded.Star,
+                valueMuted = state.creditText.isBlank(),
+                onClick = { editingField = CourseEditField.CREDIT },
+            )
+            CoursePropertyRow(
+                title = "颜色",
+                value = "色板 ${state.colorIndex + 1}",
+                icon = Icons.Rounded.Palette,
+                onClick = { showColorPicker = true },
+            )
+
+            SectionCaption("上课时间")
+            state.sessions.forEach { session ->
+                val key = session.localKey
+                CoursePropertyRow(
+                    title = sessionPeriodSummary(session, state.availableTimeSlots),
+                    value = session.resolvedWeeks(state.weeks)
+                        ?.takeIf { it.isNotBlank() } ?: "全学期",
+                    icon = Icons.Rounded.Schedule,
+                    onClick = { editingSessionKey = key },
+                )
+                session.errorMessage?.let {
+                    InlineError(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
             }
+            CourseAddTimeRow(onClick = viewModel::addSession)
 
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = state.weeks,
-                onValueChange = viewModel::updateWeeks,
-                label = { Text("默认周次（如 1-16，留空=全学期）") },
-                supportingText = { Text("课时没单独设置周次时用它；每个上课时间也能单独设") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+            SectionCaption("其他设置")
+            CoursePropertyRow(
+                title = "默认周次",
+                value = state.weeks.ifBlank { "全学期" },
+                icon = Icons.Rounded.CalendarMonth,
+                valueMuted = state.weeks.isBlank(),
+                onClick = { editingField = CourseEditField.WEEKS },
+            )
+            CoursePropertyRow(
+                title = "课前提醒",
+                value = if (state.reminderMinutes == 0) "不提醒" else "${state.reminderMinutes} 分钟",
+                icon = Icons.Rounded.NotificationsActive,
+                valueMuted = state.reminderMinutes == 0,
+                onClick = { showReminderDialog = true },
+            )
+            CoursePropertyRow(
+                title = "备注",
+                value = state.note.ifBlank { "未设置" },
+                icon = Icons.Rounded.Notes,
+                valueMuted = state.note.isBlank(),
+                onClick = { editingField = CourseEditField.NOTE },
             )
 
-            Spacer(Modifier.height(12.dp))
-            Text("课前提醒（${state.reminderMinutes} 分钟）", style = MaterialTheme.typography.titleSmall)
-            Slider(
-                value = state.reminderMinutes.toFloat(),
-                onValueChange = { viewModel.updateReminderMinutes(it.toInt()) },
-                valueRange = 0f..60f,
-                steps = 11,
+            SectionCaption("成绩")
+            CoursePropertyRow(
+                title = "绩点",
+                value = state.gradePointText.ifBlank { "未设置" },
+                icon = Icons.Rounded.Star,
+                valueMuted = state.gradePointText.isBlank(),
+                onClick = { editingField = CourseEditField.GRADE_POINT },
             )
-
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = state.note,
-                onValueChange = viewModel::updateNote,
-                label = { Text("备注") },
-                modifier = Modifier.fillMaxWidth(),
+            val scoreValue = state.scoreText.ifBlank { "未设置" } +
+                state.gradePointFromScore?.let { gp -> " · 折算 %.1f 绩点".format(gp) }.orEmpty()
+            CoursePropertyRow(
+                title = "百分制分数",
+                value = scoreValue,
+                icon = Icons.Rounded.Notes,
+                valueMuted = state.scoreText.isBlank(),
+                onClick = { editingField = CourseEditField.SCORE },
             )
-
-            Spacer(Modifier.height(12.dp))
-
-            // ====== 成绩（Phase 12 新增）======
-            Text("成绩（留空 = 不计入 GPA）", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = state.creditText,
-                    onValueChange = viewModel::updateCreditText,
-                    label = { Text("学分") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = state.gradePointText,
-                    onValueChange = viewModel::updateGradePointText,
-                    label = { Text("绩点 0.0-${state.gpaRule.scaleMax}") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // 百分制分数 → 按学校规则自动换算绩点（Phase 30）
-            OutlinedTextField(
-                value = state.scoreText,
-                onValueChange = viewModel::updateScoreText,
-                label = { Text("百分制分数（自动换算绩点）") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                supportingText = state.gradePointFromScore?.let { gp ->
-                    { Text("按学校规则换算：${"%.1f".format(gp)} 绩点") }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // ====== 成绩记录入口（Phase 30）======
-            //
-            // 放在「成绩」这一区的末尾，而不是页面底部 ——
-            // 成绩记录就是「成绩」的展开，两者挨着用户才想得到。
-            //
-            // 只在**编辑已有课程**时出现：新建的课还没有 id，
-            // 成绩记录要挂在课程上（course_records.courseId → courses.id，CASCADE），
-            // 课还没保存就没有可挂的 id。
             if (state.isEdit) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
+                CoursePropertyRow(
+                    title = stringResource(R.string.course_record_entry),
+                    value = "查看 / 录入",
+                    icon = Icons.Rounded.Notes,
                     onClick = { onOpenRecords(state.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.course_record_entry))
-                }
-                Text(
-                    text = stringResource(R.string.course_record_entry_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Spacer(Modifier.height(12.dp))
 
             state.errorMessage?.let { msg ->
                 Text(
                     text = msg,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { viewModel.save() },
                 enabled = state.isValid && !state.isSaving,
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(44.dp),
             ) {
-                Text(if (state.isEdit) "保存修改" else "添加课程")
-            }
-
-            // 删除放**底部** —— 顶栏那个 🗑 跟「保存」挨着，太容易误触
-            if (state.isEdit) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = viewModel::delete,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
-                }
+                Text("保存", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    // 点击「上课时间」属性行后，在底部面板里编辑该课时的完整字段。
+    val editingSession = state.sessions.firstOrNull { it.localKey == editingSessionKey }
+    if (editingSession != null) {
+        val editingIndex = state.sessions.indexOf(editingSession)
+        ModalBottomSheet(
+            onDismissRequest = { editingSessionKey = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                SessionBlock(
+                    index = editingIndex,
+                    session = editingSession,
+                    schedule = state.availableTimeSlots,
+                    accent = accent,
+                    courseWeeks = state.weeks,
+                    courseTeacher = state.teacher,
+                    courseLocation = state.location,
+                    canDelete = state.sessions.size > 1,
+                    onPickPeriod = { viewModel.openPeriodPicker(editingSession.localKey) },
+                    onPickWeeks = { viewModel.openWeeksPicker(editingSession.localKey) },
+                    onClearWeeks = { viewModel.clearSessionWeeks(editingSession.localKey) },
+                    onTeacherChange = { viewModel.updateSessionTeacher(editingSession.localKey, it) },
+                    onLocationChange = { viewModel.updateSessionLocation(editingSession.localKey, it) },
+                    onStartChange = { viewModel.updateSessionStartMinutes(editingSession.localKey, it) },
+                    onEndChange = { viewModel.updateSessionEndMinutes(editingSession.localKey, it) },
+                    onToggleAdvanced = { viewModel.toggleSessionExpanded(editingSession.localKey) },
+                    onDelete = { viewModel.removeSession(editingSession.localKey) },
+                )
+            }
+        }
+    } else if (editingSessionKey != null) {
+        LaunchedEffect(editingSessionKey) { editingSessionKey = null }
+    }
+
+    if (showSemesterPicker) {
+        AlertDialog(
+            onDismissRequest = { showSemesterPicker = false },
+            title = { Text("选择学期") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    state.availableSemesters.forEach { name ->
+                        TextButton(
+                            onClick = {
+                                viewModel.updateSemester(name)
+                                showSemesterPicker = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = name,
+                                color = if (name == state.semester) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (name == state.semester) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "当前学期",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showSemesterPicker = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showColorPicker) {
+        AlertDialog(
+            onDismissRequest = { showColorPicker = false },
+            title = { Text("选择颜色") },
+            text = {
+                ColorPaletteRow(
+                    selected = state.colorIndex,
+                    onSelect = { index ->
+                        viewModel.updateColorIndex(index)
+                        showColorPicker = false
+                    },
+                )
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showColorPicker = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showReminderDialog) {
+        var draftReminder by remember(state.reminderMinutes) {
+            mutableStateOf(state.reminderMinutes)
+        }
+        AlertDialog(
+            onDismissRequest = { showReminderDialog = false },
+            title = { Text("课前提醒") },
+            text = {
+                Column {
+                    Text(if (draftReminder == 0) "不提醒" else "提前 $draftReminder 分钟")
+                    Slider(
+                        value = draftReminder.toFloat(),
+                        onValueChange = { draftReminder = it.toInt() },
+                        valueRange = 0f..60f,
+                        steps = 11,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateReminderMinutes(draftReminder)
+                        showReminderDialog = false
+                    },
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReminderDialog = false }) { Text("取消") }
+            },
+        )
+    }
+
+    editingField?.let { field ->
+        val spec = when (field) {
+            CourseEditField.TEACHER -> CourseFieldDialogSpec(
+                title = "编辑教师", label = "教师", initial = state.teacher, numeric = false,
+                onConfirm = viewModel::updateTeacher,
+            )
+            CourseEditField.LOCATION -> CourseFieldDialogSpec(
+                title = "编辑地点", label = "地点", initial = state.location, numeric = false,
+                onConfirm = viewModel::updateLocation,
+            )
+            CourseEditField.CREDIT -> CourseFieldDialogSpec(
+                title = "编辑学分", label = "学分", initial = state.creditText, numeric = true,
+                onConfirm = viewModel::updateCreditText,
+            )
+            CourseEditField.WEEKS -> CourseFieldDialogSpec(
+                title = "默认周次", label = "如 1-16，留空表示全学期", initial = state.weeks, numeric = false,
+                onConfirm = viewModel::updateWeeks,
+            )
+            CourseEditField.NOTE -> CourseFieldDialogSpec(
+                title = "编辑备注", label = "备注", initial = state.note, numeric = false,
+                singleLine = false,
+                onConfirm = viewModel::updateNote,
+            )
+            CourseEditField.GRADE_POINT -> CourseFieldDialogSpec(
+                title = "编辑绩点",
+                label = "绩点 0.0-${state.gpaRule.scaleMax}",
+                initial = state.gradePointText,
+                numeric = true,
+                onConfirm = viewModel::updateGradePointText,
+            )
+            CourseEditField.SCORE -> CourseFieldDialogSpec(
+                title = "编辑百分制分数", label = "分数", initial = state.scoreText, numeric = true,
+                onConfirm = viewModel::updateScoreText,
+            )
+        }
+        CourseFieldInputDialog(
+            spec = spec,
+            onConfirm = { value ->
+                spec.onConfirm(value)
+                editingField = null
+            },
+            onDismiss = { editingField = null },
+        )
     }
 
     // ====== 「节数」选择器 ======
@@ -585,65 +723,205 @@ private fun SessionBlock(
 
 /** 行内错误提示 */
 @Composable
-private fun InlineError(text: String) {
+private fun InlineError(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
+        modifier = modifier,
     )
 }
 
 @Composable
 private fun TimeRow(label: String, minutes: Int, onMinutesChange: (Int) -> Unit) {
-    var text by remember(minutes) { mutableStateOf(DateUtils.formatMinutesOfDay(minutes)) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    var showPicker by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+            .padding(vertical = 10.dp),
+    ) {
         Text(
-            text = "$label: ",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.width(64.dp),
-        )
-        OutlinedTextField(
-            value = text,
-            onValueChange = { newText ->
-                text = newText
-                DateUtils.parseMinutesOfDay(newText)?.let(onMinutesChange)
-            },
-            singleLine = true,
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = DateUtils.formatMinutesOfDay(minutes),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (showPicker) {
+        val safeMinutes = minutes.coerceIn(0, 23 * 60 + 59)
+        ClockTimePickerDialog(
+            title = if (label == "开始") "开始时间" else "结束时间",
+            initial = LocalTime.of(safeMinutes / 60, safeMinutes % 60),
+            initialZone = ZoneId.systemDefault(),
+            onConfirm = { time, _ ->
+                onMinutesChange(time.hour * 60 + time.minute)
+                showPicker = false
+            },
+            onDismiss = { showPicker = false },
         )
     }
 }
 
 /**
- * 课程名卡片（滴答清单式）
- *
- * 左边一个颜色圆点，右边是名称 —— 名字和颜色本来就是同一件事。
- * 原来分成两块（名称在最上、颜色在页面中部），改个颜色要滚半屏。
- *
- * @param accent 当前课程色（画成圆点）
+ * v3 的课程名输入行：大号 22sp 文字 + 底部细线，不套卡片。
  */
 @Composable
 private fun CourseNameCard(
     name: String,
-    accent: Color,
     isError: Boolean,
     onNameChange: (String) -> Unit,
 ) {
-    OutlinedTextField(
-        value = name,
-        onValueChange = onNameChange,
-        placeholder = { Text("课程名称") },
-        singleLine = true,
-        isError = isError,
-        leadingIcon = {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(accent),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        BasicTextField(
+            value = name,
+            onValueChange = onNameChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 22.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(
+                if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            ),
+            decorationBox = { innerTextField ->
+                Box {
+                    if (name.isEmpty()) {
+                        Text(
+                            text = "课程名称",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(vertical = 14.dp),
+        )
+        HorizontalDivider(thickness = 1.dp, color = LocalAppSurfaces.current.divider)
+    }
+}
+
+private enum class CourseEditField {
+    TEACHER, LOCATION, CREDIT, WEEKS, NOTE, GRADE_POINT, SCORE,
+}
+
+private data class CourseFieldDialogSpec(
+    val title: String,
+    val label: String,
+    val initial: String,
+    val numeric: Boolean,
+    val onConfirm: (String) -> Unit,
+    val singleLine: Boolean = true,
+)
+
+@Composable
+private fun CoursePropertyRow(
+    title: String,
+    value: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    valueMuted: Boolean = false,
+) {
+    GroupEntryRow(
+        title = title,
+        value = value,
+        valueMuted = valueMuted,
+        icon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(20.dp),
             )
         },
-        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun CourseAddTimeRow(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Add,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "添加其他时间",
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+private fun sessionPeriodSummary(
+    session: SessionEditState,
+    schedule: TimeSlotSchedule,
+): String {
+    val day = DateUtils.weekdayLabel(session.dayOfWeek)
+    val start = schedule.periods.firstOrNull { it.startMinutes == session.startMinutes }
+    val end = schedule.periods.firstOrNull { it.endMinutes == session.endMinutes }
+    return when {
+        start != null && end != null && start.index != end.index ->
+            "$day 第 ${start.index}–${end.index} 节"
+        start != null -> "$day 第 ${start.index} 节"
+        else -> "$day ${DateUtils.formatMinutesOfDay(session.startMinutes)}–" +
+            DateUtils.formatMinutesOfDay(session.endMinutes)
+    }
+}
+
+@Composable
+private fun CourseFieldInputDialog(
+    spec: CourseFieldDialogSpec,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by remember(spec.initial) { mutableStateOf(spec.initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(spec.title) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = { Text(spec.label) },
+                singleLine = spec.singleLine,
+                keyboardOptions = if (spec.numeric) {
+                    KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                } else {
+                    KeyboardOptions.Default
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value) }) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
     )
 }
 

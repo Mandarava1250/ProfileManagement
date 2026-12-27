@@ -81,13 +81,26 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `截止日超出 1-28 直接抛异常（不做静默夹取）`() = runBlocking {
+    fun `支持 29 到 31 号并保存短月替代日`() = runBlocking {
+        repository.setFinanceMonthCutoff(
+            day = 31,
+            effectiveFromYm = "2026-10",
+            fallbackDay = 27,
+        )
+        withTimeout(5_000) {
+            assertEquals(31, repository.financeMonthCutoffDay.first { it == 31 })
+            assertEquals(27, repository.financeMonthCutoffFallbackDay.first { it == 27 })
+        }
+    }
+
+    @Test
+    fun `截止日超出 1-31 直接抛异常（不做静默夹取）`() = runBlocking {
         var thrown = false
         try {
-            repository.setFinanceMonthCutoff(day = 29, effectiveFromYm = "2026-10")
+            repository.setFinanceMonthCutoff(day = 32, effectiveFromYm = "2026-10")
         } catch (e: IllegalArgumentException) {
             thrown = true
         }
-        assertEquals("29 号应当被拒绝", true, thrown)
+        assertEquals("32 号应当被拒绝", true, thrown)
     }
 }

@@ -124,18 +124,18 @@ val AppTypography = Typography(
 )
 
 /**
- * 页面大标题 —— Phase 26「秩序 / 留白」方案的标题语言。
+ * 页面大标题 —— 滴答融合方案的标题语言：左对齐、20sp / 600、副标题 12sp。
  *
- * 26sp / 700 / 字距 -0.4 —— Material 3 的 [Typography] 里没有这一档
- * （headlineLarge 是 32sp，displayMedium 是 45sp，都不合用），
+ * 比 Phase 26 的 26sp 小一档：滴答列表页的标题就是这个体量，
+ * 给内容区让出更多空间。Material 3 的 [Typography] 没有 20sp 档，
  * 所以单独定义，不去动 M3 的既有档位。
  */
 val AppBigTitle = TextStyle(
     fontFamily = FontFamily.SansSerif,
-    fontWeight = FontWeight.Normal,
-    fontSize = 26.sp,
-    lineHeight = 30.sp,
-    letterSpacing = (-0.4).sp
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 20.sp,
+    lineHeight = 26.sp,
+    letterSpacing = 0.sp
 )
 
 /** 大标题下方的副标题（日期 / 副标题信息）—— 12sp。 */
@@ -144,5 +144,32 @@ val AppPageSubtitle = TextStyle(
     fontWeight = FontWeight.Normal,
     fontSize = 12.sp,
     lineHeight = 16.sp,
-    letterSpacing = 0.4.sp
+    letterSpacing = 0.2.sp
+)
+
+/** 列表行主标题 —— 15sp，滴答列表项的统一字号。 */
+val AppRowTitle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Normal,
+    fontSize = 15.sp,
+    lineHeight = 21.sp,
+    letterSpacing = 0.sp
+)
+
+/** 列表行元信息 —— 12sp。 */
+val AppRowMeta = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Normal,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.sp
+)
+
+/** 分组条标题 —— 12.5sp / 600，挂在浅灰分组条上。 */
+val AppSectionTitle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 12.5.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.1.sp
 )

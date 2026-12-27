@@ -218,19 +218,27 @@ class BillingCycleTest {
         assertEquals(1, BillingCycle.clampCutoff(-5))
         assertEquals(15, BillingCycle.clampCutoff(15))
         assertEquals(28, BillingCycle.clampCutoff(28))
-        assertEquals(28, BillingCycle.clampCutoff(29))
-        assertEquals(28, BillingCycle.clampCutoff(31))
+        assertEquals(29, BillingCycle.clampCutoff(29))
+        assertEquals(31, BillingCycle.clampCutoff(31))
     }
 
     @Test
-    fun `out of range cutoff is clamped instead of throwing`() {
-        // 29 号在 2 月不存在 —— 必须被夹到 28，而不是抛 DateTimeException
-        val policy = MonthCutoffPolicy(cutoffDay = 29, effectiveFromYm = "2026-01")
+    fun `short month uses the configured fallback day without throwing`() {
+        // 29 号在 2 月不存在 —— 使用用户填写的替代日，而不是抛异常
+        val policy = MonthCutoffPolicy(cutoffDay = 29, fallbackDay = 26, effectiveFromYm = "2026-01")
         val (start, _) = BillingCycle.rangeOf("2026-02", policy, zone)
         assertEquals(
-            LocalDate.of(2026, 2, 28).atStartOfDay(zone).toInstant().toEpochMilli(),
+            LocalDate.of(2026, 2, 26).atStartOfDay(zone).toInstant().toEpochMilli(),
             start,
         )
+    }
+
+    @Test
+    fun `31st uses fallback only in months without a 31st`() {
+        val policy = MonthCutoffPolicy(cutoffDay = 31, fallbackDay = 27, effectiveFromYm = "2026-01")
+        assertEquals("2026-01-31 ~ 2026-02-26", BillingCycle.displayRange("2026-01", policy))
+        assertEquals("2026-04-27 ~ 2026-05-30", BillingCycle.displayRange("2026-04", policy))
+        assertEquals("2026-02-27 ~ 2026-03-30", BillingCycle.displayRange("2026-02", policy))
     }
 
     // ================= 5. MonthCutoffPolicy =================

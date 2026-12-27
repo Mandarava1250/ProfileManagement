@@ -17,6 +17,7 @@ object NotificationHelper {
     const val CHANNEL_TASK = "channel_task"
     const val CHANNEL_EVENT = "channel_event"
     const val CHANNEL_FINANCE = "channel_finance"
+    const val CHANNEL_HABIT = "channel_habit"
 
     /**
      * Phase 30 P7.1：备份相关通知（目前只有「自动备份失败」）。

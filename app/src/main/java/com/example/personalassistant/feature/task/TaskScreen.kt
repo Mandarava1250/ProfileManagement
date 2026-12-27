@@ -60,6 +60,7 @@ import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.NewTaskFab
 import com.example.personalassistant.core.ui.theme.AppRadii
 import com.example.personalassistant.core.utils.DateUtils
+import com.example.personalassistant.feature.profile.presentation.accountswitcher.AccountSwitcherViewModel
 import com.example.personalassistant.feature.task.presentation.activeConditionCount
 import com.example.personalassistant.feature.task.presentation.components.FilterEntryButton
 import java.time.DayOfWeek
@@ -90,6 +91,7 @@ fun TaskScreen(
     navController: NavHostController,
     checklistViewModel: ChecklistViewModel = hiltViewModel(),
     taskViewModel: TaskViewModel = hiltViewModel(),
+    accountSwitcherViewModel: AccountSwitcherViewModel = hiltViewModel(),
 ) {
     val checklistState by checklistViewModel.uiState.collectAsStateWithLifecycle()
     // 四象限视图用 TaskViewModel 的数据（矩阵 + 显示偏好）
@@ -107,6 +109,13 @@ fun TaskScreen(
     val selectedIds by checklistViewModel.selectedIds.collectAsStateWithLifecycle()
     // Phase 31：写操作失败提示（以前被 runCatching 完全吞掉，界面上毫无反应）
     val checklistError by checklistViewModel.error.collectAsStateWithLifecycle()
+    val accountState by accountSwitcherViewModel.state.collectAsStateWithLifecycle()
+    val currentAccount = accountState.accounts.firstOrNull { it.id == accountState.currentAccountId }
+    val accountSubtitle = if (accountState.accounts.size > 1) {
+        "记账账户 · 共 ${accountState.accounts.size} 个"
+    } else {
+        "记账账户"
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // 写失败了要说出来 —— 不然用户点了「添加」以为加上了，其实根本没写进库
@@ -187,6 +196,10 @@ fun TaskScreen(
             ChecklistDrawer(
                 currentView = checklistState.currentView,
                 lists = checklistState.lists,
+                smartListCounts = checklistState.smartListCounts,
+                accountName = currentAccount?.name.orEmpty(),
+                accountSubtitle = accountSubtitle,
+                avatarUri = currentAccount?.avatarUri,
                 onSelect = { view ->
                     checklistViewModel.selectView(view)
                     scope.launch { drawerState.close() }
@@ -290,32 +303,9 @@ fun TaskScreen(
                     onToggleComplete = checklistViewModel::toggleComplete,
                     onDelete = checklistViewModel::deleteItem,
                     onAdd = checklistViewModel::addItem,
-                    // Phase 15：新建（id == null）/ 更新（id != null）走同一个入口
-                    onSaveItem = { edit ->
-                        val id = edit.id
-                        if (id == null) {
-                            checklistViewModel.addItemWithDetails(
-                                title = edit.title,
-                                category = edit.category,
-                                dueDate = edit.dueDate,
-                                priority = edit.priority,
-                                amount = edit.amount,
-                            )
-                        } else {
-                            checklistViewModel.updateItem(
-                                id = id,
-                                title = edit.title,
-                                category = edit.category,
-                                dueDate = edit.dueDate,
-                                priority = edit.priority,
-                                amount = edit.amount,
-                            )
-                        }
+                    onEditItem = { item ->
+                        navController.navigate(Screen.EditTask.build(item.id))
                     },
-                    // 清空可空字段（分类 / 截止时间 / 金额）必须走这条 —— updateItem 的 null 是「不改」
-                    onClearItemFields = checklistViewModel::clearItemFields,
-                    onAttachTag = checklistViewModel::attachTag,
-                    onDetachTag = checklistViewModel::detachTag,
                     onAddSubTask = checklistViewModel::addSubTask,
                     onCategoryFilterChange = checklistViewModel::setCategoryFilter,
                     onTagFilterChange = checklistViewModel::setTagFilter,

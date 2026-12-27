@@ -26,6 +26,7 @@ import com.example.personalassistant.feature.calendar.domain.usecase.DeleteEvent
 import com.example.personalassistant.feature.calendar.domain.usecase.DetectEventLiveConflictsUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.DetectEventSavedConflictsUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveDayDetailUseCase
+import com.example.personalassistant.feature.calendar.domain.usecase.ObserveUndatedTasksUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveEventCategoriesUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveMonthSummaryUseCase
 import com.example.personalassistant.feature.calendar.domain.usecase.ScheduleEventReminderResult
@@ -225,6 +226,7 @@ class CalendarViewModelTest {
         vm = CalendarViewModel(
             observeMonthSummary = ObserveMonthSummaryUseCase(repo),
             observeDayDetail = ObserveDayDetailUseCase(repo),
+            observeUndatedTasks = ObserveUndatedTasksUseCase(repo),
             addEvent = AddEventUseCase(repo),
             updateEvent = UpdateEventUseCase(repo),
             deleteEventUseCase = DeleteEventUseCase(repo),

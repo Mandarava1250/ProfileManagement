@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.habit.domain.usecase
 import com.example.personalassistant.feature.habit.domain.model.HabitTodayItem
 import com.example.personalassistant.feature.habit.domain.repository.HabitRepository
 import com.example.personalassistant.feature.habit.domain.util.HabitDates
+import com.example.personalassistant.feature.habit.domain.util.isScheduledOn
 import com.example.personalassistant.feature.habit.domain.util.isTargetMet
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -25,7 +26,7 @@ class ObserveTodayHabitsUseCase @Inject constructor(
             repository.observeCheckInsOn(today),
         ) { habits, checkIns ->
             val countByHabit = checkIns.associate { it.habitId to it.count }
-            habits.map { habit ->
+            habits.filter { it.isScheduledOn(today) }.map { habit ->
                 val count = countByHabit[habit.id] ?: 0
                 HabitTodayItem(
                     habit = habit,

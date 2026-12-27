@@ -6,6 +6,10 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.personalassistant.R
 
@@ -177,6 +181,8 @@ enum class BottomTab(
     val screen: Screen,
     @StringRes val labelRes: Int,
     val icon: ImageVector,
+    /** 选中态用填充图标，未选中用线性图标（滴答式双态）。 */
+    val selectedIcon: ImageVector = icon,
     /**
      * 这个 Tab 涵盖的所有路由 —— 底栏的选中态按它判定。
      *
@@ -189,14 +195,30 @@ enum class BottomTab(
     Calendar(
         Screen.CalendarDay,
         R.string.tab_calendar,
-        Icons.Rounded.CalendarMonth,
+        Icons.Outlined.CalendarMonth,
+        selectedIcon = Icons.Rounded.CalendarMonth,
         routes = setOf(
             Screen.CalendarDay.route,
             Screen.CalendarWeek.route,
             Screen.CalendarMonth.route,
         ),
     ),
-    Tasks(Screen.Tasks, R.string.tab_tasks, Icons.Rounded.Checklist),
-    Timetable(Screen.Timetable, R.string.tab_timetable, Icons.Rounded.Today),
-    Finance(Screen.Finance, R.string.tab_finance, Icons.Rounded.AccountBalanceWallet);
+    Tasks(
+        Screen.Tasks,
+        R.string.tab_tasks,
+        Icons.Outlined.Checklist,
+        selectedIcon = Icons.Rounded.Checklist,
+    ),
+    Timetable(
+        Screen.Timetable,
+        R.string.tab_timetable,
+        Icons.Outlined.Today,
+        selectedIcon = Icons.Rounded.Today,
+    ),
+    Finance(
+        Screen.Finance,
+        R.string.tab_finance,
+        Icons.Outlined.AccountBalanceWallet,
+        selectedIcon = Icons.Rounded.AccountBalanceWallet,
+    );
 }

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Material 3 主色（与 Theme.kt 中的 LightColorScheme 对齐）-->
-    <color name="seed">#FFD81B60</color>
-    <color name="background_light">#FFFFF8F8</color>
-    <color name="background_dark">#FF1A1112</color>
+    <!-- 与 Theme.kt 中的品牌蓝 / 中性底对齐（滴答融合方案） -->
+    <color name="seed">#FF2F6FED</color>
+    <color name="background_light">#FFFFFFFF</color>
+    <color name="background_dark">#FF1B1D21</color>
 
     <!-- App Icon Adaptive Background -->
-    <color name="ic_launcher_background">#FFD81B60</color>
+    <color name="ic_launcher_background">#FF2F6FED</color>
 </resources>

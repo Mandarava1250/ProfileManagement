@@ -40,8 +40,8 @@ enum class BackgroundStyle(
     val label: String,
     val lightBackground: Long,
 ) {
-    /** 默认：冷调白，跟 Material 3 蓝色主色最搭 */
-    DEFAULT("default", "默认", 0xFFFAFBFF),
+    /** 默认：纯白（滴答融合方案：白底 + 细线） */
+    DEFAULT("default", "默认", 0xFFFFFFFF),
 
     /** 暖白：偏米，像纸 */
     PAPER("paper", "暖白", 0xFFF7F6F3),

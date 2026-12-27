@@ -2,6 +2,8 @@ package com.example.personalassistant.feature.task.presentation
 
 import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
 import com.example.personalassistant.feature.task.domain.model.ChecklistView
+import com.example.personalassistant.feature.task.domain.model.SmartList
+import com.example.personalassistant.feature.task.domain.model.displayName
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskListWithCount
 import com.example.personalassistant.feature.task.domain.model.Tag
@@ -45,6 +47,13 @@ data class ChecklistUiState(
     /** Phase 17：全部未归档清单 + 未完成数。 */
     val lists: List<TaskListWithCount> = emptyList(),
     /**
+     * 智能清单右侧的计数（滴答式抽屉）。
+     *
+     * 除「已完成」= 已完成条数外，其余都是未完成条数。
+     * 智能清单本身是筛选视图，没有独立表 —— 在 ViewModel 里用同一套 [ChecklistView.matches] 谓词算出来。
+     */
+    val smartListCounts: Map<SmartList, Int> = emptyMap(),
+    /**
      * Phase 18.4：全部顶层清单项的 id（**不按视图过滤**，按手动顺序）。
      *
      * 拖拽排序时，被拖的那几项在自己的视图里换位，
@@ -61,7 +70,7 @@ data class ChecklistUiState(
         get() = when (val view = currentView) {
             is ChecklistView.User -> lists.firstOrNull { it.list.id == view.listId }?.list?.displayName
                 ?: ""
-            is ChecklistView.Smart -> view.smartList.name
+            is ChecklistView.Smart -> view.smartList.displayName()
             is ChecklistView.Quadrant -> "四象限"
         }
 }

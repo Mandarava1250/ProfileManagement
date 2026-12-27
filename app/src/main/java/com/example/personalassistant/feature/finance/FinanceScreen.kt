@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.finance
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -19,13 +21,14 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,9 +49,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,8 +64,10 @@ import com.example.personalassistant.core.share.CsvExportPayload
 import com.example.personalassistant.core.share.ShareChoiceDialog
 import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
+import com.example.personalassistant.core.ui.components.AppFab
 import com.example.personalassistant.core.ui.components.SectionLabel
 import com.example.personalassistant.core.ui.components.UnderlineTabs
+import com.example.personalassistant.core.ui.theme.AppPageSubtitle
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.feature.finance.domain.BillingCycle
@@ -309,17 +316,28 @@ fun FinanceScreen(
             Column {
                 BigTitleHeader(
                     title = stringResource(R.string.finance_title),
-                    subtitle = accountSubtitle,
-                    actions = {
-                        // ===== 账户切换 =====
-                        // 单账户时整颗隐藏 —— 一个只有「它自己」的菜单没有信息量。
+                    subtitleContent = {
                         if (accountSwitcherState.accounts.size > 1) {
                             Box {
-                                IconButton(onClick = { showAccountMenu = true }) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { showAccountMenu = true }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = accountSubtitle.orEmpty(),
+                                        style = AppPageSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Icon(
-                                        imageVector = Icons.Rounded.AccountCircle,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = "切换账户",
-                                        modifier = Modifier.size(22.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                                 DropdownMenu(
@@ -348,22 +366,22 @@ fun FinanceScreen(
                                     }
                                 }
                             }
-                        }
-
-                        // Phase 5：转账入口。放顶栏而不是 FAB：FAB 是「记一笔收支」，
-                        // 转账不是记账而是调拨，两者语义不同不该挤同一个按钮
-                        IconButton(onClick = { showTransferSheet = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = "账户间转账",
-                                modifier = Modifier.size(22.dp),
+                        } else if (accountSubtitle != null) {
+                            Text(
+                                text = accountSubtitle,
+                                style = AppPageSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-
-                        IconButton(onClick = { showCategoryScreen = true }) {
+                    },
+                    actions = {
+                        // v3：顶栏右侧是「搜索 + 更多」；转账收进「更多」。
+                        IconButton(onClick = { viewModel.selectTab(FinanceTab.LEDGER) }) {
                             Icon(
-                                imageVector = Icons.Rounded.Category,
-                                contentDescription = "分类管理",
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "搜索流水",
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -385,6 +403,20 @@ fun FinanceScreen(
                                 expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false },
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("账户间转账") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showTransferSheet = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("分类管理") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showCategoryScreen = true
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("导入 CSV") },
                                     onClick = {
@@ -437,12 +469,13 @@ fun FinanceScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingTx = null
-                showSheet = true
-            }) {
-                Icon(Icons.Rounded.Add, contentDescription = "记一笔")
-            }
+            AppFab(
+                onClick = {
+                    editingTx = null
+                    showSheet = true
+                },
+                contentDescription = "记一笔",
+            )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) { data -> Snackbar(snackbarData = data) } },
     ) { padding ->
@@ -629,6 +662,7 @@ private fun FinanceContent(
                 monthBudget = uiState.monthBudget?.totalAmount?.let { centsToYuan(it) },
                 monthExpense = uiState.monthExpense,
                 warningThreshold = centsToYuan(uiState.monthBudget?.warningThreshold ?: 0L),
+                coinPoolAmount = coinPool?.balance?.let { centsToYuan(it) },
                 onToggleMode = onToggleRemainingMode,
             )
         }
@@ -730,7 +764,7 @@ private fun DaySection(
     ) {
         SectionLabel(
             title = FinanceDateUtils.formatRelativeDate(day.dayMillis),
-            count = null,
+            count = "${day.transactions.size} 笔",
             modifier = Modifier.padding(horizontal = 0.dp),
             action = {
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
@@ -761,7 +795,7 @@ private fun DaySection(
                 onClick = { onTransactionClick(tx) },
             )
             HorizontalDivider(
-                modifier = Modifier.padding(start = AppSpacing.xl),
+                modifier = Modifier,
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
             )

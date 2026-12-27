@@ -35,9 +35,14 @@ class PreviewRecurringExpensesUseCase @Inject constructor(
     ): Flow<List<RecurringExpensePreview>> = combine(
         repository.observeRecurringExpenses(),
         cutoffSettings.financeMonthCutoffDay,
+        cutoffSettings.financeMonthCutoffFallbackDay,
         cutoffSettings.financeMonthCutoffEffectiveFrom,
-    ) { expenses, cutoffDay, effectiveFrom ->
-        val policy = MonthCutoffPolicy(cutoffDay = cutoffDay, effectiveFromYm = effectiveFrom)
+    ) { expenses, cutoffDay, fallbackDay, effectiveFrom ->
+        val policy = MonthCutoffPolicy(
+            cutoffDay = cutoffDay,
+            fallbackDay = fallbackDay,
+            effectiveFromYm = effectiveFrom,
+        )
         expenses.mapNotNull { expense ->
             val next = RecurringExpenseSchedule.nextDueDate(expense, policy, today, zone)
                 ?: return@mapNotNull null

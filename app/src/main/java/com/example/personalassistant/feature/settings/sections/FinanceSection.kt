@@ -1,39 +1,41 @@
 package com.example.personalassistant.feature.settings.sections
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
 import com.example.personalassistant.feature.profile.presentation.AccountSettingsCard
 import com.example.personalassistant.feature.profile.presentation.PendingAccountDeletion
 
-/**
- * Phase 13：记账分组的长期设置
- *
- * 记账这一侧有三样长期设置：
- * - **账户**：多账户 / 当前账户 / 期初余额（原本就挂在设置页顶部）
- * - **月截止日**：账期从哪天开始切（原本埋在预算弹窗里）
- * - **分类管理** / **预算设置**：改成独立页后，从这里直接进
- */
+/** 记账分组的长期设置（v3 属性行；账户与月截止日点开弹层编辑）。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanceSection(
     accounts: List<UserProfileEntity>,
@@ -51,6 +53,10 @@ fun FinanceSection(
     cutoffPolicy: MonthCutoffPolicy,
     cutoffDayText: String,
     onCutoffDayTextChange: (String) -> Unit,
+    fallbackDayText: String,
+    onFallbackDayTextChange: (String) -> Unit,
+    requiresFallbackDay: Boolean,
+    draftFallbackDay: Int?,
     currentCycleYm: String,
     draftCutoffDay: Int?,
     onSaveCutoff: () -> Unit,
@@ -60,147 +66,160 @@ fun FinanceSection(
     onCategoryBudgetEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        ModuleHeader(
-            icon = Icons.Rounded.AccountBalanceWallet,
-            title = "记账",
-            subtitle = "账户、账期与分类",
+    var showAccountsSheet by remember { mutableStateOf(false) }
+    var showCutoffDialog by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        ModuleHeader(icon = Icons.Rounded.AccountBalanceWallet, title = "记账")
+        GroupEntryRow(
+            title = "记账账户",
+            value = "${accounts.size} 个",
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.AccountBalanceWallet,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            onClick = { showAccountsSheet = true },
         )
-
-        // ===== 记账账户 =====
-        AccountSettingsCard(
-            accounts = accounts,
-            currentAccountId = currentAccountId,
-            pendingDelete = pendingDelete,
-            onSwitch = onSwitch,
-            onCreate = onCreate,
-            onRename = onRename,
-            onDeleteRequest = onDeleteRequest,
-            onConfirmDelete = onConfirmDelete,
-            onDismissDelete = onDismissDelete,
-            onAvatarClick = onAvatarClick,
-            onAvatarRemove = onAvatarRemove,
-            onSetInitialBalance = onSetInitialBalance,
+        GroupEntryRow(
+            title = "月截止日",
+            value = "${cutoffPolicy.cutoffDay} 号",
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            onClick = { showCutoffDialog = true },
         )
-
-        // ===== 月截止日（全局账期设置）=====
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("月截止日", style = MaterialTheme.typography.titleMedium)
-                Spacer8()
-                Text(
-                    text = "记账的「一个月」从几号开始算。设为 1 就是自然月；" +
-                        "设为 15 则每月 15 号到下月 14 号算一个账期。所有账户共用。",
-                    style = MaterialTheme.typography.bodySmall,
+        SettingSwitchRow(
+            icon = Icons.Rounded.ShowChart,
+            title = "按分类预算",
+            checked = categoryBudgetEnabled,
+            onCheckedChange = onCategoryBudgetEnabledChange,
+        )
+        GroupEntryRow(
+            title = "分类管理",
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
                 )
-                Spacer8()
-
-                OutlinedTextField(
-                    value = cutoffDayText,
-                    onValueChange = onCutoffDayTextChange,
-                    label = { Text("截止日（${BillingCycle.MIN_CUTOFF_DAY}-${BillingCycle.MAX_CUTOFF_DAY}）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            },
+            onClick = onOpenCategory,
+        )
+        GroupEntryRow(
+            title = "预算设置",
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.TrackChanges,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
                 )
+            },
+            onClick = onOpenBudget,
+        )
+    }
 
-                Spacer8()
-
-                // 账期区间预览：让用户立刻看到"这个月到底算哪几天"
-                Text(
-                    text = "当前账期：${BillingCycle.displayRange(currentCycleYm, cutoffPolicy)}",
-                    style = MaterialTheme.typography.bodySmall,
+    if (showAccountsSheet) {
+        ModalBottomSheet(onDismissRequest = { showAccountsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
+            ) {
+                AccountSettingsCard(
+                    accounts = accounts,
+                    currentAccountId = currentAccountId,
+                    pendingDelete = pendingDelete,
+                    onSwitch = onSwitch,
+                    onCreate = onCreate,
+                    onRename = onRename,
+                    onDeleteRequest = onDeleteRequest,
+                    onConfirmDelete = onConfirmDelete,
+                    onDismissDelete = onDismissDelete,
+                    onAvatarClick = onAvatarClick,
+                    onAvatarRemove = onAvatarRemove,
+                    onSetInitialBalance = onSetInitialBalance,
                 )
-                if (draftCutoffDay != null) {
-                    Text(
-                        text = "保存后：${BillingCycle.displayRange(
-                            currentCycleYm,
-                            MonthCutoffPolicy(
-                                cutoffDay = draftCutoffDay,
-                                effectiveFromYm = currentCycleYm,
-                            ),
-                        )}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Text(
-                    text = "修改后从当前账期开始生效，历史账期不变",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-
-                Spacer8()
-
-                OutlinedButton(
-                    onClick = onSaveCutoff,
-                    enabled = draftCutoffDay != null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("保存月截止日")
-                }
             }
         }
+    }
 
-        // ===== 分类管理 / 预算设置 =====
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("分类与预算", style = MaterialTheme.typography.titleMedium)
-                Spacer8()
-                Text(
-                    text = "维护收支分类的增删改，以及每个月的预算额度。",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                // ===== Phase 30 P5：分类预算总开关（默认关）=====
-                //
-                // 设置页是权威入口；预算弹窗里那个是就近的快捷开关，
-                // 两边共享同一个 DataStore 键，改哪边另一边立刻同步。
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("按分类预算", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "为餐饮、交通等分类各设一份额度，超了会单独提醒。" +
-                                "关闭时不影响总预算，已设的额度也不会丢。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (showCutoffDialog) {
+        AlertDialog(
+            onDismissRequest = { showCutoffDialog = false },
+            title = { Text("月截止日") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "设为 1 就是自然月；设为 15 则每月 15 号到下月 14 号算一个账期。所有账户共用。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                    OutlinedTextField(
+                        value = cutoffDayText,
+                        onValueChange = onCutoffDayTextChange,
+                        label = { Text("截止日（${BillingCycle.MIN_CUTOFF_DAY}-${BillingCycle.MAX_CUTOFF_DAY}）") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                    )
+                    if (requiresFallbackDay) {
+                        OutlinedTextField(
+                            value = fallbackDayText,
+                            onValueChange = onFallbackDayTextChange,
+                            label = { Text("日期不足时的替代日（1-28）") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
                         )
                     }
-                    Spacer8()
-                    Switch(
-                        checked = categoryBudgetEnabled,
-                        onCheckedChange = onCategoryBudgetEnabledChange,
+                    Text(
+                        text = "当前账期：${BillingCycle.displayRange(currentCycleYm, cutoffPolicy)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
-                }
-
-                Spacer8()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenCategory,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("分类管理")
-                        Spacer8()
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
-                    }
-                    OutlinedButton(
-                        onClick = onOpenBudget,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("预算设置")
-                        Spacer8()
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                    if (draftCutoffDay != null) {
+                        Text(
+                            text = "保存后：${BillingCycle.displayRange(
+                                currentCycleYm,
+                                MonthCutoffPolicy(
+                                    cutoffDay = draftCutoffDay,
+                                    fallbackDay = draftFallbackDay ?: cutoffPolicy.fallbackDay,
+                                    effectiveFromYm = currentCycleYm,
+                                ),
+                            )}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
                     }
                 }
-            }
-        }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveCutoff()
+                        showCutoffDialog = false
+                    },
+                    enabled = draftCutoffDay != null && (!requiresFallbackDay || draftFallbackDay != null),
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCutoffDialog = false }) { Text("取消") }
+            },
+        )
     }
 }

@@ -19,9 +19,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +52,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.BigTitleHeader
+import com.example.personalassistant.core.ui.components.AppFab
 import com.example.personalassistant.core.ui.components.SectionLabel
+import com.example.personalassistant.core.ui.components.SectionCaption
+import com.example.personalassistant.core.ui.components.GroupEntryRow
+import com.example.personalassistant.core.ui.components.AppSwitchRow
 import com.example.personalassistant.core.ui.components.ThinDivider
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.feature.habit.domain.model.StreakUnit
@@ -109,11 +117,46 @@ fun HabitScreen(
         viewModel.onDismissMessage()
     }
 
+    state.autoLogHabit?.let { habit ->
+        val item = state.todayItems.firstOrNull { it.habit.id == habit.id }
+        AlertDialog(
+            onDismissRequest = viewModel::onDismissAutoLog,
+            title = { Text("打卡日志") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(habit.name, style = MaterialTheme.typography.titleMedium)
+                    Text("今日已完成 ${item?.count ?: 0} / ${habit.targetCount}")
+                    habit.encouragement?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::onDismissAutoLog) { Text("知道了") }
+            },
+        )
+    }
+
+    // 编辑态直接替换整页内容，沿用主 Activity 的系统栏与返回栈；
+    // Dialog 窗口会在状态栏上留下另一套系统栏配色，和参考图的全屏表单不一致。
+    state.editor?.let { editorState ->
+        HabitEditorDialog(
+            state = editorState,
+            onChange = viewModel::onEditorChange,
+            onConfirm = viewModel::onSaveEditor,
+            onDismiss = { viewModel.onDismissEditor() },
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             BigTitleHeader(
                 title = "习惯",
-                subtitle = state.subtitleText(streakText),
+                subtitle = "今日完成 ${state.todayDoneCount} / ${state.todayTotalCount}",
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -155,12 +198,10 @@ fun HabitScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { viewModel.onStartCreate() }) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "新建习惯",
-                )
-            }
+            AppFab(
+                onClick = { viewModel.onStartCreate() },
+                contentDescription = "新建习惯",
+            )
         },
     ) { innerPadding ->
         LazyColumn(
@@ -182,12 +223,10 @@ fun HabitScreen(
             // 拿不到 LazyListScope 的 item()，没法再插一条分隔线。
             state.todayItems.forEachIndexed { index, habitItem ->
                 item(key = "habit_${habitItem.habit.id}") {
-                    if (index > 0) {
-                        ThinDivider()
-                    }
                     HabitRow(
                         item = habitItem,
                         onClick = { viewModel.onSelectHabit(habitItem.habit.id) },
+                        onEdit = { viewModel.onStartEdit(habitItem.habit) },
                         onCheckIn = { viewModel.onCheckIn(habitItem.habit.id) },
                         onUndo = { viewModel.onUndoCheckIn(habitItem.habit.id) },
                     )
@@ -228,25 +267,21 @@ fun HabitScreen(
                 }
             }
 
-            // ===== 底部链接：展开月表 + 热力图 =====
+            // ===== v3：sec2「更多」+ 属性行热力图入口 =====
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 8.dp, top = 4.dp),
-                ) {
-                    TextButton(
-                        onClick = { statsExpanded = !statsExpanded },
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                    ) {
-                        Text(
-                            text = if (statsExpanded) "收起本月热力图" else "查看本月热力图",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                SectionCaption("更多")
+                GroupEntryRow(
+                    title = if (statsExpanded) "收起本月热力图" else "查看本月热力图",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.ShowChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(20.dp),
                         )
-                    }
-                }
+                    },
+                    onClick = { statsExpanded = !statsExpanded },
+                )
             }
 
             if (statsExpanded) {
@@ -272,25 +307,12 @@ fun HabitScreen(
             }
 
             item {
-                Spacer(Modifier.height(AppSpacing.xs))
-                ThinDivider()
-                Spacer(Modifier.height(AppSpacing.xs))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = AppSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "已归档（${state.archivedHabits.size}）",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = state.showArchived,
-                        onCheckedChange = { viewModel.onToggleShowArchived() },
-                    )
-                }
+                AppSwitchRow(
+                    icon = Icons.Rounded.Archive,
+                    title = "已归档（${state.archivedHabits.size}）",
+                    checked = state.showArchived,
+                    onCheckedChange = { viewModel.onToggleShowArchived() },
+                )
             }
 
             if (state.showArchived) {
@@ -312,40 +334,16 @@ fun HabitScreen(
             }
 
             item {
-                Spacer(Modifier.height(AppSpacing.xs))
-                ThinDivider()
-                Spacer(Modifier.height(AppSpacing.xs))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = AppSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "在日历中显示习惯", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = "在日历里显示习惯打卡",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = state.showInCalendar,
-                        onCheckedChange = { viewModel.onSetShowInCalendar(it) },
-                    )
-                }
+                AppSwitchRow(
+                    icon = Icons.Rounded.CalendarMonth,
+                    title = "在日历中显示习惯",
+                    checked = state.showInCalendar,
+                    onCheckedChange = { viewModel.onSetShowInCalendar(it) },
+                )
             }
         }
     }
 
-    state.editor?.let { editorState ->
-        HabitEditorDialog(
-            state = editorState,
-            onChange = viewModel::onEditorChange,
-            onConfirm = viewModel::onSaveEditor,
-            onDismiss = { viewModel.onDismissEditor() },
-        )
-    }
 }
 
 /** 空态提示 */

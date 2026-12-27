@@ -46,7 +46,7 @@ fun RingCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 20.dp,
+    size: Dp = 22.dp,
     touchTarget: Dp = 44.dp,
     enabled: Boolean = true,
 ) {

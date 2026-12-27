@@ -5,9 +5,10 @@ import java.time.YearMonth
 /**
  * 月截止日策略
  *
- * ## 两个字段
+ * ## 字段
  *
- * - [cutoffDay]：用户选的截止日（1-28）
+ * - [cutoffDay]：用户选的截止日（1-31）
+ * - [fallbackDay]：某月没有 [cutoffDay] 时使用的替代日（1-28）
  * - [effectiveFromYm]：这个截止日从哪个 ym 开始生效（格式 "yyyy-MM"）
  *
  * ## 为什么需要「生效 ym」
@@ -33,6 +34,8 @@ import java.time.YearMonth
 data class MonthCutoffPolicy(
     /** 用户选的截止日 */
     val cutoffDay: Int = BillingCycle.DEFAULT_CUTOFF_DAY,
+    /** 29/30/31 号在短月不存在时使用的替代日 */
+    val fallbackDay: Int = BillingCycle.MAX_FALLBACK_DAY,
     /** 新截止日从哪个 ym 开始生效（"yyyy-MM"） */
     val effectiveFromYm: String = DEFAULT_EFFECTIVE_FROM,
 ) {
@@ -49,6 +52,7 @@ data class MonthCutoffPolicy(
             BillingCycle.DEFAULT_CUTOFF_DAY
         }
 
+    /** 某个月需要替代日时给出提示文案。 */
     /** 这个策略是不是"没改过"（默认 1 号） */
     val isDefault: Boolean
         get() = cutoffDay == BillingCycle.DEFAULT_CUTOFF_DAY &&
