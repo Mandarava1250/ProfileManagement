@@ -44,47 +44,31 @@ fun UnderlineTabs(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        Row(modifier = Modifier.padding(horizontal = AppSpacing.lg)) {
+        Row(modifier = Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, title ->
                 val selected = index == selectedIndex
-                Column(
+                Box(
                     modifier = Modifier
-                        // 等宽铺满：每个标签占 1/N。
-                        // 不用 fillMaxWidth 的下划线槽 —— 那样第一个标签会把
-                        // Row 的剩余空间全吃掉，后面的标签被挤出屏幕；
-                        // 也不能用 IntrinsicSize.Min —— 跟 fillMaxWidth 撞上会无限测量。
                         .weight(1f)
                         .selectable(
                             selected = selected,
                             onClick = { onSelect(index) },
                             role = Role.Tab,
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        )
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.outline
                         },
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
                     )
-                    Spacer(Modifier.height(AppSpacing.xs))
-                    // 每个标签都留一条 2dp 槽位，未选中的是透明的 ——
-                    // 这样切换时下划线不会让整排标签的基线跳一下
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                            )
-                    )
-                }
-                if (index != tabs.lastIndex) {
-                    Spacer(Modifier.width(AppSpacing.lg))
                 }
             }
         }

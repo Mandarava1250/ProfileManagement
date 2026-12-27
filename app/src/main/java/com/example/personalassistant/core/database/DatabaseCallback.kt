@@ -66,6 +66,7 @@ class DatabaseCallback @Inject constructor() : RoomDatabase.Callback() {
         //
         // 升级路径由 `Migration_29_30` 种（同一份 SQL，见 `DatabaseSeeds`），两条路不会重复。
         runCatching { db.execSQL(seedInboxTaskListSql()) }
+        runCatching { seedDefaultTaskListsSql().forEach { db.execSQL(it) } }
         runCatching { seedTaskCategoriesSql().forEach { db.execSQL(it) } }
 
         // 数据库首次创建时，异步插入默认数据

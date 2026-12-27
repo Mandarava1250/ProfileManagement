@@ -116,9 +116,14 @@ class FinanceViewModel @Inject constructor(
      */
     private val yearMonth: Flow<String> = combine(
         settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffFallbackDay,
         settingsRepository.financeMonthCutoffEffectiveFrom,
-    ) { day, effectiveFrom ->
-        val policy = MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+    ) { day, fallbackDay, effectiveFrom ->
+        val policy = MonthCutoffPolicy(
+            cutoffDay = day,
+            fallbackDay = fallbackDay,
+            effectiveFromYm = effectiveFrom,
+        )
         BillingCycle.yearMonthOf(
             java.time.LocalDate.now(java.time.ZoneId.systemDefault()),
             policy,
@@ -167,9 +172,10 @@ class FinanceViewModel @Inject constructor(
      */
     val cutoffPolicy: StateFlow<MonthCutoffPolicy> = combine(
         settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffFallbackDay,
         settingsRepository.financeMonthCutoffEffectiveFrom,
-    ) { day, effectiveFrom ->
-        MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+    ) { day, fallbackDay, effectiveFrom ->
+        MonthCutoffPolicy(cutoffDay = day, fallbackDay = fallbackDay, effectiveFromYm = effectiveFrom)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

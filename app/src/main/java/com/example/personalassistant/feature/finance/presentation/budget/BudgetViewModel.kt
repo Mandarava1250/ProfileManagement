@@ -106,9 +106,10 @@ class BudgetViewModel @Inject constructor(
      */
     val cutoffPolicy: StateFlow<MonthCutoffPolicy> = combine(
         settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffFallbackDay,
         settingsRepository.financeMonthCutoffEffectiveFrom,
-    ) { day, effectiveFrom ->
-        MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+    ) { day, fallbackDay, effectiveFrom ->
+        MonthCutoffPolicy(cutoffDay = day, fallbackDay = fallbackDay, effectiveFromYm = effectiveFrom)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

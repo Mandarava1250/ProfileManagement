@@ -24,6 +24,16 @@ enum class SmartList {
     COMPLETED,
 }
 
+/** 智能清单的显示名（清单抽屉与页面标题共用同一套文案）。 */
+fun SmartList.displayName(): String = when (this) {
+    SmartList.INBOX -> "收集箱"
+    SmartList.TODAY -> "今天"
+    SmartList.TOMORROW -> "明天"
+    SmartList.NEXT_7_DAYS -> "最近 7 天"
+    SmartList.ALL -> "全部"
+    SmartList.COMPLETED -> "已完成"
+}
+
 /**
  * Phase 17：清单页当前视图
  *
@@ -47,8 +57,8 @@ sealed interface ChecklistView {
     data object Quadrant : ChecklistView
 
     companion object {
-        /** 默认视图 = 收集箱（滴答的行为：进去先看收集箱） */
-        val Default: ChecklistView = Smart(SmartList.INBOX)
+        /** 默认视图 = 今天（与 v3 侧边栏初始化一致：选中「今天」） */
+        val Default: ChecklistView = Smart(SmartList.TODAY)
     }
 }
 

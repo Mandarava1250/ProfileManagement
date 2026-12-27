@@ -49,12 +49,13 @@ class ObserveMonthlyReportInsightUseCase @Inject constructor(
     private val currentAccountRepository: CurrentAccountRepository,
     private val settingsRepository: FinanceCutoffSettings,
 ) {
-    /** 账期月截止日策略（1-28 号，默认 1 = 自然月） */
+    /** 账期月截止日策略（1-31 号，默认 1 = 自然月） */
     private val cutoffPolicyFlow: Flow<MonthCutoffPolicy> = combine(
         settingsRepository.financeMonthCutoffDay,
+        settingsRepository.financeMonthCutoffFallbackDay,
         settingsRepository.financeMonthCutoffEffectiveFrom,
-    ) { day, effectiveFrom ->
-        MonthCutoffPolicy(cutoffDay = day, effectiveFromYm = effectiveFrom)
+    ) { day, fallbackDay, effectiveFrom ->
+        MonthCutoffPolicy(cutoffDay = day, fallbackDay = fallbackDay, effectiveFromYm = effectiveFrom)
     }
 
     operator fun invoke(yearMonth: String): Flow<MonthlyReportInsight> =

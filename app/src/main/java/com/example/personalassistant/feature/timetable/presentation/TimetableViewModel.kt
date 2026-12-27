@@ -252,7 +252,7 @@ class TimetableViewModel @Inject constructor(
      *
      * 独立 StateFlow，同上。
      */
-    private val _selectedDay = MutableStateFlow(1)
+    private val _selectedDay = MutableStateFlow(java.time.LocalDate.now().dayOfWeek.value)
     val selectedDay: StateFlow<Int> = _selectedDay.asStateFlow()
 
     fun selectDay(day: Int) {

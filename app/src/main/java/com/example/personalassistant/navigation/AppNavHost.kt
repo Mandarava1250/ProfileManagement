@@ -1,14 +1,22 @@
 package com.example.personalassistant.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,16 +25,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,9 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import android.util.Log
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -54,6 +71,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.theme.AppRadii
+import com.example.personalassistant.core.ui.theme.AppRowTitle
+import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 import com.example.personalassistant.feature.calendar.CalendarScreen
 import com.example.personalassistant.feature.calendar.presentation.CalendarScreenMode
 import com.example.personalassistant.feature.calendar.presentation.CalendarViewModel
@@ -128,6 +147,9 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     // 「更多」面板的开关状态。放这里而不是底栏组件内部，
     // 是因为 ModalBottomSheet 要渲染在 Scaffold 内容层之上，不能塞进 bottomBar slot。
     var showMoreSheet by rememberSaveable { mutableStateOf(false) }
+    if (showMoreSheet) {
+        BackHandler { showMoreSheet = false }
+    }
 
     // ⚠️ 通知深链被拒绝时的提示通道。
     //
@@ -186,7 +208,18 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                 AppBottomBar(
                     navController = navController,
                     currentRoute = currentRoute,
-                    onMoreClick = { showMoreSheet = true },
+                    onMoreClick = { showMoreSheet = !showMoreSheet },
+                    moreExpanded = showMoreSheet,
+                    onNavigateMore = { route ->
+                        showMoreSheet = false
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = false
+                                inclusive = false
+                            }
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
         }
@@ -417,27 +450,6 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
         }
     }
 
-    // === 「更多」面板 ===
-    if (showMoreSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showMoreSheet = false },
-        ) {
-            MoreMenu(
-                onNavigate = { route ->
-                    showMoreSheet = false
-                    navController.navigate(route) {
-                        // 「我」「设置」是二级页，不是 Tab —— 不走 Tab 的 saveState 策略，
-                        // 跟通知 deeplink 用同一套：回到起始栈但保留底栏可切走。
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = false
-                            inclusive = false
-                        }
-                        launchSingleTop = true
-                    }
-                },
-            )
-        }
-    }
 }
 
 /**
@@ -482,26 +494,48 @@ internal fun AppBottomBar(
     navController: NavHostController,
     currentRoute: String?,
     onMoreClick: () -> Unit,
+    moreExpanded: Boolean = false,
+    onNavigateMore: (String) -> Unit = {},
 ) {
     // 跳转回调 remember 成稳定实例 —— 底栏 item 才能在参数没变时跳过重组
     val onNavigateToTab: (String) -> Unit = remember(navController) {
         { route: String -> navController.navigateToTab(route) }
     }
 
-    NavigationBar {
-        BottomTab.entries.forEach { tab ->
-            BottomTabItem(
-                tab = tab,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        if (moreExpanded) {
+            MoreMenu(
+                onNavigate = onNavigateMore,
                 currentRoute = currentRoute,
-                onNavigateToTab = onNavigateToTab,
+            )
+            HorizontalDivider(color = LocalAppSurfaces.current.divider)
+        }
+        HorizontalDivider(color = LocalAppSurfaces.current.divider)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BottomTab.entries.forEach { tab ->
+                BottomTabItem(
+                    tab = tab,
+                    currentRoute = currentRoute,
+                    onNavigateToTab = onNavigateToTab,
+                )
+            }
+
+            // 第 5 个位置：「更多」
+            MoreTabItem(
+                selected = moreExpanded || currentRoute == Screen.Me.route || currentRoute == Screen.Settings.route,
+                onClick = onMoreClick,
             )
         }
-
-        // 第 5 个位置：「更多」
-        MoreTabItem(
-            selected = currentRoute == Screen.Me.route || currentRoute == Screen.Settings.route,
-            onClick = onMoreClick,
-        )
     }
 }
 
@@ -521,7 +555,9 @@ private fun RowScope.BottomTabItem(
     // 选中态按 Tab 涵盖的**所有**路由判定 —— 日历 Tab 有日 / 周 / 月三条路由，
     // 站在周视图里时「日历」图标同样要亮。
     val selected = currentRoute != null && currentRoute in tab.routes
-    NavigationBarItem(
+    NavigationIconCell(
+        icon = if (selected) tab.selectedIcon else tab.icon,
+        contentDescription = stringResource(tab.labelRes),
         selected = selected,
         onClick = {
             // 不按「已选中」跳过 —— 站在周 / 月视图时点「日历」也走一次导航，
@@ -529,16 +565,37 @@ private fun RowScope.BottomTabItem(
             // （跨 Tab 再回来时 restoreState 会恢复上次看的那个视图。）
             onNavigateToTab(tab.screen.route)
         },
-        // 文字标签已经承担了语义，图标 contentDescription 设 null 避免读屏重复朗读
-        icon = { Icon(tab.icon, contentDescription = null) },
-        label = {
-            Text(
-                text = stringResource(tab.labelRes),
-                style = MaterialTheme.typography.labelSmall,
-            )
-        },
-        alwaysShowLabel = true,
     )
+}
+
+/** 第一层 / 第二层导航共用的导航项：等分槽位、56dp、图标-only。 */
+@Composable
+private fun RowScope.NavigationIconCell(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(if (selected) 24.dp else 22.dp),
+        )
+    }
 }
 
 /** 底栏第 5 个位置：「更多」 */
@@ -547,96 +604,53 @@ private fun RowScope.MoreTabItem(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    NavigationBarItem(
+    NavigationIconCell(
+        icon = Icons.Rounded.MoreHoriz,
+        contentDescription = stringResource(R.string.tab_more),
         selected = selected,
         onClick = onClick,
-        icon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = null) },
-        label = {
-            Text(
-                text = stringResource(R.string.tab_more),
-                style = MaterialTheme.typography.labelSmall,
-            )
-        },
-        alwaysShowLabel = true,
     )
 }
 
-/**
- * 「更多」面板的内容：我 / 设置
- */
-@Composable
-internal fun MoreMenu(onNavigate: (String) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.tab_more),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
-        )
-        MoreMenuItem(
-            icon = Icons.Rounded.Person,
-            title = stringResource(R.string.tab_me),
-            subtitle = stringResource(R.string.me_subtitle),
-            onClick = { onNavigate(Screen.Me.route) },
-        )
-        MoreMenuItem(
-            icon = Icons.Rounded.Settings,
-            title = stringResource(R.string.tab_settings),
-            subtitle = stringResource(R.string.settings_subtitle),
-            onClick = { onNavigate(Screen.Settings.route) },
-        )
-    }
-}
+/** 「更多」面板的快捷入口（图标网格，和参考图 2 一致）。 */
+private data class MoreShortcut(
+    val icon: ImageVector,
+    val title: String,
+    val route: String,
+)
 
+/** 第二层导航：复用第一层 [NavigationIconCell] 的 56dp 等分图标格式。 */
 @Composable
-private fun MoreMenuItem(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
+internal fun MoreMenu(
+    onNavigate: (String) -> Unit,
+    currentRoute: String? = null,
 ) {
+    val shortcuts = listOf(
+        MoreShortcut(Icons.Rounded.DoneAll, "习惯", Screen.Habits.route),
+        MoreShortcut(Icons.Rounded.Person, stringResource(R.string.tab_me), Screen.Me.route),
+        MoreShortcut(Icons.Rounded.Settings, stringResource(R.string.tab_settings), Screen.Settings.route),
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AppRadii.card))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(AppRadii.chip))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        shortcuts.forEach { shortcut ->
+            NavigationIconCell(
+                icon = shortcut.icon,
+                contentDescription = shortcut.title,
+                selected = currentRoute == shortcut.route,
+                onClick = { onNavigate(shortcut.route) },
             )
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        repeat(MORE_SLOTS - shortcuts.size) {
+            Spacer(Modifier.weight(1f))
         }
     }
 }
+
+private const val MORE_SLOTS = 5
 
 /** 局部类型别名，避免引入 androidx.navigation.NavHostController 顶层 import */
 private typealias NavHostController = androidx.navigation.NavHostController

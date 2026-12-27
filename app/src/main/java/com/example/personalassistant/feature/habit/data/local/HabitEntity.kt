@@ -47,6 +47,31 @@ data class HabitEntity(
     @ColumnInfo(name = "unit")
     val unit: String? = null,
 
+    @ColumnInfo(name = "encouragement")
+    val encouragement: String? = null,
+
+    @ColumnInfo(name = "scheduleDays", defaultValue = "0")
+    val scheduleDays: Int = 0,
+
+    @ColumnInfo(name = "intervalDays", defaultValue = "1")
+    val intervalDays: Int = 1,
+
+    @ColumnInfo(name = "startDate")
+    val startDate: Long? = null,
+
+    @ColumnInfo(name = "durationDays")
+    val durationDays: Int? = null,
+
+    @ColumnInfo(name = "groupName")
+    val groupName: String? = null,
+
+    /** 逗号分隔的当天分钟数，例如 "510,1260"。 */
+    @ColumnInfo(name = "reminders")
+    val reminders: String? = null,
+
+    @ColumnInfo(name = "autoOpenLog", defaultValue = "0")
+    val autoOpenLog: Boolean = false,
+
     @ColumnInfo(name = "sortOrder")
     val sortOrder: Long = 0L,
 

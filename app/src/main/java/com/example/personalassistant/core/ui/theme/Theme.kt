@@ -133,6 +133,14 @@ private val LightColorScheme = lightColorScheme(
     outline = OutlineLight,
     outlineVariant = OutlineVariantLight,
     scrim = ScrimLight
+).copy(
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAFAFB),
+    surfaceContainer = Color(0xFFF7F8FA),
+    surfaceContainerHigh = Color(0xFFF0F2F5),
+    surfaceContainerHighest = Color(0xFFEBEDF0),
+    surfaceDim = Color(0xFFEBEDF0),
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -161,6 +169,14 @@ private val DarkColorScheme = darkColorScheme(
     outline = OutlineDark,
     outlineVariant = OutlineVariantDark,
     scrim = ScrimDark
+).copy(
+    surfaceBright = Color(0xFF2A2E34),
+    surfaceContainerLowest = Color(0xFF15171A),
+    surfaceContainerLow = Color(0xFF1B1D21),
+    surfaceContainer = Color(0xFF23262B),
+    surfaceContainerHigh = Color(0xFF2B2F35),
+    surfaceContainerHighest = Color(0xFF34383F),
+    surfaceDim = Color(0xFF121418),
 )
 
 /**

@@ -44,6 +44,8 @@ import com.example.personalassistant.feature.habit.domain.usecase.CheckInHabitUs
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.usecase.ToggleTaskCompleteUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCurrentSemesterUseCase
+import com.example.personalassistant.feature.timetable.domain.model.Semester
+import com.example.personalassistant.feature.calendar.domain.usecase.ObserveUndatedTasksUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -84,6 +86,7 @@ import javax.inject.Inject
 class CalendarViewModel @Inject constructor(
     private val observeMonthSummary: ObserveMonthSummaryUseCase,
     private val observeDayDetail: ObserveDayDetailUseCase,
+    private val observeUndatedTasks: ObserveUndatedTasksUseCase,
     private val addEvent: AddEventUseCase,
     private val updateEvent: UpdateEventUseCase,
     private val deleteEventUseCase: DeleteEventUseCase,
@@ -897,8 +900,13 @@ class CalendarViewModel @Inject constructor(
         return combine(
             observeCurrentSemester(),
             observeWeekDayDetails(weekStart),
-        ) { semester, dayDetails -> semester to dayDetails }
-            .map { (semester, dayDetails) ->
+            observeUndatedTasks(),
+            displayPreferences,
+        ) { semester, dayDetails, undatedTasks, prefs ->
+            WeekTimelineInput(semester, dayDetails, undatedTasks, prefs)
+        }
+            .map { input ->
+                val (semester, dayDetails) = input.semester to input.dayDetails
                 val weekNumber = semester?.let {
                     WeekCalculator.weekNumber(date, it.startDate, it.endDate)
                 }
@@ -930,9 +938,17 @@ class CalendarViewModel @Inject constructor(
                             habits = dayDetail?.habits.orEmpty(),
                         )
                     },
+                    undatedTasks = input.prefs.filterTasks(input.undatedTasks),
                 )
             }
     }
+
+    private data class WeekTimelineInput(
+        val semester: Semester?,
+        val dayDetails: List<DayDetail>,
+        val undatedTasks: List<Task>,
+        val prefs: CalendarDisplayPreferences,
+    )
 
     /**
      * 一周七天的当天详情（任务就是从这儿来的）。

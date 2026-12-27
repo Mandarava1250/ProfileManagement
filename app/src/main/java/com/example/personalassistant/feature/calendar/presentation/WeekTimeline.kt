@@ -18,6 +18,8 @@ import com.example.personalassistant.feature.timetable.domain.model.Course
 data class WeekTimeline(
     val weekStart: Long = 0L,
     val days: List<WeekDayColumn> = emptyList(),
+    /** 没有截止日期、也没有开始时间的顶层任务；在所有日期上方单独显示。 */
+    val undatedTasks: List<Task> = emptyList(),
 ) {
     companion object {
         /** 一周 7 天 */

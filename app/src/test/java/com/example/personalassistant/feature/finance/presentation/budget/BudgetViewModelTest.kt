@@ -281,6 +281,7 @@ private class FakeCategoryBudgetSettings(
 private class FakeFinanceCutoffSettings : FinanceCutoffSettings {
 
     val day = MutableStateFlow(BillingCycle.DEFAULT_CUTOFF_DAY)
+    val fallback = MutableStateFlow(BillingCycle.MAX_FALLBACK_DAY)
     val effectiveFrom = MutableStateFlow(MonthCutoffPolicy.DEFAULT_EFFECTIVE_FROM)
 
     /** 写了几次，用来验证"没变就不重写" */
@@ -288,11 +289,13 @@ private class FakeFinanceCutoffSettings : FinanceCutoffSettings {
         private set
 
     override val financeMonthCutoffDay: Flow<Int> = day
+    override val financeMonthCutoffFallbackDay: Flow<Int> = fallback
     override val financeMonthCutoffEffectiveFrom: Flow<String> = effectiveFrom
 
-    override suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String) {
+    override suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String, fallbackDay: Int) {
         writeCount++
         this.day.value = day
+        this.fallback.value = fallbackDay
         this.effectiveFrom.value = effectiveFromYm
     }
 }

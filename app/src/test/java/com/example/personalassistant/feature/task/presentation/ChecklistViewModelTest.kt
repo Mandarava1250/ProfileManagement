@@ -4,6 +4,8 @@ import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
 import com.example.personalassistant.feature.task.domain.model.ChecklistGroup
 import com.example.personalassistant.feature.task.domain.model.ChecklistItem
 import com.example.personalassistant.feature.task.domain.model.ChecklistSort
+import com.example.personalassistant.feature.task.domain.model.ChecklistView
+import com.example.personalassistant.feature.task.domain.model.SmartList
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
@@ -47,6 +49,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Phase 15：[ChecklistViewModel] 的 JVM 单测。
@@ -246,7 +250,9 @@ class ChecklistViewModelTest {
         tagRepo: TagRepository = FakeTagRepository(),
         listRepo: FakeTaskListRepository = FakeTaskListRepository(),
         taskRepo: FakeTaskRepository = FakeTaskRepository(),
-    ): ChecklistViewModel = ChecklistViewModel(
+        selectAll: Boolean = true,
+    ): ChecklistViewModel {
+        val vm = ChecklistViewModel(
         observeChecklistItems = ObserveChecklistItemsUseCase(repo),
         addChecklistItem = AddChecklistItemUseCase(repo),
         addNestedChecklistItem = AddNestedChecklistItemUseCase(repo),
@@ -277,8 +283,40 @@ class ChecklistViewModelTest {
         // ===== Phase 18.3：快速输入里的 #标签 =====
         createTag = CreateTagUseCase(tagRepo),
         // ===== Phase 24：置顶 =====
-        setTaskPinned = SetTaskPinnedUseCase(taskRepo),
-    )
+            setTaskPinned = SetTaskPinnedUseCase(taskRepo),
+        )
+        // 这些用例验证增删改查本身，不验证抽屉初始视图；统一切到「全部」，
+        // 避免没有截止日期的夹具被「今天」默认视图筛掉。
+        if (selectAll) vm.selectView(ChecklistView.Smart(SmartList.ALL))
+        return vm
+    }
+
+    @Test
+    fun initialViewDefaultsToToday() = runTest {
+        val vm = makeVm(selectAll = false)
+
+        val state = vm.uiState.first { !it.isLoading }
+
+        assertEquals(
+            ChecklistView.Smart(SmartList.TODAY),
+            state.currentView,
+        )
+    }
+
+    @Test
+    fun quickAddInTodayViewSchedulesForToday() = runTest {
+        val repo = FakeChecklistRepository()
+        val vm = makeVm(repo, selectAll = false)
+
+        vm.addItem("买牛奶")
+
+        val stored = vm.uiState.first { state -> state.items.isNotEmpty() }.items.single()
+        val dueDate = requireNotNull(stored.dueDate)
+        val due = java.time.Instant.ofEpochMilli(dueDate)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        assertEquals(LocalDate.now(), due)
+    }
 
     private fun tag(id: Long): Tag = Tag(
         id = id,
@@ -574,6 +612,38 @@ class ChecklistViewModelTest {
         val state = vm.uiState.first { !it.isLoading }
 
         assertEquals(listOf("父", "子"), state.items.map { it.title })
+    }
+
+    @Test
+    fun smartListCountsExcludeCompletedExceptCompletedView() = runTest {
+        val repo = FakeChecklistRepository()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val todayMillis = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val tomorrowMillis = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        repo.setItems(
+            listOf(
+                Task(id = 1L, title = "今日未完成", dueDate = todayMillis, manualOrder = 0L),
+                Task(
+                    id = 2L,
+                    title = "今日已完成",
+                    dueDate = todayMillis,
+                    isCompleted = true,
+                    manualOrder = 1L,
+                ),
+                Task(id = 3L, title = "明日未完成", dueDate = tomorrowMillis, manualOrder = 2L),
+            ),
+        )
+        val vm = makeVm(repo)
+
+        val state = vm.uiState.first { !it.isLoading }
+
+        assertEquals(1, state.smartListCounts[SmartList.TODAY])
+        assertEquals(1, state.smartListCounts[SmartList.COMPLETED])
+        assertEquals(1, state.smartListCounts[SmartList.TOMORROW])
+        assertEquals(2, state.smartListCounts[SmartList.NEXT_7_DAYS])
+        assertEquals(2, state.smartListCounts[SmartList.ALL])
+        assertEquals(2, state.smartListCounts[SmartList.INBOX])
     }
 
     // ===== Phase 18.6：多选 + 批量操作 =====

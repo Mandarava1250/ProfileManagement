@@ -22,6 +22,17 @@ data class Habit(
     val targetType: HabitTargetType = HabitTargetType.DAILY,
     val targetCount: Int = 1,
     val unit: String? = null,
+    val encouragement: String? = null,
+    /** 周一=bit0 … 周日=bit6；0 表示每天。 */
+    val scheduleDays: Int = 0,
+    val intervalDays: Int = 1,
+    val startDate: Long? = null,
+    /** null = 永远坚持；非 null = 从 startDate 起共坚持这么多天。 */
+    val durationDays: Int? = null,
+    val groupName: String? = null,
+    /** 当天分钟数列表，例如 8:30 = 510。 */
+    val reminders: List<Int> = emptyList(),
+    val autoOpenLog: Boolean = false,
     val sortOrder: Long = 0L,
     val isArchived: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
@@ -31,5 +42,10 @@ data class Habit(
         get() = when (targetType) {
             HabitTargetType.DAILY -> if (unit.isNullOrBlank()) "每天 $targetCount 次" else "每天 $targetCount $unit"
             HabitTargetType.WEEKLY -> if (unit.isNullOrBlank()) "每周 $targetCount 次" else "每周 $targetCount $unit"
+            HabitTargetType.INTERVAL -> if (unit.isNullOrBlank()) {
+                "每 $intervalDays 天 $targetCount 次"
+            } else {
+                "每 $intervalDays 天 $targetCount $unit"
+            }
         }
 }

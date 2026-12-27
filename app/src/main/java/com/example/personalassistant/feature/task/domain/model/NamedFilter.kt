@@ -60,6 +60,8 @@ data class FilterExpressionSpec(
         const val TYPE_BY_TAG = "ByTag"
         const val TYPE_ACTIVE_ONLY = "ActiveOnly"
         const val TYPE_COMPLETED_ONLY = "CompletedOnly"
+        const val TYPE_DUE_THIS_WEEK = "DueThisWeek"
+        const val TYPE_OVERDUE = "Overdue"
         const val TYPE_AND = "And"
         const val TYPE_OR = "Or"
         const val TYPE_NOT = "Not"
@@ -75,6 +77,10 @@ fun FilterExpression.toSpec(): FilterExpressionSpec = when (this) {
         FilterExpressionSpec(FilterExpressionSpec.TYPE_ACTIVE_ONLY)
     FilterExpression.CompletedOnly ->
         FilterExpressionSpec(FilterExpressionSpec.TYPE_COMPLETED_ONLY)
+    FilterExpression.DueThisWeek ->
+        FilterExpressionSpec(FilterExpressionSpec.TYPE_DUE_THIS_WEEK)
+    FilterExpression.Overdue ->
+        FilterExpressionSpec(FilterExpressionSpec.TYPE_OVERDUE)
     is FilterExpression.ByCategory ->
         FilterExpressionSpec(FilterExpressionSpec.TYPE_BY_CATEGORY, categoryName = categoryName)
     is FilterExpression.ByTag ->
@@ -110,6 +116,8 @@ fun FilterExpressionSpec.toExpression(): FilterExpression = when (type) {
     FilterExpressionSpec.TYPE_ALL -> FilterExpression.All
     FilterExpressionSpec.TYPE_ACTIVE_ONLY -> FilterExpression.ActiveOnly
     FilterExpressionSpec.TYPE_COMPLETED_ONLY -> FilterExpression.CompletedOnly
+    FilterExpressionSpec.TYPE_DUE_THIS_WEEK -> FilterExpression.DueThisWeek
+    FilterExpressionSpec.TYPE_OVERDUE -> FilterExpression.Overdue
     FilterExpressionSpec.TYPE_BY_CATEGORY -> categoryName
         ?.let { FilterExpression.ByCategory(it) }
         ?: FilterExpression.All

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -18,9 +19,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +59,8 @@ import com.example.personalassistant.R
 import com.example.personalassistant.core.share.ShareChoiceDialog
 import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
+import com.example.personalassistant.core.ui.components.AppFab
+import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.core.ui.components.EmptyState
 import com.example.personalassistant.core.ui.components.SectionLabel
 import com.example.personalassistant.core.ui.components.UnderlineTabs
@@ -67,7 +75,6 @@ import com.example.personalassistant.feature.timetable.presentation.components.M
 import com.example.personalassistant.feature.timetable.presentation.components.MoveSessionTarget
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterCreateDialog
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterDropdownMenu
-import com.example.personalassistant.feature.timetable.presentation.components.SemesterSelector
 import com.example.personalassistant.feature.timetable.presentation.components.TIMETABLE_AXIS_WIDTH
 import com.example.personalassistant.feature.timetable.presentation.components.TimetableGrid
 import com.example.personalassistant.feature.timetable.presentation.components.TimetableTimelineView
@@ -123,6 +130,7 @@ fun TimetableScreen(
     // Phase 30 P6.4：「生成日历事件」的模式选择框
     // （增量 = 跳过已存在的；覆盖 = 先删后建 —— 两种模式后果差很多，不能替用户默认）
     var showGenerateEventDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     // Phase 31 3.1：「改期到…」的目标（null = 没在改期）
     //
@@ -180,111 +188,136 @@ fun TimetableScreen(
         }
     }
 
-    // 副标题：学期 · 第 N 周 · 本周 N 节
+    // 副标题：第 N 周 · 本周 N 节（学期在下面的属性行）
     val subtitle = buildString {
-        state.currentSemester?.name?.let { append(it).append(" · ") }
         append("第 ${state.currentWeekNumber} 周")
         if (state.activeSlotCount > 0) {
             append(" · 本周 ${state.activeSlotCount} 节")
         }
     }
 
-    // 副标题末尾那个「⌄」：
-    // 只有一个学期时没有可切换的对象，箭头就不画 —— 摆个点不动的箭头骗人。
-    // 展开时换成「⌃」，让用户知道菜单已经开了。
-    val canSwitchSemester = state.semesters.size > 1
     var semesterMenuOpen by remember { mutableStateOf(false) }
+    var weekMenuOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             Column {
                 BigTitleHeader(
                     title = stringResource(R.string.tab_timetable),
-                    // 副标题末尾挂一个活的学期下拉：
-                    // 字符随展开状态变（⌄ / ⌃），点了真能开菜单。
                     subtitleContent = {
                         Box {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = subtitle,
-                                    style = AppPageSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 4.dp),
+                            Text(
+                                text = subtitle,
+                                style = AppPageSubtitle,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier
+                                    .clickable { weekMenuOpen = true }
+                                    .padding(vertical = 2.dp),
+                            )
+                            DropdownMenu(
+                                expanded = weekMenuOpen,
+                                onDismissRequest = { weekMenuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("上一周") },
+                                    onClick = {
+                                        weekMenuOpen = false
+                                        viewModel.selectWeek(state.currentWeekNumber - 1)
+                                    },
                                 )
-                                if (canSwitchSemester) {
-                                    Text(
-                                        text = if (semesterMenuOpen) " ⌃" else " ⌄",
-                                        style = AppPageSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable { semesterMenuOpen = true }
-                                            .padding(horizontal = 4.dp),
+                                DropdownMenuItem(
+                                    text = { Text("下一周") },
+                                    onClick = {
+                                        weekMenuOpen = false
+                                        viewModel.selectWeek(state.currentWeekNumber + 1)
+                                    },
+                                )
+                                if (!state.isCurrentWeek) {
+                                    DropdownMenuItem(
+                                        text = { Text("回到本周") },
+                                        onClick = {
+                                            weekMenuOpen = false
+                                            viewModel.jumpToCurrentWeek()
+                                        },
                                     )
                                 }
                             }
-                            SemesterDropdownMenu(
-                                expanded = semesterMenuOpen,
-                                semesters = state.semesters,
-                                current = state.currentSemester,
-                                onSelect = { viewModel.switchSemester(it) },
-                                onRequestCreate = { showCreateSemester = true },
-                                onDismissRequest = { semesterMenuOpen = false },
-                            )
                         }
                     },
                     actions = {
-                        // 导入入口：进「从滴答清单导入」页（选文件 → 预览 → 勾选 → 写库）
-                        IconButton(onClick = { navController.navigate(Screen.TickTickImport.route) }) {
+                        IconButton(onClick = { navController.navigate(Screen.GlobalSearch.route) }) {
                             Icon(
-                                imageVector = Icons.Rounded.FileUpload,
-                                contentDescription = stringResource(R.string.timetable_action_import),
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "搜索",
                             )
                         }
-                        // 课表设置页（学期编辑 + 课时表编辑）
-                        IconButton(onClick = { navController.navigate(Screen.TimetableSettings.route) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "课表设置",
-                            )
-                        }
-                        // Phase 30 P6.4：把当前学期的课一键生成成日历事件
-                        // 点开对话框选模式（增量 / 覆盖）——
-                        // 这版 Material3 的 IconButton 没有 onLongClick 重载，
-                        // 用 combinedClickable 硬凑会让这颗按钮的触控区 / 涟漪跟旁边两颗不一致。
-                        IconButton(onClick = { showGenerateEventDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.EventAvailable,
-                                contentDescription = "生成日历事件",
-                            )
-                        }
-                        // Phase 30 P8：分享课表（整学期的课表文本）
-                        // 点开对话框选「分享给其他应用」还是「复制到剪贴板」——
-                        // 这版 Material3 的 IconButton 没有 onLongClick 重载，
-                        // 用 combinedClickable 硬凑会让触控区 / 涟漪跟旁边几颗不一致。
-                        IconButton(onClick = { showShareDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = stringResource(R.string.share_timetable),
-                            )
+                        Box {
+                            IconButton(onClick = { showMoreMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "更多",
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("课表设置") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        navController.navigate(Screen.TimetableSettings.route)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.timetable_action_import)) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        navController.navigate(Screen.TickTickImport.route)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("生成日历事件") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showGenerateEventDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.share_timetable)) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showShareDialog = true
+                                    },
+                                )
+                            }
                         }
                     },
                 )
 
-                // 学期切换
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpacing.md, vertical = AppSpacing.xxs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SemesterSelector(
-                        current = state.currentSemester,
+                // v3：学期属性行（点开同一个学期菜单）
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    GroupEntryRow(
+                        title = "学期",
+                        value = state.currentSemester?.name ?: "未选学期",
+                        valueMuted = state.currentSemester == null,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.School,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = { semesterMenuOpen = true },
+                    )
+                    SemesterDropdownMenu(
+                        expanded = semesterMenuOpen,
                         semesters = state.semesters,
+                        current = state.currentSemester,
                         onSelect = { viewModel.switchSemester(it) },
                         onRequestCreate = { showCreateSemester = true },
+                        onDismissRequest = { semesterMenuOpen = false },
                     )
                 }
 
@@ -300,7 +333,7 @@ fun TimetableScreen(
         floatingActionButton = {
             // 学期为空时按 + 不进 EditCourse（没学期 → 课程建出来观察流也查不到，等于白建），
             // 强制走学期创建流程；有学期才进课程编辑。
-            FloatingActionButton(
+            AppFab(
                 onClick = {
                     if (state.semesters.isEmpty()) {
                         showCreateSemester = true
@@ -308,14 +341,10 @@ fun TimetableScreen(
                         navController.navigate(Screen.EditCourse.build())
                     }
                 },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = if (state.semesters.isEmpty())
-                        "新建学期"
-                    else stringResource(R.string.timetable_add_course),
-                )
-            }
+                contentDescription = if (state.semesters.isEmpty())
+                    "新建学期"
+                else stringResource(R.string.timetable_add_course),
+            )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -331,15 +360,16 @@ fun TimetableScreen(
                 return@Column
             }
 
-            WeekHeaderRow(
-                weekNumber = state.currentWeekNumber,
-                // Phase 26 修：之前写死 true，「回到本周」按钮永远不出现，
-                // 用户手动翻到别的周之后回不去。
-                isCurrentWeek = state.isCurrentWeek,
-                onPrevWeek = { viewModel.selectWeek(state.currentWeekNumber - 1) },
-                onNextWeek = { viewModel.selectWeek(state.currentWeekNumber + 1) },
-                onJumpToCurrent = { viewModel.jumpToCurrentWeek() },
-            )
+            // v3 时间线只用日期条；周切换收进副标题下拉，周网格仍保留周导航头
+            if (viewType != TimetableViewType.TIMELINE) {
+                WeekHeaderRow(
+                    weekNumber = state.currentWeekNumber,
+                    isCurrentWeek = state.isCurrentWeek,
+                    onPrevWeek = { viewModel.selectWeek(state.currentWeekNumber - 1) },
+                    onNextWeek = { viewModel.selectWeek(state.currentWeekNumber + 1) },
+                    onJumpToCurrent = { viewModel.jumpToCurrentWeek() },
+                )
+            }
 
             // 按课时所在的星期分组（Phase 28：一个课时一块）：
             // 课时列表没变时分组结果也不会变，缓存住，
@@ -401,6 +431,7 @@ fun TimetableScreen(
                         },
                         onSlotAction = handleSlotAction,
                         weekStart = currentWeekStart,
+                        timeSlotSchedule = state.timeSlotSchedule,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -441,6 +472,7 @@ fun TimetableScreen(
                         },
                         onSlotAction = handleSlotAction,
                         weekStart = currentWeekStart,
+                        timeSlotSchedule = state.timeSlotSchedule,
                         showDateStrip = false,
                         modifier = Modifier.weight(1f),
                     )

@@ -27,6 +27,16 @@ import androidx.navigation.NavHostController
  * @param route 目标 route（通常是 `BottomTab.xxx.screen.route`）
  */
 fun NavHostController.navigateToTab(route: String) {
+    // 开始目的地（日历）特殊处理：直接弹栈回到它。
+    //
+    // 不能走下面的 navigate + restoreState：设置页 / 我页作为二级页压在日历上时，
+    // 从别的 Tab 切走会把二级页的状态 saveState 掉；再点「日历」时
+    // restoreState 会把那份带设置页的栈又还原回来，表现为「点日历却进设置」。
+    val startRoute = graph.findStartDestination().route
+    if (route == startRoute) {
+        popBackStack(route, inclusive = false)
+        return
+    }
     navigate(route) {
         // 回到起点，弹掉起点之上的所有页面 —— 栈里最多留两层（起点 + 目标 Tab）
         popUpTo(graph.findStartDestination().id) {

@@ -258,6 +258,16 @@ class ChecklistViewModel @Inject constructor(
         val zone = ZoneId.systemDefault()
         val inView = items.filter { view.matches(it.task, today, zone) }
         val visible = filter.applyTo(inView)
+        val smartListCounts = SmartList.entries.associateWith { smart ->
+            val smartView = ChecklistView.Smart(smart)
+            items.count { item ->
+                if (smart == SmartList.COMPLETED) {
+                    smartView.matches(item.task, today, zone)
+                } else {
+                    !item.task.isCompleted && smartView.matches(item.task, today, zone)
+                }
+            }
+        }
         ChecklistUiState(
             isLoading = false,
             // 旧 UI 兼容字段：扁平清单项
@@ -269,6 +279,7 @@ class ChecklistViewModel @Inject constructor(
             availableTags = tags,
             currentView = view,
             lists = lists,
+            smartListCounts = smartListCounts,
             // Phase 18.4：全局手动顺序（**不按视图过滤**）—— 拖拽排序靠它保住别项的位置
             allTopLevelIds = items.map { it.task.id },
         )
@@ -393,7 +404,15 @@ class ChecklistViewModel @Inject constructor(
                     zoneId = ZoneId.systemDefault(),
                 )
                 val finalTitle = parsed.title.takeIf { it.isNotBlank() } ?: title
-                val finalDueDate = parsed.dueDate
+                // 抽屉默认落在「今天」。快速添加若没写日期，就按当前上下文归到今天，
+                // 否则新项会落进收集箱并从眼前消失；显式写了明天 / 下周仍以解析结果为准。
+                val finalDueDate = parsed.dueDate ?: if (
+                    (currentViewState.value as? ChecklistView.Smart)?.smartList == SmartList.TODAY
+                ) {
+                    com.example.personalassistant.core.utils.DateUtils.todayEndMillis()
+                } else {
+                    null
+                }
 
                 // 默认提醒：只在**有截止时间**时才算得出来提醒点
                 val reminderTime = defaults.defaultReminderMinutesBefore

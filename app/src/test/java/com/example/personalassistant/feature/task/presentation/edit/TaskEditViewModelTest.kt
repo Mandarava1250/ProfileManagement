@@ -25,6 +25,9 @@ import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCate
 import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveAllTagsWithCountUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTagsForTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.RemoveTagFromTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
@@ -192,6 +195,9 @@ class TaskEditViewModelTest {
             notificationPermissionRequester = permissionRequester,
             observeTaskCategories = ObserveTaskCategoriesUseCase(categoryRepository, FakeTaskRepository()),
             observeTaskLists = ObserveTaskListsUseCase(FakeTaskListRepository()),
+            observeAllTags = ObserveAllTagsWithCountUseCase(tagRepository),
+            observeTagsForTask = ObserveTagsForTaskUseCase(tagRepository),
+            removeTagFromTask = RemoveTagFromTaskUseCase(tagRepository),
             // Phase 34：分类的增删改
             createTaskCategory = CreateTaskCategoryUseCase(categoryRepository),
             renameTaskCategory = RenameTaskCategoryUseCase(categoryRepository),
@@ -226,6 +232,29 @@ class TaskEditViewModelTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.category)
+    }
+
+    @Test
+    fun `amount is saved and invalid amount blocks saving`() = runTest(testDispatcher) {
+        val vm = makeViewModel()
+        vm.onTitleChange("买书")
+        vm.onAmountChange("-1")
+        advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.amountError)
+        assertFalse(vm.uiState.value.canSave)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(0, upsertTaskUseCase.calls)
+
+        vm.onAmountChange("12.50")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canSave)
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, upsertTaskUseCase.calls)
+        assertEquals(12.5, upsertTaskUseCase.lastTask?.amount)
     }
 
     // ===== Phase 34：自然语言快速输入 / 步骤进度 =====

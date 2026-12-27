@@ -23,7 +23,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -42,8 +53,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -53,9 +66,11 @@ import com.example.personalassistant.navigation.BottomTab
 import com.example.personalassistant.core.ui.components.BigTitleHeader
 import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.core.ui.components.SectionLabel
+import com.example.personalassistant.core.ui.components.SectionCaption
 import com.example.personalassistant.core.ui.components.ThinDivider
 import com.example.personalassistant.core.ui.components.ThinProgressBar
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
+import com.example.personalassistant.core.ui.theme.AppRowTitle
 import com.example.personalassistant.feature.me.domain.usecase.GpaReverseResult
 import com.example.personalassistant.feature.me.presentation.MeUiState
 import com.example.personalassistant.feature.me.presentation.MeViewModel
@@ -165,87 +180,95 @@ private fun MeContent(
     onGoTimetable: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
+    var showGpaTargetDialog by remember { mutableStateOf(false) }
+    var showResumeDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
             .verticalScroll(rememberScrollState()),
     ) {
-        // ===== 档案大卡 =====
-        ProfileCard(name = accountName, avatarUri = avatarUri)
+        ProfileCard(name = accountName, avatarUri = avatarUri, accountCount = accountCount)
 
-        // ===== GPA 区块 =====
         GpaBlock(state = state, onGoTimetable = onGoTimetable)
 
-        // ===== 学业 =====
-        SectionLabel("学业")
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-            GpaTargetTextField(
-                target = state.gpaTarget,
-                scaleMax = state.gpaRule.scaleMax,
-                onTargetChange = onGpaTargetTextChange,
-            )
-            Spacer(Modifier.height(12.dp))
-            GroupEntryRow(
-                title = "GPA 规则",
-                value = "${"%.1f".format(state.gpaRule.scaleMax)} 分制",
-                onClick = onGpaRuleClick,
-            )
-            Spacer(Modifier.height(12.dp))
+        SectionCaption("学业")
+        GroupEntryRow(
+            title = "GPA 目标",
+            value = formatGpaText(state.gpaTarget),
+            icon = { MeRowIcon(Icons.Rounded.TrackChanges) },
+            onClick = { showGpaTargetDialog = true },
+        )
+        GroupEntryRow(
+            title = "GPA 规则",
+            value = "${"%.1f".format(state.gpaRule.scaleMax)} 分制",
+            icon = { MeRowIcon(Icons.Rounded.ShowChart) },
+            onClick = onGpaRuleClick,
+        )
 
-            // ===== Phase 30：加权统计 =====
-            // Phase 32 G2：只留「加权平均分」。
-            //
-            // 原来这张卡片上两个数：加权平均分 + 加权绩点。但「加权绩点」就是
-            // 「GPA」本身（两者都是 Σ(学分×绩点) / Σ学分）——并排两个一样的数，
-            // 用户会怀疑「它们为什么不一样」，而两者实际上根本就是同一个数。
-            // 而原来的口径还真的不一样（GPA 含没录成绩的课，加权统计只含录了的）——
-            // 那两个数对不上，用户无从核对。
-            WeightedStatsCard(
-                averageScore = state.weightedAverageScore,
-            )
+        SectionCaption("外观")
+        GroupEntryRow(
+            title = "主题模式",
+            value = themeModeLabel,
+            icon = { MeRowIcon(Icons.Rounded.WbSunny) },
+            onClick = onAppearanceClick,
+        )
+        GroupEntryRow(
+            title = "主题色",
+            value = primaryColorLabel,
+            icon = { MeRowIcon(Icons.Rounded.Palette) },
+            onClick = onAppearanceClick,
+        )
+        GroupEntryRow(
+            title = "背景",
+            value = backgroundLabel,
+            icon = { MeRowIcon(Icons.Rounded.MenuBook) },
+            onClick = onAppearanceClick,
+        )
 
-            // Phase 32 G7：GF 反推那一栏隐藏。
-            //
-            // 反推需要「未来纳入绩点的学分数」，而 App 里根本没有「计划修的课」这个实体。
-            // 原来的实现永远传 `futureCredits = 0.0` → 恒定返回「无未来学分」，
-            // 界面上长年挂着一个永远没有内容的卡片 —— 信息量为零，只会误导。
-            // 当前不展示。若未来要做「目标 GPA 倒推」，得先有「计划修的课」这个实体，
-            // 那时再把 [ReverseCalculateGpaUseCase] 接回来。
-        }
+        SectionCaption("数据与账户")
+        GroupEntryRow(
+            title = "记账账户",
+            value = "$accountCount 个",
+            icon = { MeRowIcon(Icons.Rounded.AccountBalanceWallet) },
+            onClick = onSettingsClick,
+        )
+        GroupEntryRow(
+            title = "备份与恢复",
+            icon = { MeRowIcon(Icons.Rounded.Security) },
+            onClick = onSettingsClick,
+        )
 
-        // ===== 外观 =====
-        SectionLabel("外观")
-        GroupEntryRow(title = "主题模式", value = themeModeLabel, onClick = onAppearanceClick)
-        ThinDivider()
-        GroupEntryRow(title = "主题色", value = primaryColorLabel, onClick = onAppearanceClick)
-        ThinDivider()
-        GroupEntryRow(title = "背景", value = backgroundLabel, onClick = onAppearanceClick)
-
-        // ===== 数据与账户 =====
-        SectionLabel("数据与账户")
-        GroupEntryRow(title = "记账账户", value = "$accountCount 个", onClick = onSettingsClick)
-        ThinDivider()
-        GroupEntryRow(title = "备份与恢复", onClick = onSettingsClick)
-
-        // ===== 关于 =====
-        SectionLabel("关于")
-        // 破坏性操作（清数据）留在设置页 —— 那边有完整的三阶段确认；
-        // 这里只做入口，不重复实现清除流程，避免两处逻辑走偏。
+        SectionCaption("关于")
         DangerEntryRow(title = "清除全部数据", onClick = onSettingsClick)
 
-        // ===== 个人陈述 =====
-        SectionLabel("个人陈述")
-        OutlinedTextField(
-            value = state.resumeText,
-            onValueChange = onResumeChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .height(160.dp),
-            placeholder = { Text("写点什么……比如目标、兴趣、特长、待办都行") },
+        SectionCaption("个人陈述")
+        StatementRow(
+            text = state.resumeText.ifBlank { "写点什么……比如目标、兴趣、特长、待办都行" },
+            isPlaceholder = state.resumeText.isBlank(),
+            onClick = { showResumeDialog = true },
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(30.dp))
+    }
+
+    if (showGpaTargetDialog) {
+        GpaTargetDialog(
+            target = state.gpaTarget,
+            scaleMax = state.gpaRule.scaleMax,
+            onConfirm = {
+                onGpaTargetTextChange(it)
+                showGpaTargetDialog = false
+            },
+            onDismiss = { showGpaTargetDialog = false },
+        )
+    }
+    if (showResumeDialog) {
+        ResumeEditDialog(
+            text = state.resumeText,
+            onChange = onResumeChange,
+            onDismiss = { showResumeDialog = false },
+        )
     }
 }
 
@@ -259,17 +282,18 @@ private fun MeContent(
 private fun ProfileCard(
     name: String,
     avatarUri: String?,
+    accountCount: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(56.dp)
                 .clip(CircleShape)
                 .background(LocalAppSurfaces.current.paper),
             contentAlignment = Alignment.Center,
@@ -280,41 +304,38 @@ private fun ProfileCard(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(56.dp)
                         .clip(CircleShape),
                 )
             } else {
                 Text(
                     text = name.take(1).ifBlank { "·" },
-                    fontSize = 22.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name.ifBlank { "未命名账户" },
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = "记账账户",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                text = "记账账户 · 共 $accountCount 个",
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(top = 3.dp),
             )
         }
     }
 }
 
 /**
- * GPA 区块：38sp 细字重大数字 + 3dp 进度条 + 底部左右两段小字。
- *
- * 数字用 FontWeight.Light 是这套方案的「大数」语言 ——
- * 34px/38px 这种尺寸下，粗体数字会糊成一团黑。
+ * GPA 区块：v3 的三格数据条（当前 GPA / 加权平均分 / 已修学分）。
  */
 @Composable
 private fun GpaBlock(
@@ -323,79 +344,79 @@ private fun GpaBlock(
     modifier: Modifier = Modifier,
 ) {
     val summary = state.gpaSummary
-    val gpa = summary?.gpa ?: 0.0
     val target = state.gpaTarget
-    val progress = if (target > 0) (gpa / target).coerceIn(0.0, 1.0) else 0.0
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = "当前 GPA",
-            fontSize = 11.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = summary?.let { "%.2f".format(it.gpa) } ?: "—",
-                fontSize = 38.sp,
-                fontWeight = FontWeight.Light,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = " / ${"%.1f".format(target)}",
-                fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
-            )
-        }
-
-        ThinProgressBar(
-            progress = progress.toFloat(),
-            modifier = Modifier.padding(top = 12.dp),
-            height = 3.dp,
-        )
-
+        HorizontalDivider(thickness = 1.dp, color = LocalAppSurfaces.current.divider)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            if (summary != null) {
-                Text(
-                    text = "已修 ${"%.1f".format(summary.totalCredits)} 学分 · ${summary.courseCount} 门",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                // Phase 32 G3：空状态给出口。
-                //
-                // 原来只是一句「在课程里填入学分和成绩」——用户看了不知道
-                // 得去哪儿填（GPA 在「我」页，而成绩在**课表**里），那段文字等于没有出口。
-                // 直接给一个能点的入口。
-                TextButton(
-                    onClick = onGoTimetable,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.me_gpa_go_record),
-                        fontSize = 11.sp,
-                    )
-                }
-            }
-            Text(
-                text = if (summary == null) {
-                    ""
-                } else {
-                    val diff = target - gpa
-                    if (diff > 0.005) "距目标还差 ${"%.2f".format(diff)}" else "已达成目标"
-                },
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            GpaStatCell(
+                label = "当前 GPA",
+                value = summary?.let { "%.2f".format(it.gpa) } ?: "—",
+                suffix = "/ ${"%.1f".format(target)}",
+                modifier = Modifier.weight(1f),
             )
+            GpaStatCell(
+                label = stringResource(R.string.me_weighted_average_score),
+                value = state.weightedAverageScore?.let { "%.2f".format(it) }
+                    ?: stringResource(R.string.me_weighted_empty),
+                modifier = Modifier.weight(1f),
+            )
+            GpaStatCell(
+                label = "已修学分",
+                value = summary?.let { "%.1f".format(it.totalCredits) } ?: "—",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = LocalAppSurfaces.current.divider)
+        if (summary == null) {
+            TextButton(
+                onClick = onGoTimetable,
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.me_gpa_go_record),
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+/** GPA 区的一格数据（滴答式三格数据条）。 */
+@Composable
+private fun GpaStatCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    suffix: String? = null,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            color = MaterialTheme.colorScheme.outline,
+        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (suffix != null) {
+                Text(
+                    text = " $suffix",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
         }
     }
 }
@@ -412,26 +433,143 @@ private fun DangerEntryRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(start = 20.dp, end = 12.dp, top = 15.dp, bottom = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = title,
+                style = AppRowTitle,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = LocalAppSurfaces.current.divider,
         )
     }
+}
+
+@Composable
+private fun MeRowIcon(icon: ImageVector) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.size(20.dp),
+    )
+}
+
+@Composable
+private fun StatementRow(
+    text: String,
+    isPlaceholder: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isPlaceholder) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = LocalAppSurfaces.current.divider,
+        )
+    }
+}
+
+@Composable
+private fun GpaTargetDialog(
+    target: Double,
+    scaleMax: Double,
+    onConfirm: (Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(target) { mutableStateOf(formatGpaText(target)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("GPA 目标") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("目标 GPA（0.0 - ${"%.1f".format(scaleMax)}）") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    text.toDoubleOrNull()?.let(onConfirm) ?: onDismiss()
+                },
+                enabled = text.toDoubleOrNull() != null,
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun ResumeEditDialog(
+    text: String,
+    onChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("个人陈述") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = onChange,
+                placeholder = { Text("写点什么……比如目标、兴趣、特长、待办都行") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        },
+    )
 }
 
 /**

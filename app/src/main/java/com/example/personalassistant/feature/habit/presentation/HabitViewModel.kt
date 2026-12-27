@@ -14,9 +14,12 @@ import com.example.personalassistant.feature.habit.domain.usecase.ObserveShowHab
 import com.example.personalassistant.feature.habit.domain.usecase.ObserveTodayHabitsUseCase
 import com.example.personalassistant.feature.habit.domain.usecase.SetShowHabitInCalendarUseCase
 import com.example.personalassistant.feature.habit.domain.usecase.UpsertHabitUseCase
+import com.example.personalassistant.feature.habit.domain.util.HabitDates
+import com.example.personalassistant.service.reminder.HabitReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +51,7 @@ class HabitViewModel @Inject constructor(
     private val upsertHabit: UpsertHabitUseCase,
     private val deleteHabit: DeleteHabitUseCase,
     private val archiveHabit: ArchiveHabitUseCase,
+    private val habitReminderScheduler: HabitReminderScheduler,
 ) : ViewModel() {
 
     // 每条流只订阅一次 —— 重复调用 useCase 会重复订阅 Room，白白多跑几次查询
@@ -59,6 +63,7 @@ class HabitViewModel @Inject constructor(
     private val showArchived = MutableStateFlow(false)
     private val editor = MutableStateFlow<HabitEditorState?>(null)
     private val message = MutableStateFlow<String?>(null)
+    private val logHabitId = MutableStateFlow<Long?>(null)
 
     /**
      * 真正用于查统计的习惯 id。
@@ -84,12 +89,16 @@ class HabitViewModel @Inject constructor(
     val uiState: StateFlow<HabitUiState> = combine(
         combine(todayHabitsFlow, allHabitsFlow) { today, all -> today to all },
         combine(effectiveSelectedId, displayYearMonth) { id, ym -> id to ym },
-        combine(showArchived, editor, message) { archived, ed, msg -> Triple(archived, ed, msg) },
+        combine(showArchived, editor, message, logHabitId) { archived, ed, msg, logId ->
+            HabitEditorDisplayState(archived, ed, msg, logId)
+        },
         combine(statsFlow, observeShowInCalendar()) { stats, inCalendar -> stats to inCalendar },
     ) { habitsPair, selectionPair, misc, displayPair ->
         val (today, all) = habitsPair
         val (selectedId, ym) = selectionPair
-        val (archivedVisible, editorState, msg) = misc
+        val archivedVisible = misc.archived
+        val editorState = misc.editor
+        val msg = misc.message
         val (stats, inCalendar) = displayPair
         HabitUiState(
             todayItems = today,
@@ -100,6 +109,7 @@ class HabitViewModel @Inject constructor(
             displayMonth = ym.monthValue,
             showArchived = archivedVisible,
             editor = editorState,
+            autoLogHabit = misc.logHabitId?.let { id -> all.firstOrNull { it.id == id } },
             showInCalendar = inCalendar,
             message = msg,
         )
@@ -116,7 +126,14 @@ class HabitViewModel @Inject constructor(
 
     /** 打卡一次（count + 1） */
     fun onCheckIn(habitId: Long) {
-        launchGuarded { checkInHabit(habitId) }
+        val shouldOpenLog = uiState.value.todayItems
+            .firstOrNull { it.habit.id == habitId }
+            ?.habit
+            ?.autoOpenLog == true
+        launchGuarded {
+            checkInHabit(habitId)
+            if (shouldOpenLog) logHabitId.value = habitId
+        }
     }
 
     /** 撤销一次打卡（count - 1，减到 0 即取消当天打卡） */
@@ -149,7 +166,10 @@ class HabitViewModel @Inject constructor(
 
     /** 打开「新建习惯」弹窗 */
     fun onStartCreate() {
-        editor.value = HabitEditorState()
+        // 每次点新建都重新取设备当前日期，App 跨天常驻时也不会沿用旧日期。
+        editor.value = HabitEditorState(
+            startDate = com.example.personalassistant.core.utils.DateUtils.todayStartMillis(),
+        )
     }
 
     /** 打开「编辑习惯」弹窗 */
@@ -162,6 +182,16 @@ class HabitViewModel @Inject constructor(
             targetCount = habit.targetCount.toString(),
             iconKey = habit.iconKey,
             color = habit.color,
+            encouragement = habit.encouragement.orEmpty(),
+            scheduleDays = habit.scheduleDays,
+            intervalDays = habit.intervalDays.toString(),
+            startDate = habit.startDate ?: HabitDates.startOfDayMillis(
+                HabitDates.toLocalDate(habit.createdAt)
+            ),
+            durationDays = habit.durationDays?.toString().orEmpty(),
+            groupName = habit.groupName.orEmpty(),
+            reminders = habit.reminders,
+            autoOpenLog = habit.autoOpenLog,
         )
     }
 
@@ -188,6 +218,19 @@ class HabitViewModel @Inject constructor(
                 message.value = "目标次数要填一个 ≥ 1 的整数"
                 return@launchGuarded
             }
+            val intervalDays = current.intervalDays.trim().toIntOrNull()
+            if (current.targetType == HabitTargetType.INTERVAL &&
+                (intervalDays == null || intervalDays < 1)
+            ) {
+                message.value = "时间间隔要填一个 ≥ 1 的整数"
+                return@launchGuarded
+            }
+            val durationText = current.durationDays.trim()
+            val durationDays = durationText.takeIf { it.isNotEmpty() }?.toIntOrNull()
+            if (durationText.isNotEmpty() && (durationDays == null || durationDays < 1)) {
+                message.value = "坚持天数要留空或填一个 ≥ 1 的整数"
+                return@launchGuarded
+            }
             val habit = Habit(
                 id = current.id,
                 name = current.name.trim(),
@@ -196,9 +239,22 @@ class HabitViewModel @Inject constructor(
                 targetType = current.targetType,
                 targetCount = targetCount,
                 unit = current.unit.trim().ifBlank { null },
+                encouragement = current.encouragement.trim().ifBlank { null },
+                scheduleDays = if (current.targetType == HabitTargetType.DAILY) {
+                    current.scheduleDays
+                } else {
+                    0
+                },
+                intervalDays = intervalDays ?: 1,
+                startDate = current.startDate,
+                durationDays = durationDays,
+                groupName = current.groupName.trim().ifBlank { null },
+                reminders = current.reminders.distinct().sorted(),
+                autoOpenLog = current.autoOpenLog,
                 isArchived = false,
             )
             upsertHabit(habit)
+            rescheduleReminders()
             editor.value = null
         }
     }
@@ -207,6 +263,8 @@ class HabitViewModel @Inject constructor(
     fun onDelete(habit: Habit) {
         launchGuarded {
             deleteHabit(habit)
+            habitReminderScheduler.cancelForHabit(habit.id)
+            rescheduleReminders()
             message.value = "已删除「${habit.name}」"
         }
     }
@@ -215,6 +273,7 @@ class HabitViewModel @Inject constructor(
     fun onToggleArchive(habit: Habit) {
         launchGuarded {
             archiveHabit(habit.id, !habit.isArchived)
+            rescheduleReminders()
             message.value = if (habit.isArchived) "已恢复「${habit.name}」" else "已归档「${habit.name}」"
         }
     }
@@ -236,6 +295,10 @@ class HabitViewModel @Inject constructor(
         message.value = null
     }
 
+    fun onDismissAutoLog() {
+        logHabitId.value = null
+    }
+
     /**
      * 统一跑一次可能抛错的操作，把异常消息显示出来。
      *
@@ -250,10 +313,24 @@ class HabitViewModel @Inject constructor(
                 }
         }
     }
+
+    private suspend fun rescheduleReminders() {
+        habitReminderScheduler.rescheduleAll(
+            observeHabits(includeArchived = true).first()
+        )
+    }
 }
 
 /** 目标类型的中文展示名 */
 internal fun HabitTargetType.displayName(): String = when (this) {
     HabitTargetType.DAILY -> "每天"
     HabitTargetType.WEEKLY -> "每周"
+    HabitTargetType.INTERVAL -> "按时间间隔"
 }
+
+private data class HabitEditorDisplayState(
+    val archived: Boolean,
+    val editor: HabitEditorState?,
+    val message: String?,
+    val logHabitId: Long?,
+)

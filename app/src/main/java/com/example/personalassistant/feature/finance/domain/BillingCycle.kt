@@ -11,7 +11,7 @@ import java.time.temporal.ChronoUnit
  *
  * ## 「月截止日」是什么
  *
- * **截止日 = 账期的分界点**。用户可在设置里选 1-28 号：
+ * **截止日 = 账期的分界点**。用户可在设置里选 1-31 号：
  *
  * ```
  * 截止日 = 1 号：   10-01 ~ 11-01      11-01 ~ 12-01
@@ -46,18 +46,21 @@ import java.time.temporal.ChronoUnit
  * - 段 `10-15 ~ 11-14` 标为 `"2026-10"`
  * - 段 `09-15 ~ 10-14` 标为 `"2026-09"`
  *
- * ## 为什么上限是 28
+ * ## 为什么还要记录替代日
  *
- * 2 月只有 28 天。29/30/31 号在 2 月不存在，`YearMonth.atDay(29)` 会抛异常。
- * 所以截止日硬性限制在 1..28。
+ * 29/30/31 号在部分月份不存在。遇到这种月份时使用用户指定的替代日；
+ * 替代日始终在 1..28，因此任何自然月都存在，不会让账期区间缺日或抛异常。
  */
 object BillingCycle {
 
     /** 截止日下限 */
     const val MIN_CUTOFF_DAY = 1
 
-    /** 截止日上限（2 月只有 28 天） */
-    const val MAX_CUTOFF_DAY = 28
+    /** 截止日上限 */
+    const val MAX_CUTOFF_DAY = 31
+
+    /** 日期不足时的替代日上限（保证每个月都存在） */
+    const val MAX_FALLBACK_DAY = 28
 
     /** 默认截止日 = 1 号（= 自然月，与本功能上线前行为一致） */
     const val DEFAULT_CUTOFF_DAY = 1
@@ -68,6 +71,21 @@ object BillingCycle {
 
     /** 把任意输入夹到合法区间 */
     fun clampCutoff(day: Int): Int = day.coerceIn(MIN_CUTOFF_DAY, MAX_CUTOFF_DAY)
+
+    /** 某个月是否不存在用户设置的截止日 */
+    fun needsFallbackDay(yearMonth: YearMonth, cutoffDay: Int): Boolean =
+        cutoffDay > yearMonth.lengthOfMonth()
+
+    /** 把截止日映射到当月实际存在的一天。 */
+    fun effectiveCutoffDay(
+        yearMonth: YearMonth,
+        cutoffDay: Int,
+        fallbackDay: Int = MAX_FALLBACK_DAY,
+    ): Int = if (needsFallbackDay(yearMonth, cutoffDay)) {
+        fallbackDay.coerceIn(MIN_CUTOFF_DAY, MAX_FALLBACK_DAY)
+    } else {
+        clampCutoff(cutoffDay)
+    }
 
     /**
      * 账期区间（左闭右开，**连续切分**）
@@ -90,8 +108,16 @@ object BillingCycle {
     }
 
     /** 段 ym 的起始日期 */
-    fun startDateOf(ym: String, policy: MonthCutoffPolicy): LocalDate =
-        YearMonth.parse(ym).atDay(policy.cutoffFor(ym))
+    fun startDateOf(ym: String, policy: MonthCutoffPolicy): LocalDate {
+        val yearMonth = YearMonth.parse(ym)
+        val cutoffDay = policy.cutoffFor(ym)
+        val actualDay = if (ym >= policy.effectiveFromYm) {
+            effectiveCutoffDay(yearMonth, cutoffDay, policy.fallbackDay)
+        } else {
+            cutoffDay
+        }
+        return yearMonth.atDay(actualDay)
+    }
 
     /** 段 ym 的结束日期（含，UI 展示用） */
     fun endDateOf(ym: String, policy: MonthCutoffPolicy): LocalDate =

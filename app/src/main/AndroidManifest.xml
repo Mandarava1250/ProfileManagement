@@ -104,6 +104,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- 习惯提醒精确闹钟接收器 -->
+        <receiver
+            android:name=".service.reminder.HabitReminderReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <!-- 任务提醒精确闹钟接收器（Phase 5）-->
         <receiver
             android:name=".feature.task.data.reminder.TaskReminderReceiver"

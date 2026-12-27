@@ -128,6 +128,10 @@ class SettingsRepository @Inject constructor(
         prefs[KEY_FINANCE_MONTH_CUTOFF_DAY] ?: DEFAULT_FINANCE_MONTH_CUTOFF_DAY
     }
 
+    override val financeMonthCutoffFallbackDay: Flow<Int> = dataStore.data.map { prefs ->
+        prefs[KEY_FINANCE_MONTH_CUTOFF_FALLBACK_DAY] ?: DEFAULT_FINANCE_MONTH_CUTOFF_FALLBACK_DAY
+    }
+
     /**
      * 新截止日从哪个 ym 开始生效（默认 "1970-01" = 一直生效）
      *
@@ -140,13 +144,16 @@ class SettingsRepository @Inject constructor(
     /**
      * 写入月截止日
      *
-     * @param day 截止日（1-28）
+     * @param day 截止日（1-31）
+     * @param fallbackDay 短月替代日（1-28）
      * @param effectiveFromYm 新规则从哪个 ym 开始生效（"yyyy-MM"）
      */
-    override suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String) {
-        require(day in 1..28) { "month cutoff day must be 1..28, got $day" }
+    override suspend fun setFinanceMonthCutoff(day: Int, effectiveFromYm: String, fallbackDay: Int) {
+        require(day in 1..31) { "month cutoff day must be 1..31, got $day" }
+        require(fallbackDay in 1..28) { "month cutoff fallback day must be 1..28, got $fallbackDay" }
         dataStore.edit { prefs ->
             prefs[KEY_FINANCE_MONTH_CUTOFF_DAY] = day
+            prefs[KEY_FINANCE_MONTH_CUTOFF_FALLBACK_DAY] = fallbackDay
             prefs[KEY_FINANCE_MONTH_CUTOFF_EFFECTIVE_FROM] = effectiveFromYm
         }
     }
@@ -160,11 +167,14 @@ class SettingsRepository @Inject constructor(
         val KEY_HOLIDAY_EVENING_HOUR = intPreferencesKey("holiday_evening_hour")
         val KEY_HOLIDAY_EVENING_MINUTE = intPreferencesKey("holiday_evening_minute")
         val KEY_FINANCE_MONTH_CUTOFF_DAY = intPreferencesKey("finance_month_cutoff_day")
+        val KEY_FINANCE_MONTH_CUTOFF_FALLBACK_DAY = intPreferencesKey("finance_month_cutoff_fallback_day")
         val KEY_FINANCE_MONTH_CUTOFF_EFFECTIVE_FROM =
             stringPreferencesKey("finance_month_cutoff_effective_from")
 
         /** 默认截止日 = 1 号（自然月，与本设置上线前行为一致） */
         const val DEFAULT_FINANCE_MONTH_CUTOFF_DAY = 1
+
+        const val DEFAULT_FINANCE_MONTH_CUTOFF_FALLBACK_DAY = 28
 
         /** 默认生效 ym = 永远早于任何真实月份 */
         const val DEFAULT_FINANCE_MONTH_CUTOFF_EFFECTIVE_FROM = "1970-01"

@@ -99,7 +99,7 @@ class CourseEditViewModel @Inject constructor(
                         availableSemesters = semesters,
                         semester = currentSem?.name ?: semesters.firstOrNull().orEmpty(),
                         availableTimeSlots = timeSlots,
-                        sessions = listOf(defaultSession(timeSlots, expanded = true)),
+                        sessions = listOf(defaultSession(timeSlots, expanded = false)),
                         colorIndex = 0,
                         // 周数选择器的上限 = 当前学期的总周数
                         totalWeeks = currentSem?.let { sem -> semesterTotalWeeks(sem) }

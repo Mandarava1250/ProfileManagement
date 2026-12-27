@@ -1,5 +1,7 @@
 package com.example.personalassistant.core.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -11,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.core.ui.theme.AppSectionTitle
+import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
 
 /**
  * 分组标题 —— Phase 26 方案的分组语言。
@@ -32,25 +36,22 @@ fun SectionLabel(
     action: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.padding(
-            start = AppSpacing.lg,
-            end = AppSpacing.lg,
-            top = AppSpacing.lg,
-            bottom = AppSpacing.xs,
-        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .background(LocalAppSurfaces.current.paper)
+            .padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AppSectionTitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (count != null) {
             Text(
                 text = count,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(start = AppSpacing.xs),
             )
         }

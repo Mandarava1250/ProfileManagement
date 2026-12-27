@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.core.notification.NotificationPermissionRequester
+import com.example.personalassistant.core.utils.AmountParser
+import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.RepeatType
 import com.example.personalassistant.feature.task.domain.model.QuickInputToken
@@ -26,6 +28,9 @@ import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskCateg
 import com.example.personalassistant.feature.task.domain.usecase.GetTaskWithSubTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskCategoriesUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTaskListsUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveAllTagsWithCountUseCase
+import com.example.personalassistant.feature.task.domain.usecase.ObserveTagsForTaskUseCase
+import com.example.personalassistant.feature.task.domain.usecase.RemoveTagFromTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.RenameTaskCategoryUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ScheduleReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpdateTaskCategoryColorUseCase
@@ -89,6 +94,9 @@ open class TaskEditViewModel @Inject constructor(
     // Phase 33：分类候选（预设 + 已用过的自定义分类）与清单列表
     private val observeTaskCategories: ObserveTaskCategoriesUseCase,
     private val observeTaskLists: ObserveTaskListsUseCase,
+    private val observeAllTags: ObserveAllTagsWithCountUseCase,
+    private val observeTagsForTask: ObserveTagsForTaskUseCase,
+    private val removeTagFromTask: RemoveTagFromTaskUseCase,
     // Phase 34：分类的增删改（分类有了自己的表，不再只是自由文本）
     private val createTaskCategory: CreateTaskCategoryUseCase,
     private val renameTaskCategory: RenameTaskCategoryUseCase,
@@ -147,6 +155,7 @@ open class TaskEditViewModel @Inject constructor(
      * 现在改成「从原任务 `copy` 出新值，只覆盖 UI 真正编辑的字段」。
      */
     private var loadedTask: Task? = null
+    private var loadedTagIds: Set<Long> = emptySet()
 
     init {
         // Phase 33：分类候选 —— 内置预设 + 已经在任务里用过的自定义分类。
@@ -175,6 +184,20 @@ open class TaskEditViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            observeAllTags().collect { tags ->
+                _uiState.update { it.copy(availableTags = tags) }
+            }
+        }
+        if (!isNew) {
+            viewModelScope.launch {
+                observeTagsForTask(taskId).collect { tags ->
+                    val ids = tags.map { tag -> tag.id }.toSet()
+                    loadedTagIds = ids
+                    _uiState.update { it.copy(selectedTagIds = ids) }
+                }
+            }
+        }
+        viewModelScope.launch {
             reminderPreferencesRepository.observeRecentOffsets().collect { offsets ->
                 _uiState.update { it.copy(recentReminderOffsets = offsets) }
             }
@@ -197,6 +220,9 @@ open class TaskEditViewModel @Inject constructor(
                         isLoading = false,
                         title = result.task.title,
                         description = result.task.description.orEmpty(),
+                        amountText = result.task.amount?.let { value ->
+                            java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+                        }.orEmpty(),
                         priority = result.task.priority,
                         dueDate = result.task.dueDate,
                         subTasks = result.subTasks,
@@ -271,6 +297,24 @@ open class TaskEditViewModel @Inject constructor(
 
     fun onDescriptionChange(value: String) {
         _uiState.update { it.copy(description = value) }
+    }
+
+    fun onAmountChange(value: String) {
+        val error = when {
+            value.isBlank() -> null
+            AmountParser.parse(value) == null -> "请输入有效金额"
+            else -> null
+        }
+        _uiState.update { it.copy(amountText = value, amountError = error) }
+    }
+
+    fun toggleTag(tag: Tag) {
+        _uiState.update { state ->
+            val selected = state.selectedTagIds
+            state.copy(
+                selectedTagIds = if (tag.id in selected) selected - tag.id else selected + tag.id,
+            )
+        }
     }
 
     // ===== 优先级 =====
@@ -628,12 +672,14 @@ open class TaskEditViewModel @Inject constructor(
             _uiState.update { it.copy(titleError = "标题不能为空") }
             return
         }
+        if (state.amountError != null) return
         viewModelScope.launch {
             try {
                 val (repeatType, customDays) = RepeatRule.toRepeatType(state.repeatRule)
                 // Phase 34：标题里的日期 / 标签 / 清单在保存时拆出来 ——
                 // 「买牛奶 明天 #Work」存成 标题「买牛奶」+ 截止明天 + 标签 Work
                 val parsed = state.parsedInput
+                val amount = state.amountText.takeIf { it.isNotBlank() }?.let(AmountParser::parse)
                 val finalTitle = parsed.title.takeIf { it.isNotBlank() } ?: state.title.trim()
                 // Phase 34：标题里的 `~清单` 优先于表单里选的清单
                 // （与清单页 addItem 同一口径：`~` 是显式意图，表单里那个是默认）
@@ -654,6 +700,7 @@ open class TaskEditViewModel @Inject constructor(
                 val task = if (base != null) {
                     base.copy(
                         title = finalTitle,
+                        amount = amount,
                         description = state.description.takeIf { it.isNotBlank() },
                         priority = state.priority,
                         dueDate = state.dueDate,
@@ -688,6 +735,7 @@ open class TaskEditViewModel @Inject constructor(
                     Task(
                         id = 0L,
                         title = finalTitle,
+                        amount = amount,
                         description = state.description.takeIf { it.isNotBlank() },
                         priority = state.priority,
                         dueDate = state.dueDate,
@@ -722,6 +770,14 @@ open class TaskEditViewModel @Inject constructor(
                 // （同名标签复用已有的，没有就新建 —— 与清单页 attachTagByName 同一口径）
                 parsed.tagTokens.forEach { token ->
                     attachTagByName(newRowId, token.name)
+                }
+                val currentTagIds = if (isNew) emptySet() else loadedTagIds
+                val desiredTagIds = state.selectedTagIds
+                (currentTagIds - desiredTagIds).forEach { tagId ->
+                    runCatching { removeTagFromTask(newRowId, tagId) }
+                }
+                (desiredTagIds - currentTagIds).forEach { tagId ->
+                    runCatching { addTagToTask(newRowId, tagId) }
                 }
                 val savedTask = task.copy(id = newRowId)
                 // Phase 5b：按 reminder + 权限分三路调度

@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.presentation.edit.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSpacing
+import com.example.personalassistant.core.ui.theme.AppSectionTitle
 
 /**
  * Phase 34: TickTick-style borderless text field (used for the title and description).
@@ -42,7 +45,9 @@ fun TaskPlainTextField(
         textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { inner ->
-            Column {
+            // 占位文字和输入内容必须叠在同一行：空态时看到「要做什么？」；
+            // 输入第一个字符后，输入文字直接占据占位文字的位置，避免上下跳动。
+            Box {
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
@@ -69,19 +74,19 @@ fun TaskSectionTitle(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.padding(horizontal = AppSpacing.lg),
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AppSectionTitle,
+            color = MaterialTheme.colorScheme.outline,
         )
         if (trailing != null) {
             Spacer(Modifier.width(AppSpacing.xs))
             Text(
                 text = trailing,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.outline,
             )
         }
     }
