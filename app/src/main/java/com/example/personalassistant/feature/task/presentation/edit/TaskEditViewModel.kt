@@ -1,10 +1,13 @@
 package com.example.personalassistant.feature.task.presentation.edit
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.core.notification.NotificationPermissionRequester
+import com.example.personalassistant.core.storage.StoredAttachment
+import com.example.personalassistant.core.storage.TaskAttachmentManager
 import com.example.personalassistant.core.utils.AmountParser
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
@@ -13,11 +16,15 @@ import com.example.personalassistant.feature.task.domain.model.QuickInputToken
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskList
+import com.example.personalassistant.feature.task.domain.model.TaskFormSnapshot
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.feature.task.domain.model.TaskReminderRule
+import com.example.personalassistant.feature.task.domain.model.TaskTemplate
 import com.example.personalassistant.feature.task.domain.model.parseQuickInput
 import com.example.personalassistant.feature.task.domain.model.removeTokenRange
 import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskDraftRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskTemplateRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.AddTagToTaskUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
@@ -44,14 +51,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import java.util.UUID
 
 /** 一小时的毫秒数 —— 设开始时间时自动补一个默认时长（Phase 33） */
 private const val ONE_HOUR_MILLIS = 60L * 60L * 1000L
+private const val MAX_TASK_ATTACHMENTS = 10
 
 /**
  * 任务编辑页 ViewModel
@@ -107,6 +118,9 @@ open class TaskEditViewModel @Inject constructor(
     private val addTagToTask: AddTagToTaskUseCase,
     // Phase 34：标题里的 ~清单 在保存时落到那个清单
     private val createTaskList: CreateTaskListUseCase,
+    private val draftRepository: TaskDraftRepository,
+    private val templateRepository: TaskTemplateRepository,
+    private val attachmentStore: TaskAttachmentManager,
 ) : ViewModel() {
 
     private val taskId: Long = savedStateHandle.get<Long>(Screen.EditTask.ARG_TASK_ID) ?: -1L
@@ -115,9 +129,10 @@ open class TaskEditViewModel @Inject constructor(
 
     /** 从日历新建时预填当前选中日；只生效一次，不改后续用户选择。 */
     fun setInitialNewTaskDate(millis: Long) {
-        if (!isNew || initialNewTaskDateConsumed) return
+        // 已恢复的草稿优先于路由默认日期，避免从日历打开时覆盖用户上次填写。
+        if (!isNew || initialNewTaskDateConsumed || lastSavedDraft != null) return
         initialNewTaskDateConsumed = true
-        _uiState.update { it.copy(dueDate = millis) }
+        updateEditorState { it.copy(dueDate = millis) }
     }
 
     /**
@@ -125,8 +140,35 @@ open class TaskEditViewModel @Inject constructor(
      * - 生产代码（HiltViewModel）行为不变：UI 仍只通过 [uiState] 读
      * - Fake 子类在 init { _uiState.value = ... } 直接覆盖
      */
-    protected val _uiState = MutableStateFlow(TaskEditUiState(isNew = isNew))
+    private var draftPersistenceEnabled = false
+    private var lastSavedDraft: TaskFormSnapshot? = null
+    private var attachmentImportJob: Job? = null
+
+    /** 新建步骤的临时负 id 计数器；必须早于 init 块初始化。 */
+    private var nextTempSubTaskId = -1L
+
+    protected val _uiState = MutableStateFlow(
+        TaskEditUiState(
+            isNew = isNew,
+            templates = templateRepository.loadAll(),
+        ),
+    )
     val uiState: StateFlow<TaskEditUiState> = _uiState.asStateFlow()
+
+    /** 表单状态统一出口：新建模式下立即同步写入草稿，避免退出页面时最后修改丢失。 */
+    private fun updateEditorState(transform: (TaskEditUiState) -> TaskEditUiState) {
+        val current = _uiState.value
+        val next = transform(current)
+        if (next == current) return
+        _uiState.value = next
+        if (draftPersistenceEnabled && isNew && !next.isSaved) {
+            val snapshot = next.toFormSnapshot()
+            if (snapshot != lastSavedDraft) {
+                draftRepository.saveDraft(snapshot)
+                lastSavedDraft = snapshot
+            }
+        }
+    }
 
     /**
      * Phase 5b：保存成功但 reminder 待权限审批时，暂存要调度的 task。
@@ -162,7 +204,7 @@ open class TaskEditViewModel @Inject constructor(
         // 之前 categoryChips 是个永远没人赋值的死字段（只有 4 个写死预设）。
         viewModelScope.launch {
             observeTaskCategories().collect { categories ->
-                _uiState.update { state ->
+                updateEditorState { state ->
                     // 用户刚新建的分类在任务落库前还不在数据库里 ——
                     // 收集器一 emit 就会把它从候选里冲掉，所以把「当前选中的」那个保回来。
                     val selected = state.category
@@ -180,12 +222,21 @@ open class TaskEditViewModel @Inject constructor(
         // Phase 33：清单列表 —— 新建任务页要能选归属清单
         viewModelScope.launch {
             observeTaskLists().collect { lists ->
-                _uiState.update { it.copy(taskLists = lists.map { entry -> entry.list }) }
+                updateEditorState { it.copy(taskLists = lists.map { entry -> entry.list }) }
             }
         }
         viewModelScope.launch {
             observeAllTags().collect { tags ->
-                _uiState.update { it.copy(availableTags = tags) }
+                updateEditorState { state ->
+                    state.copy(
+                        availableTags = tags,
+                        selectedTagIds = if (state.isNew && tags.isNotEmpty()) {
+                            state.selectedTagIds.filter { id -> tags.any { it.id == id } }.toSet()
+                        } else {
+                            state.selectedTagIds
+                        },
+                    )
+                }
             }
         }
         if (!isNew) {
@@ -193,29 +244,37 @@ open class TaskEditViewModel @Inject constructor(
                 observeTagsForTask(taskId).collect { tags ->
                     val ids = tags.map { tag -> tag.id }.toSet()
                     loadedTagIds = ids
-                    _uiState.update { it.copy(selectedTagIds = ids) }
+                    updateEditorState { it.copy(selectedTagIds = ids) }
                 }
             }
         }
         viewModelScope.launch {
             reminderPreferencesRepository.observeRecentOffsets().collect { offsets ->
-                _uiState.update { it.copy(recentReminderOffsets = offsets) }
+                updateEditorState { it.copy(recentReminderOffsets = offsets) }
             }
         }
         if (isNew) {
-            _uiState.update { it.copy(isLoading = false) }
+            val draft = draftRepository.loadDraft()
+            if (draft != null && draft != TaskFormSnapshot()) {
+                _uiState.value = _uiState.value.restoreSnapshot(draft, parentTaskId = null)
+                lastSavedDraft = draft
+                nextTempSubTaskId = -(draft.subTasks.size + 1).toLong()
+            } else {
+                updateEditorState { it.copy(isLoading = false) }
+            }
+            draftPersistenceEnabled = true
         } else {
             viewModelScope.launch {
                 val result = getTaskWithSubTasks(taskId)
                 if (result == null) {
-                    _uiState.update {
+                    updateEditorState {
                         it.copy(isLoading = false, errorMessage = "任务不存在")
                     }
                     return@launch
                 }
                 // Phase 31：记住原任务，save() 时从它 copy（保住 UI 不编辑的字段）
                 loadedTask = result.task
-                _uiState.update {
+                updateEditorState {
                     it.copy(
                         isLoading = false,
                         title = result.task.title,
@@ -256,6 +315,7 @@ open class TaskEditViewModel @Inject constructor(
                         startAt = result.task.startAt,
                         endAt = result.task.endAt,
                         hasCustomEndTime = result.task.hasCustomEndTime,
+                        attachments = result.task.attachments,
                     )
                 }
             }
@@ -271,7 +331,7 @@ open class TaskEditViewModel @Inject constructor(
             today = LocalDate.now(),
             zoneId = ZoneId.systemDefault(),
         )
-        _uiState.update { state ->
+        updateEditorState { state ->
             state.copy(
                 title = value,
                 titleError = if (value.isBlank()) "标题不能为空" else null,
@@ -296,7 +356,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun onDescriptionChange(value: String) {
-        _uiState.update { it.copy(description = value) }
+        updateEditorState { it.copy(description = value) }
     }
 
     fun onAmountChange(value: String) {
@@ -305,11 +365,11 @@ open class TaskEditViewModel @Inject constructor(
             AmountParser.parse(value) == null -> "请输入有效金额"
             else -> null
         }
-        _uiState.update { it.copy(amountText = value, amountError = error) }
+        updateEditorState { it.copy(amountText = value, amountError = error) }
     }
 
     fun toggleTag(tag: Tag) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val selected = state.selectedTagIds
             state.copy(
                 selectedTagIds = if (tag.id in selected) selected - tag.id else selected + tag.id,
@@ -320,17 +380,17 @@ open class TaskEditViewModel @Inject constructor(
     // ===== 优先级 =====
 
     fun onPriorityChange(priority: TaskPriority) {
-        _uiState.update { it.copy(priority = priority) }
+        updateEditorState { it.copy(priority = priority) }
     }
 
     // ===== 截止日期 =====
 
     fun toggleDatePicker() {
-        _uiState.update { it.copy(showDatePicker = !it.showDatePicker) }
+        updateEditorState { it.copy(showDatePicker = !it.showDatePicker) }
     }
 
     fun onDateSelected(dateMillis: Long?) {
-        _uiState.update { it.copy(dueDate = dateMillis, showDatePicker = false) }
+        updateEditorState { it.copy(dueDate = dateMillis, showDatePicker = false) }
     }
 
     fun onScheduleSelected(
@@ -339,7 +399,7 @@ open class TaskEditViewModel @Inject constructor(
         end: Long?,
         hasCustomEndTime: Boolean,
     ) {
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 dueDate = due,
                 startAt = start,
@@ -354,7 +414,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun clearDueDate() {
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 dueDate = null,
                 startAt = null,
@@ -367,7 +427,7 @@ open class TaskEditViewModel @Inject constructor(
     // ===== 分类 =====
 
     fun onCategoryChange(categoryName: String?) {
-        _uiState.update { it.copy(category = categoryName, showCategorySheet = false) }
+        updateEditorState { it.copy(category = categoryName, showCategorySheet = false) }
     }
 
     /**
@@ -385,10 +445,10 @@ open class TaskEditViewModel @Inject constructor(
         viewModelScope.launch {
             val created = createTaskCategory(trimmed, TaskCategory.CUSTOM_COLOR_HEX)
             if (created == null) {
-                _uiState.update { it.copy(errorMessage = "已存在同名分类：$trimmed") }
+                updateEditorState { it.copy(errorMessage = "已存在同名分类：$trimmed") }
                 return@launch
             }
-            _uiState.update { state ->
+            updateEditorState { state ->
                 state.copy(
                     category = created.name,
                     showCategorySheet = false,
@@ -408,11 +468,11 @@ open class TaskEditViewModel @Inject constructor(
             val oldName = _uiState.value.categoryChips.firstOrNull { it.id == id }?.name
             val renamed = renameTaskCategory(id, newName)
             if (renamed == null) {
-                _uiState.update { it.copy(errorMessage = "已存在同名分类：${newName.trim()}") }
+                updateEditorState { it.copy(errorMessage = "已存在同名分类：${newName.trim()}") }
                 return@launch
             }
             // 分类名改了 → 数据层已同步改掉 tasks.category；这里把 UI 上选中的名字也换掉
-            _uiState.update { state ->
+            updateEditorState { state ->
                 state.copy(
                     category = if (state.category == oldName) renamed.name else state.category,
                 )
@@ -425,7 +485,7 @@ open class TaskEditViewModel @Inject constructor(
         viewModelScope.launch {
             val deleted = deleteTaskCategory(id)
             if (!deleted) {
-                _uiState.update { it.copy(errorMessage = "内置分类不可删除") }
+                updateEditorState { it.copy(errorMessage = "内置分类不可删除") }
             }
         }
     }
@@ -438,17 +498,17 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun toggleCategorySheet() {
-        _uiState.update { it.copy(showCategorySheet = !it.showCategorySheet) }
+        updateEditorState { it.copy(showCategorySheet = !it.showCategorySheet) }
     }
 
     /** Phase 34：打开分类管理 sheet。 */
     fun showCategoryManageSheet() {
-        _uiState.update { it.copy(showCategoryManageSheet = true, showCategorySheet = false) }
+        updateEditorState { it.copy(showCategoryManageSheet = true, showCategorySheet = false) }
     }
 
     /** Phase 34：关闭分类管理 sheet。 */
     fun dismissCategoryManageSheet() {
-        _uiState.update { it.copy(showCategoryManageSheet = false) }
+        updateEditorState { it.copy(showCategoryManageSheet = false) }
     }
 
     /**
@@ -460,7 +520,7 @@ open class TaskEditViewModel @Inject constructor(
         viewModelScope.launch {
             val created = createTaskCategory(name, colorHex)
             if (created == null) {
-                _uiState.update { it.copy(errorMessage = "已存在同名分类：${name.trim()}") }
+                updateEditorState { it.copy(errorMessage = "已存在同名分类：${name.trim()}") }
             }
         }
     }
@@ -468,21 +528,21 @@ open class TaskEditViewModel @Inject constructor(
     // ===== 所属清单（Phase 33）=====
 
     fun toggleListPicker() {
-        _uiState.update { it.copy(showListPicker = !it.showListPicker) }
+        updateEditorState { it.copy(showListPicker = !it.showListPicker) }
     }
 
     fun onListChange(listId: Long) {
-        _uiState.update { it.copy(listId = listId, showListPicker = false) }
+        updateEditorState { it.copy(listId = listId, showListPicker = false) }
     }
 
     // ===== 日程时段（Phase 33：吸收原「新建事件」的能力）=====
 
     fun toggleStartPicker() {
-        _uiState.update { it.copy(showStartPicker = !it.showStartPicker) }
+        updateEditorState { it.copy(showStartPicker = !it.showStartPicker) }
     }
 
     fun toggleEndPicker() {
-        _uiState.update { it.copy(showEndPicker = !it.showEndPicker) }
+        updateEditorState { it.copy(showEndPicker = !it.showEndPicker) }
     }
 
     /**
@@ -492,7 +552,7 @@ open class TaskEditViewModel @Inject constructor(
      * 只填一半的话日历上不占时段（跟日历侧 `SetTaskTimeRangeUseCase` 同一口径）。
      */
     fun onStartAtChange(millis: Long?) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val start = millis
             val end = when {
                 start == null -> null
@@ -504,7 +564,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun onEndAtChange(millis: Long?) {
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 endAt = millis,
                 hasCustomEndTime = millis != null && millis != it.startAt,
@@ -515,23 +575,23 @@ open class TaskEditViewModel @Inject constructor(
 
     /** 清除时段 → 退回普通待办 */
     fun clearTimeRange() {
-        _uiState.update { it.copy(startAt = null, endAt = null, hasCustomEndTime = false) }
+        updateEditorState { it.copy(startAt = null, endAt = null, hasCustomEndTime = false) }
     }
 
     // ===== 重复规则 =====
 
     fun onRepeatRuleChange(rule: RepeatRule) {
-        _uiState.update { it.copy(repeatRule = rule, showRepeatRuleSheet = false) }
+        updateEditorState { it.copy(repeatRule = rule, showRepeatRuleSheet = false) }
     }
 
     fun toggleRepeatRuleSheet() {
-        _uiState.update { it.copy(showRepeatRuleSheet = !it.showRepeatRuleSheet) }
+        updateEditorState { it.copy(showRepeatRuleSheet = !it.showRepeatRuleSheet) }
     }
 
     // ===== 提醒 =====
 
     fun onReminderChange(millis: Long?) {
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 reminderTime = millis,
                 reminderOffsetMinutes = if (millis == null) it.reminderOffsetMinutes else null,
@@ -560,7 +620,7 @@ open class TaskEditViewModel @Inject constructor(
             Triple(it.timeMillis, it.offsetMinutes, it.atEnd)
         }
         val first = selected.firstOrNull()
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 reminderRules = selected,
                 reminderTime = first?.timeMillis,
@@ -577,7 +637,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun clearReminder() {
-        _uiState.update {
+        updateEditorState {
             it.copy(
                 reminderTime = null,
                 reminderOffsetMinutes = null,
@@ -589,7 +649,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun toggleReminderPicker() {
-        _uiState.update { it.copy(showReminderPicker = !it.showReminderPicker) }
+        updateEditorState { it.copy(showReminderPicker = !it.showReminderPicker) }
     }
 
     // ===== Phase 8 Sub-step 8：节假日策略 =====
@@ -601,13 +661,13 @@ open class TaskEditViewModel @Inject constructor(
      * UI 应当禁用控件,这里仍允许设置值,但不会影响实际行为。
      */
     fun onHolidayStrategyChange(strategy: HolidayStrategy) {
-        _uiState.update { it.copy(holidayStrategy = strategy) }
+        updateEditorState { it.copy(holidayStrategy = strategy) }
     }
 
     // ===== 子清单 =====
 
     fun onNewSubTaskInputChange(value: String) {
-        _uiState.update { it.copy(newSubTaskInput = value) }
+        updateEditorState { it.copy(newSubTaskInput = value) }
     }
 
     fun addSubTask() {
@@ -624,7 +684,7 @@ open class TaskEditViewModel @Inject constructor(
             title = title,
             manualOrder = _uiState.value.subTasks.size.toLong(),
         )
-        _uiState.update {
+        updateEditorState {
             val withNew = it.copy(
                 subTasks = it.subTasks + item,
                 newSubTaskInput = "",
@@ -634,7 +694,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun toggleSubTaskComplete(id: Long) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val toggled = state.copy(
                 subTasks = state.subTasks.map { item ->
                     if (item.id == id) item.copy(isCompleted = !item.isCompleted) else item
@@ -645,7 +705,7 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun deleteSubTask(id: Long) {
-        _uiState.update { state ->
+        updateEditorState { state ->
             val without = state.copy(subTasks = state.subTasks.filter { it.id != id })
             without.copy(subTaskProgress = progressOf(without.subTasks))
         }
@@ -657,19 +717,222 @@ open class TaskEditViewModel @Inject constructor(
         completed = subTasks.count { it.isCompleted },
     )
 
-    /**
-     * Phase 34：新建步骤的临时负 id 计数器（从 -1 往下走）。
-     *
-     * 负 id 保证不会与数据库里的真实 id（正数）撞上。
-     */
-    private var nextTempSubTaskId = -1L
+    // ===== 草稿 / 模板 / 附件 =====
+
+    /** 清空新建任务的全部输入，并同步删除草稿及其附件。 */
+    fun clearEdit() {
+        if (!isNew) return
+        val current = _uiState.value
+        val restoredDynamicFields = TaskEditUiState(
+            isNew = true,
+            isLoading = false,
+            categoryChips = current.categoryChips,
+            taskLists = current.taskLists,
+            availableTags = current.availableTags,
+            recentReminderOffsets = current.recentReminderOffsets,
+            templates = current.templates,
+        )
+        draftRepository.clearDraft()
+        attachmentImportJob?.cancel()
+        attachmentImportJob = null
+        lastSavedDraft = restoredDynamicFields.toFormSnapshot()
+        _uiState.value = restoredDynamicFields
+        nextTempSubTaskId = -1L
+        if (current.attachments.isNotEmpty()) {
+            viewModelScope.launch { attachmentStore.deleteAll(current.attachments) }
+        }
+    }
+
+    /** 按设置页勾选的字段保存模板；附件会复制为模板专属文件。 */
+    fun saveAsTemplate(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            updateEditorState { it.copy(errorMessage = "模板名称不能为空") }
+            return
+        }
+        val fields = templateRepository.loadTemplateFields()
+        val snapshot = _uiState.value.toFormSnapshot()
+        updateEditorState { it.copy(isImportingAttachments = true) }
+        viewModelScope.launch {
+            var copiedAttachments = emptyList<StoredAttachment>()
+            var committed = false
+            try {
+                if (fields.attachments && snapshot.attachments.isNotEmpty()) {
+                    val copied = attachmentStore.copyStored(snapshot.attachments)
+                    copiedAttachments = copied.stored
+                    if (copied.failedCount > 0) {
+                        attachmentStore.deleteAll(copiedAttachments)
+                        updateEditorState {
+                            it.copy(
+                                isImportingAttachments = false,
+                                errorMessage = "模板附件复制失败，请重试",
+                            )
+                        }
+                        return@launch
+                    }
+                }
+                val existing = templateRepository.loadAll()
+                    .firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+                val now = System.currentTimeMillis()
+                val template = TaskTemplate(
+                    id = UUID.randomUUID().toString(),
+                    name = trimmed,
+                    content = snapshot.filterForTemplate(fields).copy(attachments = copiedAttachments),
+                    createdAt = now,
+                    updatedAt = now,
+                    fields = fields,
+                )
+                val templates = templateRepository.save(template)
+                committed = true
+                if (existing != null) {
+                    val stillUsed = templates
+                        .flatMap { it.content.attachments }
+                        .map { it.uri }
+                        .toSet()
+                    attachmentStore.deleteAll(
+                        existing.content.attachments.filterNot { it.uri in stillUsed },
+                    )
+                }
+                updateEditorState {
+                    it.copy(templates = templates, isImportingAttachments = false)
+                }
+            } catch (e: CancellationException) {
+                if (!committed) attachmentStore.deleteAll(copiedAttachments)
+                throw e
+            } catch (_: Exception) {
+                if (!committed && copiedAttachments.isNotEmpty()) attachmentStore.deleteAll(copiedAttachments)
+                updateEditorState {
+                    it.copy(
+                        isImportingAttachments = false,
+                        errorMessage = "保存模板失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun applyTemplate(templateId: String) {
+        val template = _uiState.value.templates.firstOrNull { it.id == templateId } ?: return
+        val currentAttachments = _uiState.value.attachments
+        updateEditorState { it.copy(isImportingAttachments = true) }
+        viewModelScope.launch {
+            var copiedAttachments = emptyList<StoredAttachment>()
+            var committed = false
+            try {
+                if (template.fields.attachments) {
+                    val copied = attachmentStore.copyStored(template.content.attachments)
+                    copiedAttachments = copied.stored
+                    if (copied.failedCount > 0) {
+                        attachmentStore.deleteAll(copiedAttachments)
+                        updateEditorState {
+                            it.copy(
+                                isImportingAttachments = false,
+                                errorMessage = "模板附件复制失败，请重试",
+                            )
+                        }
+                        return@launch
+                    }
+                }
+                updateEditorState { current ->
+                    val restored = current.applyTemplateContent(template, copiedAttachments)
+                    restored.copy(
+                        selectedTagIds = restored.selectedTagIds.filter { id ->
+                            current.availableTags.any { it.id == id }
+                        }.toSet(),
+                        category = restored.category?.takeIf { name ->
+                            current.categoryChips.any { it.name == name }
+                        },
+                        listId = restored.listId?.takeIf { id ->
+                            current.taskLists.any { it.id == id }
+                        } ?: current.listId ?: TaskList.INBOX_ID,
+                        isImportingAttachments = false,
+                    )
+                }
+                committed = true
+                nextTempSubTaskId = -(_uiState.value.subTasks.size + 1).toLong()
+                if (template.fields.attachments && isNew && currentAttachments.isNotEmpty()) {
+                    attachmentStore.deleteAll(currentAttachments)
+                }
+            } catch (e: CancellationException) {
+                if (!committed) attachmentStore.deleteAll(copiedAttachments)
+                throw e
+            } catch (_: Exception) {
+                if (!committed && copiedAttachments.isNotEmpty()) attachmentStore.deleteAll(copiedAttachments)
+                updateEditorState {
+                    it.copy(
+                        isImportingAttachments = false,
+                        errorMessage = "套用模板失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteTemplate(templateId: String) {
+        val template = _uiState.value.templates.firstOrNull { it.id == templateId }
+        val templates = templateRepository.delete(templateId)
+        updateEditorState { it.copy(templates = templates) }
+        template?.content?.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
+            viewModelScope.launch { attachmentStore.deleteAll(attachments) }
+        }
+    }
+
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val remaining = MAX_TASK_ATTACHMENTS - _uiState.value.attachments.size
+        if (remaining <= 0) {
+            updateEditorState { it.copy(errorMessage = "最多添加 $MAX_TASK_ATTACHMENTS 个附件") }
+            return
+        }
+        updateEditorState { it.copy(isImportingAttachments = true) }
+        attachmentImportJob?.cancel()
+        attachmentImportJob = viewModelScope.launch {
+            try {
+                val result = attachmentStore.copyAll(uris)
+                val accepted = result.stored.take(remaining)
+                val overflow = result.stored.drop(remaining)
+                if (overflow.isNotEmpty()) attachmentStore.deleteAll(overflow)
+                val rejected = result.failedCount + (if (overflow.isEmpty()) 0 else 1)
+                updateEditorState { state ->
+                    state.copy(
+                        attachments = state.attachments + accepted,
+                        isImportingAttachments = false,
+                        errorMessage = when {
+                            overflow.isNotEmpty() -> "最多添加 $MAX_TASK_ATTACHMENTS 个附件，其余未加入"
+                            rejected > 0 -> "有 $rejected 个附件复制失败"
+                            else -> state.errorMessage
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                updateEditorState {
+                    it.copy(
+                        isImportingAttachments = false,
+                        errorMessage = "附件复制失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeAttachment(uri: String) {
+        val removed = _uiState.value.attachments.firstOrNull { it.uri == uri } ?: return
+        updateEditorState { state ->
+            state.copy(attachments = state.attachments.filterNot { it.uri == uri })
+        }
+        if (isNew) {
+            viewModelScope.launch { attachmentStore.delete(removed.uri) }
+        }
+    }
 
     // ===== 保存 / 删除 =====
 
     fun save() {
         val state = _uiState.value
         if (state.title.isBlank()) {
-            _uiState.update { it.copy(titleError = "标题不能为空") }
+            updateEditorState { it.copy(titleError = "标题不能为空") }
             return
         }
         if (state.amountError != null) return
@@ -728,6 +991,7 @@ open class TaskEditViewModel @Inject constructor(
                         startAt = if (hasRange) state.startAt else null,
                         endAt = if (hasRange) state.endAt else null,
                         hasCustomEndTime = if (hasRange) state.hasCustomEndTime else false,
+                        attachments = state.attachments,
                         // updatedAt 刷新（内容确实变了）；createdAt **保持原值**
                         updatedAt = System.currentTimeMillis(),
                     )
@@ -763,6 +1027,7 @@ open class TaskEditViewModel @Inject constructor(
                         startAt = if (hasRange) state.startAt else null,
                         endAt = if (hasRange) state.endAt else null,
                         hasCustomEndTime = if (hasRange) state.hasCustomEndTime else false,
+                        attachments = state.attachments,
                     )
                 }
         val newRowId = upsertTask(task, state.subTasks)
@@ -780,16 +1045,25 @@ open class TaskEditViewModel @Inject constructor(
                     runCatching { addTagToTask(newRowId, tagId) }
                 }
                 val savedTask = task.copy(id = newRowId)
+                if (isNew) {
+                    draftRepository.clearDraft()
+                    draftPersistenceEnabled = false
+                } else {
+                    val keptUris = state.attachments.map { it.uri }.toSet()
+                    val removed = loadedTask?.attachments.orEmpty()
+                        .filterNot { it.uri in keptUris }
+                    if (removed.isNotEmpty()) attachmentStore.deleteAll(removed)
+                }
                 // Phase 5b：按 reminder + 权限分三路调度
                 // 等权限结果落定后再关页；否则 launcher 所在页面先消失，
                 // 系统权限框返回时会把整个任务流带回桌面。
                 if (handleReminderAfterSave(savedTask)) {
-                    _uiState.update { it.copy(isSaved = true) }
+                    updateEditorState { it.copy(isSaved = true) }
                 }
             } catch (e: IllegalArgumentException) {
-                _uiState.update { it.copy(titleError = e.message ?: "保存失败") }
+                updateEditorState { it.copy(titleError = e.message ?: "保存失败") }
             } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "保存失败") }
+                updateEditorState { it.copy(errorMessage = e.message ?: "保存失败") }
             }
         }
     }
@@ -813,7 +1087,7 @@ open class TaskEditViewModel @Inject constructor(
             return true
         }
         pendingReminderTask = task
-        _uiState.update {
+        updateEditorState {
             it.copy(shouldRequestNotificationPermission = true)
         }
         return false
@@ -864,15 +1138,15 @@ open class TaskEditViewModel @Inject constructor(
                 val task = Task(id = taskId, title = _uiState.value.title)
                 deleteTask(task)
                 cancelReminder(taskId)
-                _uiState.update { it.copy(isSaved = true) }
+                updateEditorState { it.copy(isSaved = true) }
             } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "删除失败") }
+                updateEditorState { it.copy(errorMessage = e.message ?: "删除失败") }
             }
         }
     }
 
     fun clearError() {
-        _uiState.update { it.copy(errorMessage = null) }
+        updateEditorState { it.copy(errorMessage = null) }
     }
 
     // ===== Phase 5b：通知权限申请 =====
@@ -884,7 +1158,7 @@ open class TaskEditViewModel @Inject constructor(
      * Phase 5b: 改为 open 让 Compose UI 测试可以 override 加计数。
      */
     open fun consumeShouldRequestNotificationPermission() {
-        _uiState.update { it.copy(shouldRequestNotificationPermission = false) }
+        updateEditorState { it.copy(shouldRequestNotificationPermission = false) }
     }
 
     /**
@@ -905,10 +1179,10 @@ open class TaskEditViewModel @Inject constructor(
         if (granted) {
             viewModelScope.launch {
                 scheduleReminder(task)
-                _uiState.update { it.copy(isSaved = true) }
+                updateEditorState { it.copy(isSaved = true) }
             }
         } else {
-            _uiState.update {
+            updateEditorState {
                 it.copy(
                     errorMessage = "已保存任务，但通知权限未开启，将不会响铃",
                     isSaved = true,

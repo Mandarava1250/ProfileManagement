@@ -1,6 +1,7 @@
 package com.example.personalassistant.core.backup.files
 
 import com.example.personalassistant.core.backup.model.BackupPayload
+import com.example.personalassistant.core.storage.StoredAttachmentCodec
 import java.io.File
 
 /**
@@ -49,6 +50,13 @@ object BackupFilePayloadMapper {
         transactions = payload.transactions.map { tx ->
             tx.copy(attachmentUri = toRelativeUri(tx.attachmentUri))
         },
+        tasks = payload.tasks.map { task ->
+            task.copy(
+                attachmentsJson = StoredAttachmentCodec.rewriteUris(task.attachmentsJson) {
+                    toRelativeUri(it)
+                },
+            )
+        },
     )
 
     /**
@@ -67,6 +75,13 @@ object BackupFilePayloadMapper {
         },
         transactions = payload.transactions.map { tx ->
             tx.copy(attachmentUri = toLocalUri(tx.attachmentUri, attachmentsDir, avatarsDir))
+        },
+        tasks = payload.tasks.map { task ->
+            task.copy(
+                attachmentsJson = StoredAttachmentCodec.rewriteUris(task.attachmentsJson) {
+                    toLocalUri(it, attachmentsDir, avatarsDir)
+                },
+            )
         },
     )
 

@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.task.data.repository
 import androidx.room.withTransaction
 import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.database.AppDatabase
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.task.data.local.DailyCompletionRow
 import com.example.personalassistant.feature.task.data.local.TaskDao
@@ -71,6 +72,7 @@ class TaskRepositoryImpl @Inject constructor(
     private val taskTagDao: TaskTagDao,
     private val database: AppDatabase,
     @IoDispatcher private val dispatcher: CoroutineDispatcher,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
     // Phase 34：重复任务完成后自动生成下一次实例
     private val generateNextOccurrence: GenerateNextOccurrenceUseCase,
     // 完成后取消该任务的提醒（含持续提醒链与已展示通知）
@@ -157,9 +159,9 @@ class TaskRepositoryImpl @Inject constructor(
         }
             // 性能优化：上面这坨「建 tag 索引 + 全量过滤 + 全量排序」是 O(n log n) 的重活，
             // 原来跑在收集者的上下文里（UI 侧 = 主线程）→ 任务一多就会掉帧。
-            // flowOn 把整条上游（含 combine 的 transform）挪到 IO 线程，
+            // flowOn 把整条上游（含 combine 的 transform）挪到计算调度器，
             // Room 自己的查询仍走 Room 内部 executor，不受影响；产出的数据逐字相同。
-            .flowOn(dispatcher)
+            .flowOn(computationDispatcher)
     }
 
     // ===== 单点查询 =====

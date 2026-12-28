@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskDisplayPreferences
@@ -18,6 +19,7 @@ import com.example.personalassistant.feature.task.domain.usecase.ObserveTasksByQ
 import com.example.personalassistant.feature.task.domain.usecase.ObserveTasksUseCase
 import com.example.personalassistant.feature.task.domain.usecase.ToggleTaskCompleteUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -60,6 +63,7 @@ class TaskViewModel @Inject constructor(
     private val toggleTaskComplete: ToggleTaskCompleteUseCase,
     private val deleteTask: DeleteTaskUseCase,
     private val taskDisplayRepository: TaskDisplayRepository,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow<FilterExpression>(FilterExpression.ActiveOnly)
@@ -140,7 +144,7 @@ class TaskViewModel @Inject constructor(
                 allActiveIds = active.map { it.id },
             )
         }
-    }.stateIn(
+    }.flowOn(computationDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TaskUiState(),

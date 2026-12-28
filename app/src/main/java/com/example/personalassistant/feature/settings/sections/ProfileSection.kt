@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.ShowChart
@@ -43,13 +42,12 @@ import com.example.personalassistant.feature.settings.dialogs.BackupEncryptionDi
 import com.example.personalassistant.feature.settings.theme.ThemeMode
 import com.example.personalassistant.feature.settings.theme.ThemePreferences
 
-/** 「我的」分组的长期设置（v3 属性行 + 弹窗）。 */
+/** 应用级设置：主题、备份、系统权限与数据重置；不包含任何业务模块配置。 */
 @Composable
-fun ProfileSection(
+fun AppSettingsSection(
     themePreferences: ThemePreferences,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onOpenGpaRule: () -> Unit,
     backupState: BackupPreferencesUi,
     onAutoBackupChange: (Boolean) -> Unit,
     onPickBackupFolder: () -> Unit,
@@ -67,8 +65,6 @@ fun ProfileSection(
     var showThemeDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        ModuleHeader(icon = Icons.Rounded.Person, title = "我的")
-
         GroupEntryRow(
             title = "主题模式",
             value = themeModeLabel(themePreferences.themeMode),
@@ -81,12 +77,6 @@ fun ProfileSection(
             checked = themePreferences.dynamicColor,
             onCheckedChange = onDynamicColorChange,
         )
-        GroupEntryRow(
-            title = "GPA 规则",
-            icon = { SectionIcon(Icons.Rounded.ShowChart) },
-            onClick = onOpenGpaRule,
-        )
-
         SettingSwitchRow(
             icon = Icons.Rounded.Backup,
             title = "自动备份",
@@ -197,6 +187,23 @@ fun ProfileSection(
                 onEnableDeviceKeyEncryption()
             },
             onDismiss = { showEncryptionDialog = false },
+        )
+    }
+}
+
+/** 「我」模块自己的设置；只包含个人学业展示相关配置。 */
+@Composable
+fun MeSettingsSection(
+    onOpenGpaRule: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        GroupEntryRow(
+            title = "GPA 规则",
+            value = "绩点换算表与上限",
+            valueMuted = true,
+            icon = { SectionIcon(Icons.Rounded.ShowChart) },
+            onClick = onOpenGpaRule,
         )
     }
 }

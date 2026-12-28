@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.timetable.data.repository
 import androidx.room.withTransaction
 import com.example.personalassistant.core.utils.LikeEscape
 import com.example.personalassistant.core.database.AppDatabase
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.feature.timetable.data.local.CourseDao
 import com.example.personalassistant.feature.timetable.data.local.CourseSessionDao
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -49,6 +51,7 @@ class TimetableRepositoryImpl @Inject constructor(
     private val courseSessionExceptionDao: CourseSessionExceptionDao,
     private val semesterDao: SemesterDao,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : TimetableRepository {
 
     override fun observeCoursesBySemester(semester: String): Flow<List<Course>> =
@@ -114,7 +117,7 @@ class TimetableRepositoryImpl @Inject constructor(
             courseEntities.map { entity ->
                 entity.toDomainWithSessions(sessionsByCourse[entity.id].orEmpty())
             }
-        }
+        }.flowOn(computationDispatcher)
     }
 
     override suspend fun getCourseWithSessions(courseId: Long): Course? = withContext(ioDispatcher) {

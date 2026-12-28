@@ -4,10 +4,11 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
 import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.holiday.usecase.IsHolidayUseCase
+import com.example.personalassistant.core.notification.ExactAlarmDispatchResult
+import com.example.personalassistant.core.notification.scheduleExactOrFallback
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
 import com.example.personalassistant.feature.timetable.domain.model.CourseSessionException
@@ -204,29 +205,18 @@ class CourseReminderScheduler @Inject constructor(
             reminderMinutes = course.reminderMinutes,
         )
 
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                } else {
-                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                    // ⚠️ 降级成**非精确**闹钟：闹钟照样会响，但系统不保证准点
-                    // （Doze 下可能推迟几十分钟甚至几小时）。
-                    //
-                    // 以前 course 这条路径**静默降级**，日志里一点痕迹都没有；
-                    // task / event 两个 scheduler 都有这一行。现在三个口径对齐 ——
-                    // 排查「提醒迟到」时，日志能直接看出是不是权限问题。
-                    Log.w(
-                        TAG,
-                        "fallback to inexact alarm (canScheduleExactAlarms=false) " +
-                            "for course=${course.id} date=$targetDate",
-                    )
-                }
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-            }
-        } catch (se: SecurityException) {
-            Log.w(TAG, "setExactAndAllowWhileIdle 被拒：${se.message}")
+        when (alarmManager.scheduleExactOrFallback(triggerMillis, pi)) {
+            ExactAlarmDispatchResult.EXACT -> Unit
+            ExactAlarmDispatchResult.INEXACT_NO_PERMISSION -> Log.w(
+                TAG,
+                "fallback to inexact alarm (canScheduleExactAlarms=false) " +
+                    "for course=${course.id} date=$targetDate",
+            )
+            ExactAlarmDispatchResult.INEXACT_REJECTED -> Log.w(
+                TAG,
+                "exact course alarm rejected; fell back to inexact alarm " +
+                    "for course=${course.id} date=$targetDate",
+            )
         }
     }
 

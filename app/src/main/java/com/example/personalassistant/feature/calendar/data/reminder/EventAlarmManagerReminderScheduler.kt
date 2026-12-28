@@ -4,8 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
+import com.example.personalassistant.core.notification.ExactAlarmDispatchResult
+import com.example.personalassistant.core.notification.scheduleExactOrFallback
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -119,21 +120,18 @@ class EventAlarmManagerReminderScheduler @Inject constructor(
 
     /** 真正下闹钟（精确闹钟 + 权限兜底） */
     private fun scheduleAlarm(pi: PendingIntent, triggerMillis: Long, eventId: Long) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                } else {
-                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                    Log.w(TAG, "fallback to inexact alarm (canScheduleExactAlarms=false) for event=$eventId")
-                }
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-            }
-            Log.i(TAG, "🟩 [EventAlarmManager] scheduled event=$eventId at=$triggerMillis")
-        } catch (se: SecurityException) {
-            Log.w(TAG, "setExactAndAllowWhileIdle rejected: ${se.message}")
+        when (alarmManager.scheduleExactOrFallback(triggerMillis, pi)) {
+            ExactAlarmDispatchResult.EXACT -> Unit
+            ExactAlarmDispatchResult.INEXACT_NO_PERMISSION -> Log.w(
+                TAG,
+                "fallback to inexact alarm (canScheduleExactAlarms=false) for event=$eventId",
+            )
+            ExactAlarmDispatchResult.INEXACT_REJECTED -> Log.w(
+                TAG,
+                "exact event alarm rejected; fell back to inexact alarm for event=$eventId",
+            )
         }
+        Log.i(TAG, "🟩 [EventAlarmManager] scheduled event=$eventId at=$triggerMillis")
     }
 
     /**

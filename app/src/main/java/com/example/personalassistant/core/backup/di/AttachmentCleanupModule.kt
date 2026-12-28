@@ -17,6 +17,10 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import com.example.personalassistant.feature.finance.data.local.FinanceDao
+import com.example.personalassistant.feature.task.data.local.TaskDao
+import com.example.personalassistant.feature.task.domain.repository.TaskDraftRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskTemplateRepository
+import com.example.personalassistant.core.storage.StoredAttachmentCodec
 import com.example.personalassistant.feature.profile.data.local.UserProfileDao
 import com.example.personalassistant.core.backup.cleanup.AttachmentCleanupLogic
 
@@ -42,6 +46,9 @@ object AttachmentCleanupModule {
     fun provideAttachmentCleanupLogic(
         @ApplicationContext context: Context,
         financeDao: FinanceDao,
+        taskDao: TaskDao,
+        draftRepository: TaskDraftRepository,
+        templateRepository: TaskTemplateRepository,
         userProfileDao: UserProfileDao,
     ): AttachmentCleanupLogic {
         // 两个目录：附件 / 头像。
@@ -51,8 +58,15 @@ object AttachmentCleanupModule {
         val avatarsDir = File(context.filesDir, BackupFilePaths.SUBDIR_AVATARS)
         return AttachmentCleanupLogic(
             attachmentDir = attachmentsDir,
-            // 附件引用：transactions.attachmentUri
-            referencedUrisProvider = { financeDao.allAttachmentUris() },
+            // 附件引用：记账单图附件 + 任务的多附件 JSON。
+            referencedUrisProvider = {
+                financeDao.allAttachmentUris() + taskDao.getAllTasks().flatMap { task ->
+                    StoredAttachmentCodec.decode(task.attachmentsJson).map { it.uri }
+                } + draftRepository.loadDraft()?.attachments.orEmpty().map { it.uri } +
+                    templateRepository.loadAll().flatMap { template ->
+                        template.content.attachments.map { it.uri }
+                    }
+            },
             fileDeleter = { fileName -> File(attachmentsDir, fileName).delete() },
             // Phase 2.8：头像引用：user_profiles.avatarUri
             //

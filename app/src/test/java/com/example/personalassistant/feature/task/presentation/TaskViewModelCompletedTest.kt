@@ -123,6 +123,7 @@ class TaskViewModelCompletedTest {
             toggleTaskComplete = toggle,
             deleteTask = delete,
             taskDisplayRepository = FakeDisplayRepository(),
+            computationDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         )
     }
 
