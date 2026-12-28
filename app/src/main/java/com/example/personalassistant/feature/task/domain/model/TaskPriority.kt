@@ -1,6 +1,9 @@
 package com.example.personalassistant.feature.task.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** 任务优先级。紧急和重要直接属于优先级语义，矩阵不再凭截止日期推断。 */
+@Serializable
 enum class TaskPriority(
     val dbValue: Int,
     val label: String,

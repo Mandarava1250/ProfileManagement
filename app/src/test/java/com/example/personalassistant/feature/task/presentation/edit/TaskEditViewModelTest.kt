@@ -2,8 +2,12 @@ package com.example.personalassistant.feature.task.presentation.edit
 
 import androidx.lifecycle.SavedStateHandle
 import com.example.personalassistant.core.notification.FakeNotificationPermissionRequester
+import com.example.personalassistant.core.storage.TaskAttachmentManager
+import com.example.personalassistant.core.storage.StoredAttachment
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.domain.model.TaskFormSnapshot
+import com.example.personalassistant.feature.task.domain.model.TaskTemplate
 import com.example.personalassistant.feature.task.domain.model.TaskFilter
 import com.example.personalassistant.feature.task.domain.model.TaskSort
 import com.example.personalassistant.feature.task.domain.model.TaskWithSubTasks
@@ -14,6 +18,8 @@ import com.example.personalassistant.feature.task.data.repository.FakeTagReposit
 import com.example.personalassistant.feature.task.data.repository.FakeTaskListRepository
 import com.example.personalassistant.feature.task.data.repository.FakeTaskRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskDraftRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskTemplateRepository
 import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
@@ -178,7 +184,12 @@ class TaskEditViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun makeViewModel(taskId: Long = -1L): TaskEditViewModel {
+    private fun makeViewModel(
+        taskId: Long = -1L,
+        draftRepository: TaskDraftRepository = FakeTaskDraftRepository(),
+        templateRepository: TaskTemplateRepository = FakeTaskTemplateRepository(),
+        attachmentManager: TaskAttachmentManager = FakeTaskAttachmentManager(),
+    ): TaskEditViewModel {
         val savedState = SavedStateHandle(mapOf(Screen.EditTask.ARG_TASK_ID to taskId))
         val categoryRepository = FakeTaskCategoryRepository()
         // 一个 tag 仓库给两个 use case 共用 —— 否则「建好的标签」和「挂上的标签」
@@ -207,8 +218,135 @@ class TaskEditViewModelTest {
             createTag = CreateTagUseCase(tagRepository),
             addTagToTask = AddTagToTaskUseCase(tagRepository),
             createTaskList = CreateTaskListUseCase(FakeTaskListRepository()),
+            draftRepository = draftRepository,
+            templateRepository = templateRepository,
+            attachmentStore = attachmentManager,
         )
     }
+
+    @Test
+    fun `new task restores and updates persisted draft`() = runTest(testDispatcher) {
+        val draftRepository = FakeTaskDraftRepository(
+            TaskFormSnapshot(title = "草稿标题", description = "上次内容"),
+        )
+        val vm = makeViewModel(draftRepository = draftRepository)
+
+        assertEquals("草稿标题", vm.uiState.value.title)
+        assertEquals("上次内容", vm.uiState.value.description)
+        vm.onDescriptionChange("继续编辑")
+        assertEquals("继续编辑", draftRepository.draft?.description)
+        assertEquals(1, draftRepository.saveCount)
+    }
+
+    @Test
+    fun `clear edit removes draft form and attachments`() = runTest(testDispatcher) {
+        val attachment = StoredAttachment("file:///attachments/draft.pdf", "draft.pdf")
+        val draftRepository = FakeTaskDraftRepository(
+            TaskFormSnapshot(title = "草稿", attachments = listOf(attachment)),
+        )
+        val attachments = FakeTaskAttachmentManager()
+        val vm = makeViewModel(
+            draftRepository = draftRepository,
+            attachmentManager = attachments,
+        )
+
+        vm.clearEdit()
+        advanceUntilIdle()
+
+        assertNull(draftRepository.draft)
+        assertEquals(1, draftRepository.clearCount)
+        assertEquals("", vm.uiState.value.title)
+        assertTrue(vm.uiState.value.attachments.isEmpty())
+        assertEquals(listOf(attachment.uri), attachments.deleted)
+    }
+
+    @Test
+    fun `template copies all included fields and independent attachments`() = runTest(testDispatcher) {
+        val attachment = StoredAttachment("file:///attachments/current.pdf", "current.pdf")
+        val draftRepository = FakeTaskDraftRepository(
+            TaskFormSnapshot(
+                title = "原草稿",
+                dueDate = 123L,
+                attachments = listOf(attachment),
+            ),
+        )
+        val template = TaskTemplate(
+            id = "t1",
+            name = "常用任务",
+            content = TaskFormSnapshot(
+                title = "模板标题",
+                description = "模板描述",
+                dueDate = 999L,
+                attachments = listOf(StoredAttachment("file:///attachments/other.pdf", "other.pdf")),
+            ),
+            createdAt = 1L,
+            updatedAt = 1L,
+        )
+        val vm = makeViewModel(
+            draftRepository = draftRepository,
+            templateRepository = FakeTaskTemplateRepository(mutableListOf(template)),
+        )
+
+        vm.applyTemplate("t1")
+        advanceUntilIdle()
+
+        assertEquals("模板标题", vm.uiState.value.title)
+        assertEquals("模板描述", vm.uiState.value.description)
+        assertEquals(999L, vm.uiState.value.dueDate)
+        assertEquals(
+            listOf("file:///attachments/other.pdf.copy"),
+            vm.uiState.value.attachments.map { it.uri },
+        )
+
+        vm.saveAsTemplate("新模板")
+        advanceUntilIdle()
+        val saved = templateRepositoryTemplates(vm).first { it.name == "新模板" }
+        assertEquals(999L, saved.content.dueDate)
+        assertEquals(
+            listOf("file:///attachments/other.pdf.copy.copy"),
+            saved.content.attachments.map { it.uri },
+        )
+    }
+
+    @Test
+    fun `template respects disabled fields and preserves current values when applied`() = runTest(testDispatcher) {
+        val attachment = StoredAttachment("file:///attachments/current.pdf", "current.pdf")
+        val templateFields = com.example.personalassistant.feature.task.domain.model.TaskTemplateFields(
+            dateTime = false,
+            attachments = false,
+        )
+        val templateRepository = FakeTaskTemplateRepository(fields = templateFields)
+        val vm = makeViewModel(
+            draftRepository = FakeTaskDraftRepository(
+                TaskFormSnapshot(
+                    title = "当前标题",
+                    dueDate = 123L,
+                    attachments = listOf(attachment),
+                ),
+            ),
+            templateRepository = templateRepository,
+        )
+
+        vm.saveAsTemplate("不记录日期")
+        advanceUntilIdle()
+        val saved = vm.uiState.value.templates.first { it.name == "不记录日期" }
+
+        assertNull(saved.content.dueDate)
+        assertTrue(saved.content.attachments.isEmpty())
+        assertFalse(saved.fields.dateTime)
+        assertFalse(saved.fields.attachments)
+
+        vm.onTitleChange("模板外标题")
+        vm.applyTemplate(saved.id)
+        advanceUntilIdle()
+
+        assertEquals("当前标题", vm.uiState.value.title)
+        assertEquals(123L, vm.uiState.value.dueDate)
+        assertEquals(listOf(attachment), vm.uiState.value.attachments)
+    }
+
+    private fun templateRepositoryTemplates(vm: TaskEditViewModel): List<TaskTemplate> =
+        vm.uiState.value.templates
 
     // ===== Phase 33：自定义分类 / 日程时段 / 所属清单 =====
 

@@ -106,6 +106,32 @@ object DateUtils {
     fun formatChineseDay(timestamp: Long): String =
         Instant.ofEpochMilli(timestamp).atZone(zoneId).toLocalDate().format(FORMATTER_CHINESE_DAY)
 
+    /**
+     * 截止日期的紧凑文案：今天 / 明天 / 昨天，其余显示月日或带年份的年月日。
+     *
+     * 日期显示口径由 [formatRelativeDate] 统一维护，调用方只负责决定是否附带时刻。
+     */
+    fun formatRelativeDate(
+        timestamp: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone),
+    ): String = formatRelativeDate(
+        date = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate(),
+        today = today,
+    )
+
+    /** 已取得日期的版本，便于调用方复用同一次时间戳换算。 */
+    fun formatRelativeDate(date: LocalDate, today: LocalDate): String = when (date) {
+        today -> "今天"
+        today.plusDays(1) -> "明天"
+        today.minusDays(1) -> "昨天"
+        else -> if (date.year == today.year) {
+            "${date.monthValue}/${date.dayOfMonth}"
+        } else {
+            "${date.year}/${date.monthValue}/${date.dayOfMonth}"
+        }
+    }
+
     fun currentYearMonth(): String = LocalDate.now().format(FORMATTER_YEAR_MONTH)
 
     /**

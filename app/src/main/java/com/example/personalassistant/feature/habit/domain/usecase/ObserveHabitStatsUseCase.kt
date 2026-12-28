@@ -1,11 +1,14 @@
 package com.example.personalassistant.feature.habit.domain.usecase
 
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.feature.habit.domain.model.HabitStats
 import com.example.personalassistant.feature.habit.domain.repository.HabitRepository
 import com.example.personalassistant.feature.habit.domain.util.HabitDates
 import com.example.personalassistant.feature.habit.domain.util.buildHabitStats
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.CoroutineDispatcher
 import javax.inject.Inject
 
 /**
@@ -21,6 +24,7 @@ import javax.inject.Inject
  */
 class ObserveHabitStatsUseCase @Inject constructor(
     private val repository: HabitRepository,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) {
     operator fun invoke(habitId: Long, year: Int, month: Int): Flow<HabitStats?> {
         require(habitId > 0L) { "习惯 id 无效" }
@@ -40,6 +44,6 @@ class ObserveHabitStatsUseCase @Inject constructor(
             repository.observeAllCheckIns(habitId),
         ) { habit, checkIns, allCheckIns ->
             habit?.let { buildHabitStats(it, checkIns, allCheckIns, year, month, today) }
-        }
+        }.flowOn(computationDispatcher)
     }
 }

@@ -67,7 +67,7 @@ class GlobalSearchViewModelTest {
                 eventCategoryRepository = FakeEventCategoryRepository(),
             )
         )
-        vm = GlobalSearchViewModel(useCase)
+        vm = GlobalSearchViewModel(useCase, kotlinx.coroutines.Dispatchers.Unconfined)
     }
 
     @After

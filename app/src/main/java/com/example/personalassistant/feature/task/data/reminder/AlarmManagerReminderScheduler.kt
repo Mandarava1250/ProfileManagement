@@ -4,8 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
+import com.example.personalassistant.core.notification.ExactAlarmDispatchResult
+import com.example.personalassistant.core.notification.scheduleExactOrFallback
 import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
 import com.example.personalassistant.feature.task.domain.reminder.ReminderInfo
@@ -48,21 +49,18 @@ class AlarmManagerReminderScheduler @Inject constructor(
             info.persistent,
             info.slotIndex,
         ) ?: return
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                } else {
-                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-                    Log.w(TAG, "fallback to inexact alarm (canScheduleExactAlarms=false) for task=${info.taskId}")
-                }
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pi)
-            }
-            Log.i(TAG, "🟦 [AlarmManager] scheduled task=${info.taskId} at=$triggerMillis")
-        } catch (se: SecurityException) {
-            Log.w(TAG, "setExactAndAllowWhileIdle rejected: ${se.message}")
+        when (alarmManager.scheduleExactOrFallback(triggerMillis, pi)) {
+            ExactAlarmDispatchResult.EXACT -> Unit
+            ExactAlarmDispatchResult.INEXACT_NO_PERMISSION -> Log.w(
+                TAG,
+                "fallback to inexact alarm (canScheduleExactAlarms=false) for task=${info.taskId}",
+            )
+            ExactAlarmDispatchResult.INEXACT_REJECTED -> Log.w(
+                TAG,
+                "exact task alarm rejected; fell back to inexact alarm for task=${info.taskId}",
+            )
         }
+        Log.i(TAG, "🟦 [AlarmManager] scheduled task=${info.taskId} at=$triggerMillis")
     }
 
     override suspend fun cancel(taskId: Long) {
@@ -145,15 +143,11 @@ class AlarmManagerReminderScheduler @Inject constructor(
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val triggerAt = System.currentTimeMillis() + REMINDER_REPEAT_INTERVAL_MILLIS
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                } else {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                }
-            } catch (se: SecurityException) {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                Log.w(TAG, "persistent exact alarm rejected: ${se.message}")
+            if (
+                alarmManager.scheduleExactOrFallback(triggerAt, pi) ==
+                ExactAlarmDispatchResult.INEXACT_REJECTED
+            ) {
+                Log.w(TAG, "persistent exact alarm rejected; fell back to inexact alarm")
             }
         }
     }

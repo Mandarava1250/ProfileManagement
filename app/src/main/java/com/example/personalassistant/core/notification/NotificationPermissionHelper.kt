@@ -12,7 +12,6 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,9 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
+import com.example.personalassistant.core.ui.components.rememberLifecycleResumeTick
 import kotlinx.coroutines.flow.first
 
 /**
@@ -96,16 +93,7 @@ fun rememberNotificationPermissionState(
 ): NotificationPermissionState? {
     val context = LocalContext.current
     var state by remember { mutableStateOf<NotificationPermissionState?>(null) }
-    var refreshTick by remember { mutableStateOf(0) }
-
-    val lifecycleOwner = remember(context) { context.findLifecycleOwner() }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
-        }
-        lifecycleOwner?.lifecycle?.addObserver(observer)
-        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
-    }
+    val refreshTick = rememberLifecycleResumeTick()
 
     LaunchedEffect(refreshTick) {
         val alreadyAsked = permissionRepository.notificationPermissionAsked.first()
@@ -140,16 +128,6 @@ private fun Context.findActivity(): Activity? {
     var current: Context? = this
     while (current != null) {
         if (current is Activity) return current
-        current = (current as? ContextWrapper)?.baseContext
-    }
-    return null
-}
-
-/** 从 ContextWrapper 链里找出 LifecycleOwner（没有就 null）。 */
-private fun Context.findLifecycleOwner(): LifecycleOwner? {
-    var current: Context? = this
-    while (current != null) {
-        if (current is LifecycleOwner) return current
         current = (current as? ContextWrapper)?.baseContext
     }
     return null

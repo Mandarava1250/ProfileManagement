@@ -1,5 +1,7 @@
 package com.example.personalassistant.core.holiday.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * Phase 8 Sub-step 7：重复任务遇到节假日时的处理策略
  *
@@ -11,6 +13,7 @@ package com.example.personalassistant.core.holiday.model
  * - [POSTPONE]     落在 HOLIDAY 当天 → 推迟到下一个非节假日同一时刻
  * - [KEEP_NORMAL]  照常提醒，节假日不避让
  */
+@Serializable
 enum class HolidayStrategy {
     SKIP,
     ADVANCE,

@@ -222,4 +222,8 @@ data class TaskEntity(
     /** 置顶（恒在列表最前）。 */
     @ColumnInfo(name = "isPinned", defaultValue = "0")
     val isPinned: Boolean = false,
+
+    /** 任务附件的 JSON 元数据；null / 空表示没有附件。 */
+    @ColumnInfo(name = "attachmentsJson")
+    val attachmentsJson: String? = null,
 )

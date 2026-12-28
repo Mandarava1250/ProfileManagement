@@ -1,5 +1,6 @@
 package com.example.personalassistant.feature.task.data.repository
 
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.core.di.IoDispatcher
 import com.example.personalassistant.core.money.yuanToCents
 import com.example.personalassistant.feature.task.data.local.TagDao
@@ -46,6 +47,7 @@ class ChecklistRepositoryImpl @Inject constructor(
     private val taskTagDao: TaskTagDao,
     private val tagDao: TagDao,
     @IoDispatcher private val dispatcher: CoroutineDispatcher,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : ChecklistRepository {
 
     override fun observeChecklistItems(): Flow<List<ChecklistItem>> =
@@ -57,9 +59,9 @@ class ChecklistRepositoryImpl @Inject constructor(
         ) { rows, pairs, tags -> buildChecklistTree(rows, pairs, tags) }
             // 性能优化：buildChecklistTree 是 O(n) 的组树 + 装标签重活，
             // 原来跑在收集者的上下文里（UI 侧 = 主线程）→ 清单一多就会掉帧。
-            // flowOn 把整条上游挪到 IO 线程；Room 查询仍走 Room 内部 executor，
+            // flowOn 把整条上游挪到计算调度器；Room 查询仍走 Room 内部 executor，
             // 产出的数据逐字相同。
-            .flowOn(dispatcher)
+            .flowOn(computationDispatcher)
 
     override suspend fun getItem(id: Long): Task? = withContext(dispatcher) {
         dao.getById(id)?.toDomain()

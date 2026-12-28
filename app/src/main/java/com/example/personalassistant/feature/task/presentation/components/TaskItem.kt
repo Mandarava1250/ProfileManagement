@@ -31,12 +31,10 @@ import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.components.AppCard
 import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.LocalAppColors
+import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import kotlin.math.roundToInt
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 /**
  * 任务卡（主页四象限 + 已完成 共用）
@@ -127,7 +125,7 @@ fun TaskItem(
                 )
                 task.dueDate?.let { due ->
                     Text(
-                        text = formatDueDate(due),
+                        text = DateUtils.formatRelativeDate(due),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
                     )
@@ -142,22 +140,6 @@ fun TaskItem(
                 )
             }
             }
-        }
-    }
-}
-
-private fun formatDueDate(millis: Long): String {
-    val zone = ZoneId.systemDefault()
-    val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-    val today = LocalDate.now(zone)
-    return when (date) {
-        today -> "今天"
-        today.plusDays(1) -> "明天"
-        today.minusDays(1) -> "昨天"
-        else -> if (date.year == today.year) {
-            "${date.monthValue}/${date.dayOfMonth}"
-        } else {
-            "${date.year}/${date.monthValue}/${date.dayOfMonth}"
         }
     }
 }

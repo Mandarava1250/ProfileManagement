@@ -38,7 +38,13 @@ class ChecklistRepositoryImplTest {
     private val tagDao = FakeChecklistTagDao()
 
     /** 用 Unconfined 当 IO 调度器：仓库里的 withContext 不会把测试挂住。 */
-    private val repository = ChecklistRepositoryImpl(dao, taskTagDao, tagDao, Dispatchers.Unconfined)
+    private val repository = ChecklistRepositoryImpl(
+        dao = dao,
+        taskTagDao = taskTagDao,
+        tagDao = tagDao,
+        dispatcher = Dispatchers.Unconfined,
+        computationDispatcher = Dispatchers.Unconfined,
+    )
 
     private fun topLevel(
         id: Long = 0L,

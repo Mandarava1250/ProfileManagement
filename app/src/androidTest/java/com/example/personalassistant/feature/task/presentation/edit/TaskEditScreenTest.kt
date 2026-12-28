@@ -3,8 +3,14 @@ package com.example.personalassistant.feature.task.presentation.edit
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
+import android.net.Uri
+import com.example.personalassistant.core.storage.AttachmentImportResult
+import com.example.personalassistant.core.storage.StoredAttachment
+import com.example.personalassistant.core.storage.TaskAttachmentManager
 import com.example.personalassistant.core.notification.FakeNotificationPermissionRequester
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
 import com.example.personalassistant.feature.task.domain.model.Task
@@ -21,6 +27,11 @@ import com.example.personalassistant.feature.task.domain.repository.TaskListRepo
 import com.example.personalassistant.feature.task.domain.repository.TaskCategoryRepository
 import com.example.personalassistant.feature.task.domain.repository.TagRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.task.domain.model.TaskFormSnapshot
+import com.example.personalassistant.feature.task.domain.model.TaskTemplate
+import com.example.personalassistant.feature.task.domain.model.TaskTemplateFields
+import com.example.personalassistant.feature.task.domain.repository.TaskDraftRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskTemplateRepository
 import com.example.personalassistant.feature.task.domain.repository.ReminderPreferencesRepository
 import com.example.personalassistant.feature.task.domain.usecase.CancelReminderUseCase
 import com.example.personalassistant.feature.task.domain.usecase.CreateTaskCategoryUseCase
@@ -201,6 +212,9 @@ class TaskEditScreenTest {
         createTag = CreateTagUseCase(NoopTagRepository),
         addTagToTask = AddTagToTaskUseCase(NoopTagRepository),
         createTaskList = CreateTaskListUseCase(NoopTaskListRepository),
+        draftRepository = NoopTaskDraftRepository,
+        templateRepository = NoopTaskTemplateRepository,
+        attachmentStore = NoopTaskAttachmentManager,
     ) {
         init {
             _uiState.value = initialState
@@ -212,6 +226,32 @@ class TaskEditScreenTest {
             consumeCalls++
             super.consumeShouldRequestNotificationPermission()
         }
+    }
+
+    private object NoopTaskDraftRepository : TaskDraftRepository {
+        override fun loadDraft(): TaskFormSnapshot? = null
+        override fun saveDraft(draft: TaskFormSnapshot) = Unit
+        override fun clearDraft() = Unit
+    }
+
+    private object NoopTaskTemplateRepository : TaskTemplateRepository {
+        override fun loadAll(): List<TaskTemplate> = emptyList()
+        override fun loadTemplateFields(): TaskTemplateFields = TaskTemplateFields()
+        override fun saveTemplateFields(fields: TaskTemplateFields) = Unit
+        override fun save(template: TaskTemplate): List<TaskTemplate> = listOf(template)
+        override fun delete(id: String): List<TaskTemplate> = emptyList()
+    }
+
+    private object NoopTaskAttachmentManager : TaskAttachmentManager {
+        override suspend fun copyAll(uris: List<Uri>): AttachmentImportResult =
+            AttachmentImportResult(emptyList(), 0)
+
+        override suspend fun copyStored(attachments: List<StoredAttachment>): AttachmentImportResult =
+            AttachmentImportResult(emptyList(), 0)
+
+        override suspend fun delete(uriString: String) = Unit
+
+        override suspend fun deleteAll(attachments: List<StoredAttachment>) = Unit
     }
 
     @Test
@@ -231,6 +271,20 @@ class TaskEditScreenTest {
             )
         }
         composeTestRule.onNodeWithText("新建任务").assertIsDisplayed()
+        composeTestRule.onNodeWithText("标题").assertExists()
+        composeTestRule.onNodeWithText("描述").assertExists()
+        composeTestRule.onNodeWithContentDescription("日期与时间").assertExists()
+        composeTestRule.onNodeWithContentDescription("优先级").assertExists()
+        composeTestRule.onNodeWithContentDescription("清单").assertExists()
+        composeTestRule.onNodeWithContentDescription("更多").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("模板").assertExists()
+        composeTestRule.onNodeWithText("清除编辑").assertExists()
+        composeTestRule.onNodeWithText("附件").assertExists()
+        composeTestRule.onNodeWithText("任务属性").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("分类").assertExists()
+        composeTestRule.onNodeWithText("提醒").assertExists()
         assert(fakeVm.consumeCalls == 0) {
             "consumeCalls should be 0 but was ${fakeVm.consumeCalls}"
         }

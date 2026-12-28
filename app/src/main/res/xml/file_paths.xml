@@ -11,4 +11,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- cacheDir 下的 share/ 子目录（分享件） -->
     <cache-path name="share" path="share/" />
+    <!-- 任务 / 记账附件；文件选择时已复制到这个应用私有目录 -->
+    <files-path name="attachments" path="attachments/" />
 </paths>

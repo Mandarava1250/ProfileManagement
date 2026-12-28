@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.AppSectionTitle
 import com.example.personalassistant.core.ui.theme.AppRowTitle
 import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
-import com.example.personalassistant.core.ui.components.AppSwitch
+import com.example.personalassistant.core.ui.components.AppSwitchRow
 import com.example.personalassistant.core.ui.components.SectionCaption
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,33 +61,13 @@ fun SettingSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = AppRowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
-        }
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = LocalAppSurfaces.current.divider,
-        )
-    }
+    AppSwitchRow(
+        icon = icon,
+        title = title,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+    )
 }
 
 /** 设置页的危险操作行（红色图标 + 文字 + 尖角）。 */

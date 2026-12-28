@@ -35,6 +35,16 @@ sealed class Screen(val route: String) {
     /** 日历 · 月视图（月日历网格 + 选中日的标签列表） */
     data object CalendarMonth : Screen("calendar/month")
     data object Settings : Screen("settings")
+
+    data object TaskModuleSettings : Screen("settings/tasks")
+    data object FinanceModuleSettings : Screen("settings/finance")
+    data object CalendarModuleSettings : Screen("settings/calendar")
+    data object HabitModuleSettings : Screen("settings/habit")
+    data object MeModuleSettings : Screen("settings/me")
+    data object AppSettings : Screen("settings/app")
+
+    /** 设置 → 任务 → 模板内容；配置保存任务模板时记录的字段。 */
+    data object TaskTemplateSettings : Screen("settings/task-template")
     /** Phase 12：底部 5 号 Tab「我」 */
     data object Me : Screen("me")
 

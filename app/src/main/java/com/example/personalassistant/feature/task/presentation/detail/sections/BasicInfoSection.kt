@@ -27,6 +27,7 @@ import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.usecase.effectiveReminderRules
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.core.ui.theme.LocalAppColors
+import com.example.personalassistant.core.utils.DateUtils
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -86,7 +87,7 @@ fun BasicInfoSection(
 
             // ===== 元信息行（截止 / 分类 / 提醒）=====
             val metaRows = listOfNotNull(
-                task.dueDate?.let { "截止：" to formatDueDate(it) },
+                task.dueDate?.let { "截止：" to DateUtils.formatRelativeDate(it) },
                 task.category?.takeIf { it.isNotBlank() }?.let { "分类：" to it },
                 task.effectiveReminderRules().takeIf { it.isNotEmpty() }?.let { rules ->
                     "提醒：" to if (rules.size == 1 && task.reminderTime != null) {
@@ -132,22 +133,6 @@ private fun PriorityDot(priority: TaskPriority) {
         TaskPriority.NONE -> MaterialTheme.colorScheme.outline
     }
     Spacer(Modifier.size(10.dp).clip(CircleShape).background(color))
-}
-
-private fun formatDueDate(millis: Long): String {
-    val zone = ZoneId.systemDefault()
-    val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-    val today = LocalDate.now(zone)
-    return when (date) {
-        today -> "今天"
-        today.plusDays(1) -> "明天"
-        today.minusDays(1) -> "昨天"
-        else -> if (date.year == today.year) {
-            "${date.monthValue}/${date.dayOfMonth}"
-        } else {
-            "${date.year}/${date.monthValue}/${date.dayOfMonth}"
-        }
-    }
 }
 
 private fun formatReminder(millis: Long): String {

@@ -4,6 +4,7 @@ import com.example.personalassistant.feature.calendar.data.repository.FakeHabitR
 import com.example.personalassistant.feature.habit.domain.model.Habit
 import com.example.personalassistant.feature.habit.domain.model.HabitCheckIn
 import com.example.personalassistant.feature.habit.domain.util.HabitDates
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -39,7 +40,7 @@ class ObserveHabitStatsUseCaseTest {
                 HabitCheckIn(habitId = habit.id, date = day(1), count = 1),
             ),
         )
-        val useCase = ObserveHabitStatsUseCase(repository)
+        val useCase = ObserveHabitStatsUseCase(repository, Dispatchers.Unconfined)
 
         val before = useCase(habit.id, todayDate.year, todayDate.monthValue).first()
         assertEquals(2, before?.longestStreak)
@@ -61,7 +62,7 @@ class ObserveHabitStatsUseCaseTest {
                 HabitCheckIn(habitId = habit.id, date = day(0), count = 1),
             ),
         )
-        val useCase = ObserveHabitStatsUseCase(repository)
+        val useCase = ObserveHabitStatsUseCase(repository, Dispatchers.Unconfined)
 
         val before = useCase(habit.id, todayDate.year, todayDate.monthValue).first()
         assertEquals(3, before?.longestStreak)

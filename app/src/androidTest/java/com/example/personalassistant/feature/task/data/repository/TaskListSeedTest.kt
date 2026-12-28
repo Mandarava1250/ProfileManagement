@@ -107,6 +107,7 @@ class TaskListSeedTest {
             taskTagDao = db.taskTagDao(),
             database = db,
             dispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            computationDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
             generateNextOccurrence = com.example.personalassistant.feature.task.domain.usecase.GenerateNextOccurrenceUseCase(),
             reminderScheduler = com.example.personalassistant.feature.task.data.reminder.FakeReminderScheduler(),
         )

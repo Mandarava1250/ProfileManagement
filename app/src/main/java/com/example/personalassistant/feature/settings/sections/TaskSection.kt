@@ -32,6 +32,8 @@ import com.example.personalassistant.feature.task.presentation.TaskSettingsViewM
 fun TaskSection(
     modifier: Modifier = Modifier,
     viewModel: TaskSettingsViewModel = hiltViewModel(),
+    onOpenTemplateSettings: () -> Unit = {},
+    onOpenModuleSettings: (() -> Unit)? = null,
 ) {
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     var drafts by remember { mutableStateOf<Map<TaskQuadrant, String>>(emptyMap()) }
@@ -68,6 +70,36 @@ fun TaskSection(
             },
             onClick = { showDialog = true },
         )
+        GroupEntryRow(
+            title = "模板内容",
+            value = "自定义保存任务模板的字段",
+            valueMuted = true,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Checklist,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            onClick = onOpenTemplateSettings,
+        )
+        if (onOpenModuleSettings != null) {
+            GroupEntryRow(
+                title = "任务专属设置",
+                value = "象限、清单默认值与模板",
+                valueMuted = true,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Checklist,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                onClick = onOpenModuleSettings,
+            )
+        }
     }
 
     if (showDialog) {

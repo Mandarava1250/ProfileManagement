@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -351,17 +350,24 @@ fun TaskScreen(
 
     if (showNewTaskSheet) {
         val sheetViewModel: TaskEditViewModel = hiltViewModel(key = "new-task-$newTaskSession")
-        val sheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.68f
         ModalBottomSheet(
             onDismissRequest = { showNewTaskSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         ) {
-            Box(Modifier.fillMaxWidth().height(sheetHeight)) {
+            Box(Modifier.fillMaxWidth().height(240.dp)) {
                 TaskEditScreen(
                     taskId = -1L,
                     onBack = { showNewTaskSheet = false },
                     inModalSheet = true,
                     viewModel = sheetViewModel,
+                    onOpenFullScreen = {
+                        showNewTaskSheet = false
+                        navController.navigate(Screen.EditTask.build(-1L))
+                    },
+                    onOpenSettings = {
+                        showNewTaskSheet = false
+                        navController.navigate(Screen.TaskTemplateSettings.route)
+                    },
                 )
             }
         }

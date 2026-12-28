@@ -51,7 +51,7 @@ class Migration_29_30Test {
 
     @Test
     fun `app database version is 30`() {
-        assertEquals(37, APP_DATABASE_VERSION)
+        assertEquals(38, APP_DATABASE_VERSION)
     }
 
     @Test

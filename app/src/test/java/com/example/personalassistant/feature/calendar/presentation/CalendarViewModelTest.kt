@@ -256,6 +256,7 @@ class CalendarViewModelTest {
             setTaskTimeRange = SetTaskTimeRangeUseCase(repo),
             // Phase 24B：习惯打卡（写入口走 habit 域的 UseCase）
             checkInHabitUseCase = CheckInHabitUseCase(FakeHabitRepository()),
+            computationDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         )
     }
 
