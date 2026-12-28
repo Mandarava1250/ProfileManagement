@@ -3,16 +3,12 @@ package com.example.personalassistant.feature.task.presentation.detail
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.feature.task.presentation.detail.sections.BasicInfoSection
 import com.example.personalassistant.feature.task.presentation.detail.sections.SubTaskSection
 import com.example.personalassistant.feature.task.presentation.detail.sections.TagSection
+import com.example.personalassistant.feature.task.presentation.edit.components.TaskAttachmentSection
 import com.example.personalassistant.feature.task.presentation.util.TagPaletteSource
 import dagger.hilt.android.EntryPointAccessors
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +45,7 @@ import androidx.compose.ui.platform.LocalContext
  *   1) [BasicInfoSection] - 任务基本信息（只读）
  *   2) [SubTaskSection] - 子清单（可增删改）
  *   3) [TagSection] - 标签（Phase 6c 新增，可打 / 卸 / 新建）
- *   4) [PlaceholderSection] - 附件（未来用）
+ *   4) [TaskAttachmentSection] - 已保存的附件（可打开查看）
  * - task 被删除（task == null）时自动 popBackStack
  * - errorMessage 通过 SnackbarHost 一次性提示
  *
@@ -161,10 +158,13 @@ fun TaskDetailScreen(
                     onAddTag = viewModel::addTag,
                 )
 
-                // ===== Section 4: Attachments（未来占位）=====
-                PlaceholderSection(
-                    title = "附件",
-                    hint = "附件功能即将到来",
+                // ===== Section 4: Attachments =====
+                TaskAttachmentSection(
+                    attachments = task.attachments,
+                    onPicked = {},
+                    onRemove = {},
+                    allowEditing = false,
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
         }
@@ -181,41 +181,4 @@ fun TaskDetailScreen(
 @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
 interface TagPaletteEntryPoint {
     fun tagPaletteSource(): TagPaletteSource
-}
-
-/**
- * Sections 模式（plan v3.1 扩展点）：预留的占位 section。
- *
- * - 6b 阶段仅用于 Attachments 视觉占位（Tags 已替换为真正的 TagSection）
- * - 未来附件功能替换为 AttachmentsSection（独立文件）
- * - 此函数为 file-private，外部使用应 import 真正的 section 文件
- */
-@Composable
-private fun PlaceholderSection(title: String, hint: String) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
 }

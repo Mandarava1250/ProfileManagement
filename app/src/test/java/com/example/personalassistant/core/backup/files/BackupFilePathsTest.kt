@@ -1,8 +1,11 @@
 package com.example.personalassistant.core.backup.files
 
 import com.example.personalassistant.core.backup.model.BackupPayload
+import com.example.personalassistant.core.storage.StoredAttachment
+import com.example.personalassistant.core.storage.StoredAttachmentCodec
 import com.example.personalassistant.feature.finance.data.local.TransactionEntity
 import com.example.personalassistant.feature.profile.data.local.UserProfileEntity
+import com.example.personalassistant.feature.task.data.local.TaskEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -291,5 +294,32 @@ class BackupFilePathsTest {
         )
 
         assertEquals(original, roundTrip)
+    }
+
+    @Test
+    fun `任务多附件与记账附件使用同一套备份路径换算`() {
+        val original = BackupPayload(
+            tasks = listOf(
+                TaskEntity(
+                    id = 1L,
+                    title = "带附件的任务",
+                    attachmentsJson = StoredAttachmentCodec.encode(
+                        listOf(
+                            StoredAttachment(uriOf(attachmentsDir(), "a.pdf"), "a.pdf"),
+                            StoredAttachment(uriOf(attachmentsDir(), "b.png"), "b.png"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val relative = BackupFilePayloadMapper.toRelative(original)
+        val local = BackupFilePayloadMapper.toLocal(relative, attachmentsDir(), avatarsDir())
+
+        assertEquals(
+            listOf("files/attachments/a.pdf", "files/attachments/b.png"),
+            StoredAttachmentCodec.decode(relative.tasks.single().attachmentsJson).map { it.uri },
+        )
+        assertEquals(original, local)
     }
 }

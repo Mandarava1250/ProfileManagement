@@ -62,7 +62,7 @@ import com.example.personalassistant.feature.timetable.data.local.SemesterEntity
  *
  * ⚠️ 升版时必须同步：本常量 + 新 Migration + `BackupFormatVersion.DB_VERSION`。
  */
-const val APP_DATABASE_VERSION = 37
+const val APP_DATABASE_VERSION = 38
 
 /**
  * App 主数据库
@@ -255,6 +255,7 @@ abstract class AppDatabase : RoomDatabase() {
                   MIGRATION_34_35,
                   MIGRATION_35_36,
                   MIGRATION_36_37,
+                  MIGRATION_37_38,
             )
     }
 }

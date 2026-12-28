@@ -15,6 +15,7 @@ import com.example.personalassistant.core.backup.model.BackupFormatVersion
 import com.example.personalassistant.core.backup.model.BackupLimits
 import com.example.personalassistant.core.backup.model.BackupManifest
 import com.example.personalassistant.core.backup.model.BackupPayload
+import com.example.personalassistant.core.storage.StoredAttachmentCodec
 import com.example.personalassistant.core.backup.model.BackupResult
 import com.example.personalassistant.core.backup.model.BackupTooLargeException
 import com.example.personalassistant.core.holiday.model.HolidayEntity
@@ -287,6 +288,12 @@ class BackupExporter @Inject constructor(
             val uri = tx.attachmentUri ?: return@forEach
             val rel = BackupFilePaths.toRelativePath(uri) ?: return@forEach
             targets.putIfAbsent(rel, uri)
+        }
+        payload.tasks.forEach { task ->
+            StoredAttachmentCodec.decode(task.attachmentsJson).forEach { attachment ->
+                val rel = BackupFilePaths.toRelativePath(attachment.uri) ?: return@forEach
+                targets.putIfAbsent(rel, attachment.uri)
+            }
         }
         payload.userProfiles.forEach { profile ->
             val uri = profile.avatarUri ?: return@forEach

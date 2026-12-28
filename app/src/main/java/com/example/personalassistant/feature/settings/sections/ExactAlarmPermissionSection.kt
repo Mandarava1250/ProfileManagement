@@ -1,7 +1,5 @@
 package com.example.personalassistant.feature.settings.sections
 
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,7 +10,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,11 +21,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import com.example.personalassistant.core.notification.ExactAlarmPermissionHelper
 import com.example.personalassistant.core.ui.components.GroupEntryRow
+import com.example.personalassistant.core.ui.components.rememberLifecycleResumeTick
 import com.example.personalassistant.service.reminder.ExactAlarmUpgradeViewModel
 
 /** 精确闹钟（v3 属性行）：状态放右侧，点行去系统设置；权限刚打开时自动升级已排闹钟。 */
@@ -88,28 +83,10 @@ fun ExactAlarmPermissionSection(
 private fun rememberExactAlarmPermissionState(): Boolean? {
     val context = LocalContext.current
     var granted by remember { mutableStateOf<Boolean?>(null) }
-    var refreshTick by remember { mutableStateOf(0) }
-
-    val lifecycleOwner = remember(context) { context.findLifecycleOwner() }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
-        }
-        lifecycleOwner?.lifecycle?.addObserver(observer)
-        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
-    }
+    val refreshTick = rememberLifecycleResumeTick()
 
     LaunchedEffect(refreshTick) {
         granted = ExactAlarmPermissionHelper.canScheduleExact(context)
     }
     return granted
-}
-
-private fun Context.findLifecycleOwner(): LifecycleOwner? {
-    var current: Context? = this
-    while (current != null) {
-        if (current is LifecycleOwner) return current
-        current = (current as? ContextWrapper)?.baseContext
-    }
-    return null
 }

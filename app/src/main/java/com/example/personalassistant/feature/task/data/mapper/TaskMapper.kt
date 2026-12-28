@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.data.mapper
 
 import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.money.yuanToCents
+import com.example.personalassistant.core.storage.StoredAttachmentCodec
 import com.example.personalassistant.feature.task.data.local.TaskEntity
 import com.example.personalassistant.feature.task.domain.model.RepeatType
 import com.example.personalassistant.feature.task.domain.model.Task
@@ -68,6 +69,7 @@ internal fun TaskEntity.toDomain(): Task = Task(
     hasCustomEndTime = hasCustomEndTime,
     completedAt = completedAt,
     isPinned = isPinned,
+    attachments = StoredAttachmentCodec.decode(attachmentsJson),
 )
 
 internal fun Task.toEntity(): TaskEntity = TaskEntity(
@@ -105,6 +107,7 @@ internal fun Task.toEntity(): TaskEntity = TaskEntity(
     hasCustomEndTime = hasCustomEndTime,
     completedAt = completedAt,
     isPinned = isPinned,
+    attachmentsJson = StoredAttachmentCodec.encodeOrNull(attachments),
 )
 
 private fun TaskEntity.legacyReminderRule(): List<TaskReminderRule> = when {

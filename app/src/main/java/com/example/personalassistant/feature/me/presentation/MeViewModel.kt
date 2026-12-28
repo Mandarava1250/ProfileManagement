@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.me.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.core.academic.GpaRule
 import com.example.personalassistant.feature.me.domain.model.StudentProfile
 import com.example.personalassistant.feature.me.domain.repository.StudentProfileRepository
@@ -16,9 +17,11 @@ import com.example.personalassistant.feature.timetable.domain.repository.CourseR
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import com.example.personalassistant.feature.timetable.domain.usecase.CourseRecordStatistics
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -44,6 +47,7 @@ class MeViewModel @Inject constructor(
     private val reverseCalculateGpa: ReverseCalculateGpaUseCase,
     // Phase 30：成绩记录（`course_records`）—— 加权统计与「记录优先」的 GPA 都要它
     private val courseRecordRepository: CourseRecordRepository,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val accountId = AccountIds.DEFAULT_ACCOUNT_ID
@@ -60,7 +64,7 @@ class MeViewModel @Inject constructor(
             currentSemesterName = currentSemester?.name,
             records = records,
         )
-    }.stateIn(
+    }.flowOn(computationDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MeUiState(),

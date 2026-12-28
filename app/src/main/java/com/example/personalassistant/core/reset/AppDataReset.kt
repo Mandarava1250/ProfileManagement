@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.room.RoomDatabase
 import com.example.personalassistant.core.database.AppDatabase
 import com.example.personalassistant.core.storage.AttachmentStore
+import com.example.personalassistant.feature.task.data.preferences.TaskEditorStateStore
+import com.example.personalassistant.navigation.MainRouteStore
 import com.example.personalassistant.core.storage.AVATAR_SUBDIR
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -53,6 +55,7 @@ class AppDataReset @Inject constructor(
     private val database: AppDatabase,
     private val dataStore: DataStore<Preferences>,
     private val attachmentStore: AttachmentStore,
+    private val taskEditorStateStore: TaskEditorStateStore,
 ) : DataResetExecutor {
 
     /**
@@ -70,6 +73,8 @@ class AppDataReset @Inject constructor(
     override suspend fun resetAll(): ResetReport {
         val dbOk = runCatching { database.clearAllTables() }.isSuccess
         val dataStoreOk = runCatching { dataStore.edit { it.clear() } }.isSuccess
+        val taskEditorOk = runCatching { taskEditorStateStore.clearAll() }.getOrDefault(false)
+        val navigationOk = runCatching { MainRouteStore.clear(context) }.getOrDefault(false)
         val attachmentsOk = runCatching { attachmentStore.deleteAllInDir() }.isSuccess
         // Phase 2.8：头像清理要**如实**报告失败数。
         // 以前 `wipeAvatarsDir()` 恒返回 true，`File.delete()` 的返回值被丢掉 ——
@@ -78,7 +83,7 @@ class AppDataReset @Inject constructor(
             .getOrElse { AvatarWipeOutcome(deleted = 0, failures = 1) }
         return ResetReport(
             databaseCleared = dbOk,
-            datastoreCleared = dataStoreOk,
+            datastoreCleared = dataStoreOk && taskEditorOk && navigationOk,
             attachmentsCleared = attachmentsOk,
             avatarsCleared = avatarWipe.succeeded,
             avatarDeleteFailures = avatarWipe.failures,

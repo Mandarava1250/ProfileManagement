@@ -2,9 +2,11 @@ package com.example.personalassistant.feature.globalsearch.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.feature.globalsearch.domain.usecase.GlobalSearchUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class GlobalSearchViewModel @Inject constructor(
     private val useCase: GlobalSearchUseCase,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val _queryFlow = MutableStateFlow("")
@@ -46,6 +50,7 @@ class GlobalSearchViewModel @Inject constructor(
                 )
             }
         }
+        .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),

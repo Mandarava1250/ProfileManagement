@@ -76,7 +76,7 @@ import javax.inject.Singleton
  * ## Phase 3：账户隔离怎么落在这里（接口签名一个都没改）
  * - **写路径**（suspend）：先 `awaitAccountId()` 取快照，再 `entity.copy(accountId = ...)`；
  *   DAO 的事务方法一律从 entity 的 accountId 派生零钱池归属。
- * - **读路径**（Flow）：统一 `accountIdFlow.flatMapLatest { dao.query(it, ...) }`。
+ * - **读路径**（Flow）：统一走 `observeForCurrentAccount { dao.query(it, ...) }`。
  *   切账户 → DataStore 发新值 → 整条读流重订阅 → 记账页/预算/零钱池/搜索结果自动换新账本，
  *   UI 侧不需要任何手动 refresh。
  *
@@ -114,6 +114,11 @@ class FinanceRepositoryImpl @Inject constructor(
 
     /** 当前账户 id 的读源头：订阅即建立，切账户即重发 */
     private val accountIdFlow: Flow<Long> = currentAccountRepository.currentAccountIdFlow()
+
+    /** 当前账户的只读查询统一入口，防止各读路径各自拼 flatMapLatest 时漏掉账户切换。 */
+    private fun <T> observeForCurrentAccount(
+        query: (accountId: Long) -> Flow<T>,
+    ): Flow<T> = accountIdFlow.flatMapLatest(query)
 
     /**
      * 记账账期的月截止日策略
@@ -326,12 +331,12 @@ class FinanceRepositoryImpl @Inject constructor(
         }
 
     override fun observeAllTransactions(): Flow<List<Transaction>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeAllTransactions(accountId)
         }.map { list -> list.map { it.toDomain() } }
 
     override fun observeTransactionsBetween(start: Long, end: Long): Flow<List<Transaction>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeBetween(accountId, start, end)
         }.map { list -> list.map { it.toDomain() } }
 
@@ -340,19 +345,19 @@ class FinanceRepositoryImpl @Inject constructor(
         start: Long,
         end: Long,
     ): Flow<List<Transaction>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeByTypeBetween(accountId, type.storageValue, start, end)
         }.map { list -> list.map { it.toDomain() } }
 
     override fun searchTransactions(keyword: String): Flow<List<Transaction>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.searchTransactions(accountId, LikeEscape.contains(keyword))
         }.map { list -> list.map { it.toDomain() } }
 
     // ===================== 分类 =====================
 
     override fun observeCategories(): Flow<List<FinanceCategory>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeAllCategories(accountId)
         }.map { list ->
             // 过滤内置「转账」分类（type=2）。分类管理页走的是本方法（不过滤 type 的全量查询），
@@ -366,12 +371,12 @@ class FinanceRepositoryImpl @Inject constructor(
         }
 
     override fun observeCategoriesByType(type: TransactionType): Flow<List<FinanceCategory>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeCategoriesByType(accountId, type.storageValue)
         }.map { list -> list.map { it.toDomain() } }
 
     override fun searchCategories(keyword: String): Flow<List<FinanceCategory>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.searchCategories(accountId, LikeEscape.contains(keyword))
         }.map { list -> list.map { it.toDomain() } }
 
@@ -663,7 +668,7 @@ class FinanceRepositoryImpl @Inject constructor(
             }.map { it?.toDomain() }
 
     override fun observeAllBudgets(): Flow<List<MonthlyBudget>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeAllBudgets(accountId)
         }.map { list -> list.map { it.toDomain() } }
 
@@ -703,7 +708,7 @@ class FinanceRepositoryImpl @Inject constructor(
     // ===================== 分类预算（Phase 30 记账改造）====================
 
     override fun observeCategoryBudgets(yearMonth: String): Flow<List<CategoryBudget>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             categoryBudgetDao.observeCategoryBudgets(accountId, yearMonth)
         }.map { list -> list.map { it.toDomain() } }
 
@@ -719,7 +724,7 @@ class FinanceRepositoryImpl @Inject constructor(
     override fun observeExpenseByCategory(yearMonth: String): Flow<Map<Long, Long>> =
         cutoffPolicyFlow.flatMapLatest { policy ->
             val (monthStart, monthEndExclusive) = BillingCycle.rangeOf(yearMonth, policy)
-            accountIdFlow.flatMapLatest { accountId ->
+            observeForCurrentAccount { accountId ->
                 financeDao.getExpenseByCategory(accountId, monthStart, monthEndExclusive)
             }
         }.map { list ->
@@ -772,7 +777,7 @@ class FinanceRepositoryImpl @Inject constructor(
     // ===================== 零钱池 =====================
 
     override fun observeTodayPool(): Flow<DailyPool?> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             todayStartMillisFlow().flatMapLatest { todayStart ->
                 financeDao.observeDailyPool(accountId, todayStart)
             }
@@ -986,7 +991,7 @@ class FinanceRepositoryImpl @Inject constructor(
     // ===================== 批次 D：零钱池 =====================
 
     override fun observeCoinPool(): Flow<CoinPool?> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeCoinPool(accountId)
         }.map { it?.toDomain() }
 
@@ -1075,7 +1080,7 @@ class FinanceRepositoryImpl @Inject constructor(
     // ===================== Phase 30 记账改造：固定支出 =====================
 
     override fun observeRecurringExpenses(): Flow<List<RecurringExpense>> =
-        accountIdFlow.flatMapLatest { accountId ->
+        observeForCurrentAccount { accountId ->
             financeDao.observeRecurringExpenses(accountId)
         }.map { list -> list.map { it.toDomain() } }
 

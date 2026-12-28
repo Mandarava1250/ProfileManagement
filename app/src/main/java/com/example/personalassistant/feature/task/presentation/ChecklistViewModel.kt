@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
 import com.example.personalassistant.feature.task.domain.model.ChecklistGroup
 import com.example.personalassistant.feature.task.domain.model.ChecklistSort
@@ -11,6 +12,7 @@ import com.example.personalassistant.feature.task.domain.model.NamedFilter
 import com.example.personalassistant.feature.task.domain.model.SmartList
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskList
+import com.example.personalassistant.feature.task.domain.model.TaskWorkspaceState
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.feature.task.domain.model.applyTo
 import com.example.personalassistant.feature.task.domain.model.groupChecklistItems
@@ -25,6 +27,7 @@ import com.example.personalassistant.feature.finance.domain.repository.FinanceRe
 import com.example.personalassistant.feature.task.domain.repository.ChecklistDefaultsRepository
 import com.example.personalassistant.feature.task.domain.repository.NamedFilterRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskWorkspaceRepository
 import com.example.personalassistant.feature.task.domain.usecase.AddChecklistItemUseCase
 import com.example.personalassistant.feature.task.domain.usecase.AddNestedChecklistItemUseCase
 import com.example.personalassistant.feature.task.domain.usecase.AttachTagToChecklistItemUseCase
@@ -44,12 +47,14 @@ import com.example.personalassistant.feature.task.domain.usecase.SetTaskPinnedUs
 import com.example.personalassistant.feature.task.domain.usecase.ToggleChecklistItemUseCase
 import com.example.personalassistant.feature.task.domain.usecase.UpdateChecklistItemUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -104,7 +109,11 @@ class ChecklistViewModel @Inject constructor(
     private val createTag: CreateTagUseCase,
     // ===== Phase 24：置顶 =====
     private val setTaskPinned: SetTaskPinnedUseCase,
+    private val workspaceRepository: TaskWorkspaceRepository,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
+
+    private val restoredWorkspace = workspaceRepository.loadWorkspace()
 
     // ===== Phase 31：写操作失败的出口 =====
 
@@ -228,10 +237,10 @@ class ChecklistViewModel @Inject constructor(
     }
 
     /** 当前筛选条件（分类 / 标签 / 分组 / 排序）。 */
-    private val filterState = MutableStateFlow(ChecklistFilter())
+    private val filterState = MutableStateFlow(restoredWorkspace.filter)
 
     /** Phase 17：当前视图（智能清单 or 用户清单）。 */
-    private val currentViewState = MutableStateFlow<ChecklistView>(ChecklistView.Default)
+    private val currentViewState = MutableStateFlow(restoredWorkspace.view)
 
     /**
      * Phase 19：命名过滤器列表（用户保存的筛选条件组合）。
@@ -283,7 +292,7 @@ class ChecklistViewModel @Inject constructor(
             // Phase 18.4：全局手动顺序（**不按视图过滤**）—— 拖拽排序靠它保住别项的位置
             allTopLevelIds = items.map { it.task.id },
         )
-    }.stateIn(
+    }.flowOn(computationDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ChecklistUiState(),
@@ -314,6 +323,7 @@ class ChecklistViewModel @Inject constructor(
     /** 切到某个视图（智能清单 / 用户清单）。 */
     fun selectView(view: ChecklistView) {
         currentViewState.value = view
+        persistWorkspace()
     }
 
     /** 切到某个智能清单。 */
@@ -843,26 +853,31 @@ class ChecklistViewModel @Inject constructor(
     /** 按分类筛选（null = 不筛）。 */
     fun setCategoryFilter(category: String?) {
         filterState.update { it.copy(category = category) }
+        persistWorkspace()
     }
 
     /** 按标签筛选（null = 不筛）。 */
     fun setTagFilter(tagId: Long?) {
         filterState.update { it.copy(tagId = tagId) }
+        persistWorkspace()
     }
 
     /** 切换分组方式。 */
     fun setGroup(group: ChecklistGroup) {
         filterState.update { it.copy(group = group) }
+        persistWorkspace()
     }
 
     /** 切换排序方式。 */
     fun setSort(sort: ChecklistSort) {
         filterState.update { it.copy(sort = sort) }
+        persistWorkspace()
     }
 
     /** 清空所有筛选条件（回到默认：不筛 / 不分组 / 手动顺序）。 */
     fun resetFilter() {
         filterState.value = ChecklistFilter()
+        persistWorkspace()
     }
 
     // ===== Phase 19：命名过滤器 =====
@@ -906,11 +921,13 @@ class ChecklistViewModel @Inject constructor(
                 expression = filter.expression.toExpression(),
             )
         }
+        persistWorkspace()
     }
 
     /** 取消套用命名过滤器（保留手动分类 / 标签筛选）。 */
     fun clearNamedFilter() {
         filterState.update { it.copy(expression = null) }
+        persistWorkspace()
     }
 
     /** 删除一个命名过滤器。 */
@@ -918,5 +935,11 @@ class ChecklistViewModel @Inject constructor(
         viewModelScope.launch {
             reportWriteError("删除筛选器") { namedFilterRepository.delete(name) }
         }
+    }
+
+    private fun persistWorkspace() {
+        workspaceRepository.saveWorkspace(
+            TaskWorkspaceState(view = currentViewState.value, filter = filterState.value),
+        )
     }
 }

@@ -1,5 +1,8 @@
 package com.example.personalassistant.feature.task.presentation
 
+import com.example.personalassistant.feature.task.presentation.edit.FakeTaskWorkspaceRepository
+import com.example.personalassistant.feature.task.domain.model.TaskWorkspaceState
+
 import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
 import com.example.personalassistant.feature.task.domain.model.ChecklistGroup
 import com.example.personalassistant.feature.task.domain.model.ChecklistItem
@@ -250,6 +253,7 @@ class ChecklistViewModelTest {
         tagRepo: TagRepository = FakeTagRepository(),
         listRepo: FakeTaskListRepository = FakeTaskListRepository(),
         taskRepo: FakeTaskRepository = FakeTaskRepository(),
+        workspaceRepository: FakeTaskWorkspaceRepository = FakeTaskWorkspaceRepository(),
         selectAll: Boolean = true,
     ): ChecklistViewModel {
         val vm = ChecklistViewModel(
@@ -284,6 +288,8 @@ class ChecklistViewModelTest {
         createTag = CreateTagUseCase(tagRepo),
         // ===== Phase 24：置顶 =====
             setTaskPinned = SetTaskPinnedUseCase(taskRepo),
+            workspaceRepository = workspaceRepository,
+            computationDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         // 这些用例验证增删改查本身，不验证抽屉初始视图；统一切到「全部」，
         // 避免没有截止日期的夹具被「今天」默认视图筛掉。
@@ -301,6 +307,26 @@ class ChecklistViewModelTest {
             ChecklistView.Smart(SmartList.TODAY),
             state.currentView,
         )
+    }
+
+    @Test
+    fun restoresAndPersistsWorkspaceViewAndFilter() = runTest {
+        val workspace = FakeTaskWorkspaceRepository(
+            TaskWorkspaceState(
+                view = ChecklistView.Smart(SmartList.ALL),
+                filter = ChecklistFilter(sort = ChecklistSort.PRIORITY),
+            ),
+        )
+        val vm = makeVm(workspaceRepository = workspace, selectAll = false)
+        val state = vm.uiState.first { !it.isLoading }
+
+        assertEquals(SmartList.ALL, (state.currentView as ChecklistView.Smart).smartList)
+        assertEquals(ChecklistSort.PRIORITY, state.filter.sort)
+
+        vm.setSort(ChecklistSort.DUE_DATE)
+
+        assertEquals(ChecklistSort.DUE_DATE, workspace.state.filter.sort)
+        assertEquals(SmartList.ALL, (workspace.state.view as ChecklistView.Smart).smartList)
     }
 
     @Test

@@ -150,6 +150,7 @@ class TaskViewModelDisplayTest {
             toggleTaskComplete = toggle,
             deleteTask = delete,
             taskDisplayRepository = displayRepo,
+            computationDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         )
         return vm to displayRepo
     }

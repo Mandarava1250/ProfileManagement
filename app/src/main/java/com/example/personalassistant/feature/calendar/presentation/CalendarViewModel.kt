@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.calendar.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.personalassistant.core.di.DefaultDispatcher
 import com.example.personalassistant.core.lunar.LunarCalendar
 import com.example.personalassistant.core.money.centsToYuan
 import com.example.personalassistant.core.utils.DateUtils
@@ -47,6 +48,7 @@ import com.example.personalassistant.feature.timetable.domain.usecase.ObserveCur
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.calendar.domain.usecase.ObserveUndatedTasksUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -60,6 +62,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -118,6 +121,7 @@ class CalendarViewModel @Inject constructor(
     // Phase 24B：习惯打卡写入口 —— 走 habit 域的 UseCase，
     // 跟 toggleTask 走 ToggleTaskCompleteUseCase 是同一个规矩（规则只在习惯域里定义一份）
     private val checkInHabitUseCase: CheckInHabitUseCase,
+    @DefaultDispatcher private val computationDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val _currentYearMonth = MutableStateFlow(DateUtils.currentYearMonth())
@@ -161,6 +165,7 @@ class CalendarViewModel @Inject constructor(
             .flatMapLatest { date ->
                 if (date == null) flowOf(emptyList()) else observeAgendaDays(date, scope)
             }
+            .flowOn(computationDispatcher)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
@@ -299,6 +304,7 @@ class CalendarViewModel @Inject constructor(
     ) { summary, live, saved ->
         buildUiState(summary, live, saved)
     }
+        .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -342,6 +348,7 @@ class CalendarViewModel @Inject constructor(
                 )
             } ?: emptyList()
         }
+        .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -366,6 +373,7 @@ class CalendarViewModel @Inject constructor(
             observeMonthSummary(weekStart, weekEndExclusive, today)
                 .map { summary -> generateWeekCells(date, summary, today) }
         }
+        .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -383,6 +391,7 @@ class CalendarViewModel @Inject constructor(
     val weekTimeline: StateFlow<WeekTimeline> = _selectedDate
         .filterNotNull()
         .flatMapLatest { date -> observeWeekTimeline(date) }
+        .flowOn(computationDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),

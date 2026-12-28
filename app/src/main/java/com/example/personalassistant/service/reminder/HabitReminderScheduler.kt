@@ -5,7 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
+import com.example.personalassistant.core.notification.scheduleExactOrFallback
 import com.example.personalassistant.feature.habit.domain.model.Habit
 import com.example.personalassistant.feature.habit.domain.util.isScheduledOn
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -79,15 +79,7 @@ class HabitReminderScheduler @Inject constructor(
             encouragement = habit.encouragement,
         ) ?: return
         val millis = trigger.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, millis, pi)
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
-            }
-        } catch (_: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, millis, pi)
-        }
+        alarmManager.scheduleExactOrFallback(millis, pi)
     }
 
     private fun pendingIntent(

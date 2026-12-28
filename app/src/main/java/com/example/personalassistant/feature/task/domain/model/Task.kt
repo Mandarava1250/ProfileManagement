@@ -1,6 +1,7 @@
 package com.example.personalassistant.feature.task.domain.model
 
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
+import com.example.personalassistant.core.storage.StoredAttachment
 
 /**
  * 任务（Domain 模型）
@@ -103,6 +104,9 @@ data class Task(
 
     /** 置顶（恒在列表最前）。 */
     val isPinned: Boolean = false,
+
+    /** 已复制到应用私有目录的任务附件。 */
+    val attachments: List<StoredAttachment> = emptyList(),
 
     // ===== Phase 22.2：搜索命中来源（纯展示用，不落库） =====
 

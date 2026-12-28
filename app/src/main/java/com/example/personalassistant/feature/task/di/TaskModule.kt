@@ -11,13 +11,17 @@ import com.example.personalassistant.feature.task.data.repository.TaskListReposi
 import com.example.personalassistant.feature.task.data.repository.TaskCategoryRepositoryImpl
 import com.example.personalassistant.feature.task.data.repository.TaskRepositoryImpl
 import com.example.personalassistant.feature.task.data.preferences.NamedFilterRepositoryImpl
+import com.example.personalassistant.feature.task.data.preferences.TaskEditorStateStore
 import com.example.personalassistant.feature.task.domain.reminder.ReminderScheduler
 import com.example.personalassistant.feature.task.domain.repository.ChecklistRepository
 import com.example.personalassistant.feature.task.domain.repository.NamedFilterRepository
 import com.example.personalassistant.feature.task.domain.repository.TagRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskListRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskCategoryRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskDraftRepository
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskTemplateRepository
+import com.example.personalassistant.feature.task.domain.repository.TaskWorkspaceRepository
 import com.example.personalassistant.feature.task.presentation.util.DefaultTagPaletteSource
 import com.example.personalassistant.feature.task.presentation.util.TagPaletteSource
 import dagger.Binds
@@ -72,6 +76,18 @@ abstract class TaskModule {
     @Binds
     @Singleton
     abstract fun bindNamedFilterRepository(impl: NamedFilterRepositoryImpl): NamedFilterRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTaskDraftRepository(impl: TaskEditorStateStore): TaskDraftRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTaskTemplateRepository(impl: TaskEditorStateStore): TaskTemplateRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTaskWorkspaceRepository(impl: TaskEditorStateStore): TaskWorkspaceRepository
 
     @Binds
     @Singleton

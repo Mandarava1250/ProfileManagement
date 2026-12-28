@@ -128,6 +128,7 @@ class MeViewModelTest {
         calculateGpa = gpaUseCase,
         reverseCalculateGpa = ReverseCalculateGpaUseCase(),
         courseRecordRepository = recordRepository,
+        computationDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     )
 
     /** 备好档案 + 学期 + 课，然后开始收集状态 */

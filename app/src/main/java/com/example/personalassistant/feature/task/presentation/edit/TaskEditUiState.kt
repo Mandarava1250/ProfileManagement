@@ -1,6 +1,8 @@
 package com.example.personalassistant.feature.task.presentation.edit
 
 import com.example.personalassistant.core.holiday.model.HolidayStrategy
+import com.example.personalassistant.core.storage.StoredAttachment
+import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.ParsedQuickInput
 import com.example.personalassistant.feature.task.domain.model.Task
@@ -8,6 +10,7 @@ import com.example.personalassistant.feature.task.domain.model.TaskCategory
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.feature.task.domain.model.TaskReminderRule
+import com.example.personalassistant.feature.task.domain.model.TaskTemplate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -63,6 +66,11 @@ data class TaskEditUiState(
     /** 清单金额（元，空串 = 未设置） */
     val amountText: String = "",
     val amountError: String? = null,
+    /** 已复制到应用私有目录的附件。 */
+    val attachments: List<StoredAttachment> = emptyList(),
+    val isImportingAttachments: Boolean = false,
+    /** 可供新建任务套用的用户模板。 */
+    val templates: List<TaskTemplate> = emptyList(),
     /** 当前任务的标签 id；保存时同步 task_tag_cross_ref */
     val selectedTagIds: Set<Long> = emptySet(),
     val availableTags: List<com.example.personalassistant.feature.task.domain.model.Tag> = emptyList(),
@@ -173,7 +181,8 @@ data class TaskEditUiState(
     val shouldRequestNotificationPermission: Boolean = false,
 ) {
     val canSave: Boolean
-        get() = !isLoading && title.isNotBlank() && !hasReminderWithoutBase && amountError == null
+        get() = !isLoading && !isImportingAttachments && title.isNotBlank() &&
+            !hasReminderWithoutBase && amountError == null
 
     val dueDateLabel: String
         get() = dueDate?.let { formatDueDateLabel(it) } ?: "未设置"
@@ -289,16 +298,7 @@ private fun formatDueDateLabel(millis: Long): String {
     val dateTime = Instant.ofEpochMilli(millis).atZone(zone)
     val date = dateTime.toLocalDate()
     val today = LocalDate.now(zone)
-    val dayText = when (date) {
-        today -> "今天"
-        today.plusDays(1) -> "明天"
-        today.minusDays(1) -> "昨天"
-        else -> if (date.year == today.year) {
-            "${date.monthValue}/${date.dayOfMonth}"
-        } else {
-            "${date.year}/${date.monthValue}/${date.dayOfMonth}"
-        }
-    }
+    val dayText = DateUtils.formatRelativeDate(date, today)
     // 正好落在 UTC 零点 → 老数据，只显示日期
     if (millis % MILLIS_PER_DAY == 0L) return dayText
     val time = dateTime.toLocalTime()

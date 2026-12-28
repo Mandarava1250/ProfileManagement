@@ -1,5 +1,6 @@
 package com.example.personalassistant.navigation
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +87,13 @@ import com.example.personalassistant.feature.habit.presentation.HabitScreen
 import com.example.personalassistant.feature.me.MeScreen
 import com.example.personalassistant.feature.me.presentation.GpaRuleEditScreen
 import com.example.personalassistant.feature.settings.SettingsScreen
+import com.example.personalassistant.feature.settings.AppSettingsScreen
+import com.example.personalassistant.feature.settings.CalendarModuleSettingsScreen
+import com.example.personalassistant.feature.settings.FinanceModuleSettingsScreen
+import com.example.personalassistant.feature.settings.HabitModuleSettingsScreen
+import com.example.personalassistant.feature.settings.MeModuleSettingsScreen
+import com.example.personalassistant.feature.settings.TaskModuleSettingsScreen
+import com.example.personalassistant.feature.settings.TaskTemplateSettingsScreen
 import com.example.personalassistant.feature.settings.appearance.AppearanceScreen
 import com.example.personalassistant.feature.settings.backup.BackupPreviewScreen
 import com.example.personalassistant.feature.task.TaskScreen
@@ -125,6 +134,8 @@ import com.example.personalassistant.feature.timetable.presentation.ticktick.Tic
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
+    val context = LocalContext.current
+    val restoredStartRoute = remember { MainRouteStore.load(context) }
     // 日历三视图共享的 ViewModel —— 挂在 NavHost（Activity）作用域上，
     // 所以「日 / 周 / 月」切来切去，「选中日」不会丢。
     val calendarViewModel: CalendarViewModel = hiltViewModel()
@@ -141,6 +152,10 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    LaunchedEffect(currentRoute) {
+        currentRoute?.takeIf(::isTopLevelRoute)?.let { MainRouteStore.save(context, it) }
+    }
 
     val showBottomBar = isBottomBarRoute(currentRoute)
 
@@ -235,7 +250,7 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
             NavHost(
                 navController = navController,
                 // Phase 14：首屏改为日历 —— 日历的「日」视图就是「今日」，符合今日优先的思路
-                startDestination = Screen.CalendarDay.route,
+                startDestination = restoredStartRoute,
                 modifier = Modifier.padding(innerPadding),
             ) {
                 // === 4 个主 Tab + 「我」「设置」（后两者从更多面板进入）===
@@ -255,6 +270,41 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                 composable(BottomTab.Finance.screen.route) { FinanceScreen(navController) }
                 composable(Screen.Me.route) { MeScreen(navController) }
                 composable(Screen.Settings.route) { SettingsScreen(navController) }
+                composable(Screen.TaskModuleSettings.route) {
+                    TaskModuleSettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenTemplateSettings = {
+                            navController.navigate(Screen.TaskTemplateSettings.route)
+                        },
+                    )
+                }
+                composable(Screen.FinanceModuleSettings.route) {
+                    FinanceModuleSettingsScreen(
+                        navController = navController,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Screen.CalendarModuleSettings.route) {
+                    CalendarModuleSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(Screen.HabitModuleSettings.route) {
+                    HabitModuleSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(Screen.MeModuleSettings.route) {
+                    MeModuleSettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenGpaRule = { navController.navigate(Screen.EditGpaRule.route) },
+                    )
+                }
+                composable(Screen.AppSettings.route) {
+                    AppSettingsScreen(
+                        navController = navController,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Screen.TaskTemplateSettings.route) {
+                    TaskTemplateSettingsScreen(onBack = { navController.popBackStack() })
+                }
 
                 // === 二级页面 ===
 
@@ -305,7 +355,13 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                     ),
                 ) { entry ->
                     val taskId = entry.arguments?.getLong(Screen.EditTask.ARG_TASK_ID) ?: -1L
-                    TaskEditScreen(taskId = taskId, onBack = { navController.popBackStack() })
+                    TaskEditScreen(
+                        taskId = taskId,
+                        onBack = { navController.popBackStack() },
+                        onOpenSettings = {
+                            navController.navigate(Screen.TaskTemplateSettings.route)
+                        },
+                    )
                 }
 
                 // === Phase 6b 任务详情页 ===
@@ -657,3 +713,37 @@ private typealias NavHostController = androidx.navigation.NavHostController
 
 /** 日志 tag（通知深链相关） */
 private const val TAG = "AppNavHost"
+
+/** 冷启动只恢复任务、课表、记账、日历、我、设置这些根入口，不重放详情或编辑子页。 */
+internal fun isTopLevelRoute(route: String?): Boolean = route in setOf(
+    Screen.CalendarDay.route,
+    Screen.CalendarWeek.route,
+    Screen.CalendarMonth.route,
+    BottomTab.Tasks.screen.route,
+    BottomTab.Timetable.screen.route,
+    BottomTab.Finance.screen.route,
+    Screen.Me.route,
+    Screen.Settings.route,
+)
+
+internal object MainRouteStore {
+    private const val PREFS = "main_navigation_state"
+    private const val KEY_ROUTE = "last_top_level_route"
+
+    fun load(context: Context): String {
+        val route = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ROUTE, null)
+        return route?.takeIf(::isTopLevelRoute) ?: Screen.CalendarDay.route
+    }
+
+    fun save(context: Context, route: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ROUTE, route)
+            .apply()
+    }
+
+    fun clear(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+}
