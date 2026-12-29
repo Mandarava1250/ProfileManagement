@@ -291,6 +291,36 @@ class TaskEditScreenTest {
     }
 
     @Test
+    fun modalMoreMenuInvokesFullScreenAndSettings() {
+        val fakeVm = FakeTaskEditViewModel(
+            initialState = TaskEditUiState(
+                isNew = true,
+                isLoading = false,
+            ),
+        )
+        var openedFullScreen = false
+        var openedSettings = false
+        composeTestRule.setContent {
+            TaskEditScreen(
+                taskId = -1L,
+                onBack = {},
+                inModalSheet = true,
+                viewModel = fakeVm,
+                onOpenFullScreen = { openedFullScreen = true },
+                onOpenSettings = { openedSettings = true },
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("更多").performClick()
+        composeTestRule.onNodeWithText("全屏").performClick()
+        assert(openedFullScreen) { "全屏入口未调用回调" }
+
+        composeTestRule.onNodeWithContentDescription("更多").performClick()
+        composeTestRule.onNodeWithText("设置").performClick()
+        assert(openedSettings) { "设置入口未调用回调" }
+    }
+
+    @Test
     fun when_shouldRequestPermission_true_then_LaunchedEffect_consumes_signal() {
         val fakeVm = FakeTaskEditViewModel(
             initialState = TaskEditUiState(

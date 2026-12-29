@@ -99,6 +99,7 @@ import com.example.personalassistant.feature.settings.backup.BackupPreviewScreen
 import com.example.personalassistant.feature.task.TaskScreen
 import com.example.personalassistant.feature.task.presentation.detail.TaskDetailScreen
 import com.example.personalassistant.feature.task.presentation.edit.TaskEditScreen
+import com.example.personalassistant.feature.task.presentation.edit.TaskEditViewModel
 import com.example.personalassistant.feature.task.presentation.search.TaskSearchScreen
 import com.example.personalassistant.feature.task.presentation.util.LocalTaskCategories
 import com.example.personalassistant.feature.task.presentation.util.TaskCategoriesViewModel
@@ -355,9 +356,17 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                     ),
                 ) { entry ->
                     val taskId = entry.arguments?.getLong(Screen.EditTask.ARG_TASK_ID) ?: -1L
+                    val initialDate = entry.arguments?.getLong(Screen.EditTask.ARG_DATE) ?: -1L
+                    val editTaskViewModel: TaskEditViewModel = hiltViewModel()
+                    if (taskId <= 0L && initialDate >= 0L) {
+                        LaunchedEffect(taskId, initialDate) {
+                            editTaskViewModel.setInitialNewTaskDate(initialDate)
+                        }
+                    }
                     TaskEditScreen(
                         taskId = taskId,
                         onBack = { navController.popBackStack() },
+                        viewModel = editTaskViewModel,
                         onOpenSettings = {
                             navController.navigate(Screen.TaskTemplateSettings.route)
                         },
