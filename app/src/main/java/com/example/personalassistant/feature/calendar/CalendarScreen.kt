@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -442,17 +441,24 @@ fun CalendarScreen(
         val sheetViewModel: TaskEditViewModel = hiltViewModel(key = "calendar-new-task-$newTaskSession")
         val newTaskDate = selectedDate ?: DateUtils.todayStartMillis()
         LaunchedEffect(newTaskSession) { sheetViewModel.setInitialNewTaskDate(newTaskDate) }
-        val sheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.68f
         ModalBottomSheet(
             onDismissRequest = { showNewTaskSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         ) {
-            Box(Modifier.fillMaxWidth().height(sheetHeight)) {
+            Box(Modifier.fillMaxWidth().height(240.dp)) {
                 TaskEditScreen(
                     taskId = -1L,
                     onBack = { showNewTaskSheet = false },
                     inModalSheet = true,
                     viewModel = sheetViewModel,
+                    onOpenFullScreen = {
+                        showNewTaskSheet = false
+                        navController.navigate(Screen.EditTask.build(-1L, newTaskDate))
+                    },
+                    onOpenSettings = {
+                        showNewTaskSheet = false
+                        navController.navigate(Screen.TaskTemplateSettings.route)
+                    },
                 )
             }
         }
