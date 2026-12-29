@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.feature.task.domain.model.Task
+import com.example.personalassistant.feature.task.presentation.components.taskPriorityInk
+import com.example.personalassistant.feature.task.presentation.components.TaskDescriptionContent
 import com.example.personalassistant.feature.task.domain.usecase.effectiveReminderRules
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import com.example.personalassistant.core.ui.theme.LocalAppColors
@@ -75,13 +77,12 @@ fun BasicInfoSection(
                 PriorityDot(task.priority)
             }
 
-            // ===== 描述 =====
-            task.description?.takeIf { it.isNotBlank() }?.let { desc ->
+            // ===== 描述（含内联附件） =====
+            if (!task.description.isNullOrBlank() || task.attachments.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                TaskDescriptionContent(
+                    description = task.description,
+                    attachments = task.attachments,
                 )
             }
 
@@ -124,14 +125,11 @@ fun BasicInfoSection(
 
 @Composable
 private fun PriorityDot(priority: TaskPriority) {
-    val colors = LocalAppColors.current
-    val color = when (priority) {
-        TaskPriority.URGENT_IMPORTANT -> colors.priorityHighInk
-        TaskPriority.NOT_URGENT_IMPORTANT -> colors.priorityMediumInk
-        TaskPriority.URGENT_NOT_IMPORTANT -> colors.priorityBlueInk
-        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> colors.priorityTealInk
-        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
-    }
+    val color = taskPriorityInk(
+        priority = priority,
+        colors = LocalAppColors.current,
+        neutral = MaterialTheme.colorScheme.outline,
+    )
     Spacer(Modifier.size(10.dp).clip(CircleShape).background(color))
 }
 

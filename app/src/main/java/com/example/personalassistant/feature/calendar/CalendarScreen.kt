@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -445,21 +446,23 @@ fun CalendarScreen(
             onDismissRequest = { showNewTaskSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         ) {
-            Box(Modifier.fillMaxWidth().height(240.dp)) {
-                TaskEditScreen(
-                    taskId = -1L,
-                    onBack = { showNewTaskSheet = false },
-                    inModalSheet = true,
-                    viewModel = sheetViewModel,
-                    onOpenFullScreen = {
-                        showNewTaskSheet = false
-                        navController.navigate(Screen.EditTask.build(-1L, newTaskDate))
-                    },
-                    onOpenSettings = {
-                        showNewTaskSheet = false
-                        navController.navigate(Screen.TaskTemplateSettings.route)
-                    },
-                )
+            Box(Modifier.fillMaxWidth().imePadding()) {
+                Box(Modifier.fillMaxWidth().height(240.dp)) {
+                    TaskEditScreen(
+                        taskId = -1L,
+                        onBack = { showNewTaskSheet = false },
+                        inModalSheet = true,
+                        viewModel = sheetViewModel,
+                        onOpenFullScreen = {
+                            showNewTaskSheet = false
+                            navController.navigate(Screen.EditTask.build(-1L, newTaskDate))
+                        },
+                        onOpenSettings = {
+                            showNewTaskSheet = false
+                            navController.navigate(Screen.TaskTemplateSettings.route)
+                        },
+                    )
+                }
             }
         }
     }

@@ -3,6 +3,7 @@ package com.example.personalassistant.feature.task
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -354,21 +355,23 @@ fun TaskScreen(
             onDismissRequest = { showNewTaskSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         ) {
-            Box(Modifier.fillMaxWidth().height(240.dp)) {
-                TaskEditScreen(
-                    taskId = -1L,
-                    onBack = { showNewTaskSheet = false },
-                    inModalSheet = true,
-                    viewModel = sheetViewModel,
-                    onOpenFullScreen = {
-                        showNewTaskSheet = false
-                        navController.navigate(Screen.EditTask.build(-1L))
-                    },
-                    onOpenSettings = {
-                        showNewTaskSheet = false
-                        navController.navigate(Screen.TaskTemplateSettings.route)
-                    },
-                )
+            Box(Modifier.fillMaxWidth().imePadding()) {
+                Box(Modifier.fillMaxWidth().height(240.dp)) {
+                    TaskEditScreen(
+                        taskId = -1L,
+                        onBack = { showNewTaskSheet = false },
+                        inModalSheet = true,
+                        viewModel = sheetViewModel,
+                        onOpenFullScreen = {
+                            showNewTaskSheet = false
+                            navController.navigate(Screen.EditTask.build(-1L))
+                        },
+                        onOpenSettings = {
+                            showNewTaskSheet = false
+                            navController.navigate(Screen.TaskTemplateSettings.route)
+                        },
+                    )
+                }
             }
         }
     }

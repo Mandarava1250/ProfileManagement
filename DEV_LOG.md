@@ -5782,3 +5782,93 @@ uses Gradle internal APIs, or use Gradle 9.5.
 | 安装与启动 | `adb install -r` + 冷启动 | 安装成功，`pm_ui36` 正常进入 `MainActivity`，未发现 AndroidRuntime 崩溃 |
 
 未运行整包 `connectedDebugAndroidTest`；未重新走查深色、横屏和平板布局。
+
+---
+
+## 任务与清单交互优化（2026-12-29）
+
+按 [任务与清单交互优化计划](docs/plans/task-checklist-ux-optimization-plan.md) 落地五项调整：
+
+- **快速新建输入法安全区**：任务页与日历页的新建弹层都把固定 240dp 内容放进独立的 `imePadding()` 外层；键盘展开时弹层向上增长，底部日期 / 优先级 / 清单 / 更多 / 保存工具条保持在输入法上方。
+- **优先级只留旗帜**：`PriorityPicker` 删除五段可见文字，保留 44dp 触达区、选中态与完整的无障碍名称。
+- **优先级颜色统一**：新增 `TaskPriorityVisuals`，任务卡、清单项、详情点、日历待办、优先级选择器与编辑页底栏都从同一映射取语义色；底栏不再用主题蓝覆盖实际优先级颜色。
+- **描述内附件**：描述使用单个 `U+FFFC` 对象替换字符作为附件节点，顺序对应现有 `attachmentsJson`；编辑页把节点画成图片缩略图或文件条，详情页在描述原位置展示。图片点击进入应用内预览，节点在输入法中占一个字符，一次退格即可删除。旧任务没有节点时在读取时补齐，模板不带附件字段时从描述中剥掉节点。
+- **左滑移动 / 删除**：任务页清单项左滑收敛为“移动到”和“删除”两个动作；“移动到”面板把今天 / 明天与收集箱 / 自建清单分组，日期目标保留原具体时刻，归属清单目标只改 `listId`。修正 `SwipeActionBox` 内容背景的修饰器顺序，动作图标现在会随左滑真实露出，不再被固定背景盖住。
+
+Room schema 仍为 **v38**，备份格式仍为 **v15**；没有新增数据库列或迁移。
+
+### 验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| JVM 单测 | `:app:testDebugUnitTest` | **2285 用例 / 0 失败 / 0 错误 / 0 跳过**（226 个测试类） |
+| 聚焦仪器测试 | `TaskEditScreenTest`（`pm_ui36`） | **3/3 通过** |
+| 模拟器走查 | Android 16（`pm_ui36`）：新建任务、优先级、左滑、图片附件 | 键盘展开时工具条可见；优先级选择器只有五枚旗帜，选择“紧急且重要”后底栏旗帜变红；左滑露出移动与删除，移动面板按日期 / 清单分组；图片在描述内显示缩略图，点击可预览，聚焦描述后一次退格可删除整个图片节点 |
+
+踩坑：原生 `EditText` 的 hint 不会自动进入 Compose 语义树，已为空的描述字段补上“描述”语义，避免现有无障碍与 UI 测试退化；附件节点点击只命中缩略图实际横向范围，点击右侧空白可正常放置光标。
+
+未逐项走查普通文件节点在描述内的显示与系统查看器打开、深色主题、横屏和多款第三方中文输入法；代码与单测覆盖旧描述补齐、模板剥离节点、按旧顺序删除对应附件、日期保留时刻和优先级映射。
+
+---
+
+## 记一笔支持选择消费日期（2026-12-29）
+
+- **日期入口**：`AddTransactionSheet` 在金额与备注之间增加日期按钮，显示 `yyyy-MM-dd`；点击打开 Material3 日期选择器，只选择年月日，不显示或选择时间。
+- **统一日期口径**：新增流水的默认日期从“当前时间”改为今天本地零点；日期选择器返回的 UTC 午夜通过 `FinanceDateUtils` 转回本地日期零点。`AddTransactionViewModel.setDate()` 与编辑加载都统一归到所选日期 00:00，不保留时分。
+- **兼容现有数据**：流水仍使用原有 `date` 毫秒字段，不新增数据库列、不升 Room / 备份版本；已有流水的日期分组、账期和零钱池查询语义不变。
+
+### 验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| JVM 单测 | `:app:testDebugUnitTest` | **2287 用例 / 0 失败 / 0 错误 / 0 跳过**（227 个测试类） |
+| 聚焦日期测试 | `AddTransactionViewModelTest`、`FinanceDateUtilsTest` | 通过；覆盖本地日期与 DatePicker UTC 互转、所选日期归零点、保存时持久化所选日期、编辑加载归一化 |
+| 模拟器走查 | Android 16（`pm_ui36`）：记账 → 记一笔 | 表单显示日期 `2026-12-29`；点击日期进入日期选择器并选择 12 月 20 日，确认后表单显示 `2026-12-20` |
+
+未额外运行 `connectedDebugAndroidTest`；本次未修改数据库 schema，复用现有流水实体字段。
+
+---
+
+## 记一笔 UI/UX 优化（2026-12-29）
+
+按 MiniMax M4 “记一笔” UI/UX 方案调整表单视觉层级与可用性，保留“只选日期、无时间”、金额 / 分类 / 附件 / 编辑删除 / 转账错误处理语义；不改数据库 schema、备份格式与 `FinanceDateUtils` 口径。
+
+- **表单结构**：`AddTransactionSheetContent` 拆为无状态内容（state in / callback out），外层 `Column` 统一处理 `imePadding()`，内部拆成 `weight(1f) + verticalScroll` 的滚动内容区和固定底部操作区；标题行显示“记一笔 / 编辑这笔”并在右侧提供关闭按钮。
+- **金额主角**：金额行改为 `¥` + headlineMedium `OutlinedTextField`，按支出 / 收入取 `expenseInk` / `incomeInk`；支出 / 收入分段切换使用 `expenseContainer` / `incomeContainer` 语义色，仍保留 `setType` 清空 `categoryId`。
+- **日期与备注**：日期整行放进 `AppCard`，`minHeight 48dp` 可点击，右侧同时显示相对日期与绝对日期（如 `今天 · 2026-12-29`），语义描述包含日期与“点击修改”；点击前清焦点收键盘，仍只打开 Material3 `DatePickerDialog`。备注支持最多 3 行，`ImeAction.Done` 仅收键盘不保存。
+- **分类前移**：分类区移到附件之前，分类为空时显示只读说明，未选分类时在表单内显示“请选择分类”提示。
+- **附件区**：标题显示 `附件 · n/3`，添加入口至少 48dp 高、满 3 张隐藏；缩略图删除按钮热区扩至 48dp（视觉仍为 24dp 小圆），语义明确到“第 n 张附件”。
+- **提示与操作区**：转账限制与 `error` 文案改为 `errorContainer` / `onErrorContainer` 的提示块并设 `liveRegion = Polite`；底部用 `AppDivider` 分隔，编辑态删除改为 error 色 `OutlinedButton`、保存权重更高；提交中按钮显示“保存中… / 删除中…”并禁用。
+- **提交态**：`UiState` 新增 `isSubmitting`，`save()` / `deleteCurrent()` 入口防重复，启动前置 true，失败与取消异常均复位（取消异常重新抛出），成功后 `reset()` + `onDone()`。
+
+### 验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| JVM 全量单测 | `:app:testDebugUnitTest` | **2291 用例 / 0 失败 / 0 错误 / 0 跳过**（227 个测试类） |
+| 聚焦 JVM 单测 | `:app:testDebugUnitTest --tests "com.example.personalassistant.feature.finance.presentation.add.AddTransactionViewModelTest"` | 通过（含新增 isSubmitting 防重复提交、失败复位且保留 error、删除防重复用例） |
+
+未添加新的 Compose 仪器测试，未运行 `connectedDebugAndroidTest`。收口后在 Android 16（`pm_ui36`）复验记账 → FAB：表单按“标题 / 类型 / 金额 / 日期+备注 / 分类 / 附件 / 固定保存区”渲染，分类未选时显示“请选择分类”，日期行显示相对与绝对日期；聚焦金额后模拟器确认系统 `mInputShown=true`，键盘与底部可横向溢出的表单内容同时可见，固定保存区仍显示在底部。编辑删除、附件 3 张上限、错误 / 转账提示仍需单独人工确认。
+
+---
+
+## 记一笔与通知权限配色统一（2026-12-29）
+
+- **记一笔收支语义**：支出/收入金额与选中的类型文字继续使用 `expenseInk` / `incomeInk`；分段按钮的选中容器不再分别使用红绿底色，改为主题主色体系，避免同屏出现多种互相竞争的主色。
+- **金额与货币符号的互补关系**：`AmountField` 的“¥”使用主题 `primary`，金额本身保留支出红 / 收入绿，形成一个主色加一个语义色的搭配，避免整组金额元素被红/绿大面积占满；金额输入焦点的主色边框与“¥”呼应。
+- **分类保留彩色标识**：分类图标继续使用各自 `category.color` 和 `onColorFor`；选中分类的容器/边缘改用主题 `primaryContainer` / `primary`，让选中状态与主色统一的保存按钮、输入焦点一致，同时保留分类可辨识度。
+- **通知权限横幅**：`NotificationPermissionGate` 的“通知未开启”由 `errorContainer` 改为 `primaryContainer` / `onPrimaryContainer`，“去开启”使用主题 `primary` 文字色，按引导而非错误处理。
+- **范围**：仅改展示色，不改金额、日期、写入事务、账户隔离、权限状态推导和操作逻辑；未改 Room / 备份版本。
+
+### 验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| JVM 全量单测 | `:app:testDebugUnitTest` | **2291 用例 / 0 失败 / 0 错误 / 0 跳过**（227 个测试类） |
+| 模拟器走查 | Android 16（`pm_ui36`）：通知权限横幅、记一笔 | 通知权限横幅为浅主色底、主色“去开启”；记一笔支出金额/选中类型文字保持红色、收入保持绿色，金额前“¥”统一为主题主色，金额输入焦点和保存按钮为主题蓝，分类图标保留原有彩色，选中分类底色为主色浅底 |
+
+未运行 `connectedDebugAndroidTest`；未逐项走查深色主题与自定义主色。

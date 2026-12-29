@@ -2,6 +2,7 @@ package com.example.personalassistant.feature.task.presentation.edit
 
 import androidx.lifecycle.SavedStateHandle
 import com.example.personalassistant.core.notification.FakeNotificationPermissionRequester
+import com.example.personalassistant.core.storage.ATTACHMENT_PLACEHOLDER
 import com.example.personalassistant.core.storage.TaskAttachmentManager
 import com.example.personalassistant.core.storage.StoredAttachment
 import com.example.personalassistant.feature.task.domain.model.FilterExpression
@@ -291,7 +292,7 @@ class TaskEditViewModelTest {
         advanceUntilIdle()
 
         assertEquals("模板标题", vm.uiState.value.title)
-        assertEquals("模板描述", vm.uiState.value.description)
+        assertEquals("模板描述$ATTACHMENT_PLACEHOLDER", vm.uiState.value.description)
         assertEquals(999L, vm.uiState.value.dueDate)
         assertEquals(
             listOf("file:///attachments/other.pdf.copy"),
@@ -343,6 +344,35 @@ class TaskEditViewModelTest {
         assertEquals("当前标题", vm.uiState.value.title)
         assertEquals(123L, vm.uiState.value.dueDate)
         assertEquals(listOf(attachment), vm.uiState.value.attachments)
+    }
+
+    @Test
+    fun `legacy draft appends attachment nodes and keyboard deletion removes the matching file`() = runTest(testDispatcher) {
+        val first = StoredAttachment("file:///attachments/a.pdf", "a.pdf")
+        val second = StoredAttachment("file:///attachments/b.pdf", "b.pdf")
+        val manager = FakeTaskAttachmentManager()
+        val vm = makeViewModel(
+            draftRepository = FakeTaskDraftRepository(
+                TaskFormSnapshot(
+                    description = "旧描述",
+                    attachments = listOf(first, second),
+                ),
+            ),
+            attachmentManager = manager,
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            "旧描述$ATTACHMENT_PLACEHOLDER$ATTACHMENT_PLACEHOLDER",
+            vm.uiState.value.description,
+        )
+
+        vm.onDescriptionChange("旧描述$ATTACHMENT_PLACEHOLDER", listOf(1))
+        advanceUntilIdle()
+
+        assertEquals(listOf(first), vm.uiState.value.attachments)
+        assertEquals("旧描述$ATTACHMENT_PLACEHOLDER", vm.uiState.value.description)
+        assertEquals(listOf(second.uri), manager.deleted)
     }
 
     private fun templateRepositoryTemplates(vm: TaskEditViewModel): List<TaskTemplate> =

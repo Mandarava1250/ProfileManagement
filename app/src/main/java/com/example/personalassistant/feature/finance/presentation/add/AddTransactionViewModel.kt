@@ -16,7 +16,9 @@ import com.example.personalassistant.feature.finance.domain.usecase.DeleteTransa
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteTransferUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.UpdateTransactionUseCase
+import com.example.personalassistant.feature.finance.presentation.util.FinanceDateUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -116,7 +118,7 @@ class AddTransactionViewModel @Inject constructor(
     }
 
     fun setDate(dateMillis: Long) {
-        _state.update { it.copy(date = dateMillis) }
+        _state.update { it.copy(date = FinanceDateUtils.startOfDayMillis(dateMillis)) }
     }
 
     /**
@@ -143,6 +145,7 @@ class AddTransactionViewModel @Inject constructor(
     }
 
     fun save(onDone: () -> Unit) {
+        if (_state.value.isSubmitting) return
         // 每次提交先清掉上一轮的错误，否则错文会一直在屏上挂着
         _state.value = _state.value.copy(error = null)
         val s = _state.value
@@ -154,8 +157,9 @@ class AddTransactionViewModel @Inject constructor(
             _state.value = _state.value.copy(error = "金额格式不对，请输入有效数字")
             return
         }
+        _state.value = _state.value.copy(isSubmitting = true)
         viewModelScope.launch {
-            runCatching {
+            try {
                 // 先压缩附件（如果有）→ 得到 file:// URI 列表
                 val savedUriStrings = attachmentStore.saveAll(s.attachmentUris)
                 val attachmentField = savedUriStrings
@@ -185,21 +189,29 @@ class AddTransactionViewModel @Inject constructor(
                         attachmentUri = attachmentField,
                     )
                 }
-            }.onSuccess {
-                reset()
-                onDone()
-            }.onFailure {
+            } catch (ce: CancellationException) {
+                // 取消不是业务失败：复位提交态后原样抛出，避免吞掉协程取消语义
+                _state.value = _state.value.copy(isSubmitting = false)
+                throw ce
+            } catch (t: Throwable) {
                 // 不接住就是「点了保存没反应」；转账的业务拦截全走这里
-                _state.value = _state.value.copy(error = it.message ?: "保存失败")
+                _state.value = _state.value.copy(
+                    isSubmitting = false,
+                    error = t.message ?: "保存失败",
+                )
+                return@launch
             }
+            reset()
+            onDone()
         }
     }
 
     fun deleteCurrent(onDone: () -> Unit) {
         val tx = _state.value.editingTransaction ?: return
-        _state.value = _state.value.copy(error = null)
+        if (_state.value.isSubmitting) return
+        _state.value = _state.value.copy(error = null, isSubmitting = true)
         viewModelScope.launch {
-            runCatching {
+            try {
                 // Phase 5 分流：转账必须成对删（走普通删会撞 Repository 的守卫）。
                 // 不分开的话：Repository 里的 require 抛异常 → 被 runCatching 吃掉
                 // → 用户点删除什么都没发生，也不报错 —— 静默失败比崩溃更难发现。
@@ -211,12 +223,18 @@ class AddTransactionViewModel @Inject constructor(
                 } else {
                     deleteTransaction(tx.id)
                 }
-            }.onSuccess {
-                reset()
-                onDone()
-            }.onFailure {
-                _state.value = _state.value.copy(error = it.message ?: "删除失败")
+            } catch (ce: CancellationException) {
+                _state.value = _state.value.copy(isSubmitting = false)
+                throw ce
+            } catch (t: Throwable) {
+                _state.value = _state.value.copy(
+                    isSubmitting = false,
+                    error = t.message ?: "删除失败",
+                )
+                return@launch
             }
+            reset()
+            onDone()
         }
     }
 
@@ -237,7 +255,7 @@ class AddTransactionViewModel @Inject constructor(
             amount = centsToYuan(transaction.amount),
             amountText = centsToYuan(transaction.amount).toString(),
             note = transaction.note.orEmpty(),
-            date = transaction.date,
+            date = FinanceDateUtils.startOfDayMillis(transaction.date),
             editingTransaction = transaction,
             attachmentUris = attachmentUris,
         )
@@ -249,10 +267,12 @@ class AddTransactionViewModel @Inject constructor(
         val amount: Double = 0.0,
         val amountText: String = "",
         val note: String = "",
-        val date: Long = System.currentTimeMillis(),
+        val date: Long = FinanceDateUtils.todayStartMillis(),
         val editingTransaction: Transaction? = null,
         /** 待提交的原始 URI（PhotoPicker 返回的 content:// URI，未压缩） */
         val attachmentUris: List<Uri> = emptyList(),
+        /** 保存 / 删除请求进行中：用于禁用底部按钮并防重复提交 */
+        val isSubmitting: Boolean = false,
         /**
          * Phase 5：写失败的原因（可直接显示给用户）。
          *

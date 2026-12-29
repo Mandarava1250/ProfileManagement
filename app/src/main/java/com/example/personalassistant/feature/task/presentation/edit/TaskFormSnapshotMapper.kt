@@ -1,5 +1,7 @@
 package com.example.personalassistant.feature.task.presentation.edit
 
+import com.example.personalassistant.core.storage.normalizeDescriptionAttachments
+import com.example.personalassistant.core.storage.stripDescriptionAttachments
 import com.example.personalassistant.core.utils.AmountParser
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.RepeatType
@@ -51,7 +53,9 @@ internal fun TaskEditUiState.toFormSnapshot(): TaskFormSnapshot = TaskFormSnapsh
 /** 按设置页勾选的字段生成模板内容；未勾选字段回到默认值，套用时不会覆盖当前任务。 */
 internal fun TaskFormSnapshot.filterForTemplate(fields: TaskTemplateFields): TaskFormSnapshot = copy(
     title = if (fields.title) title else "",
-    description = if (fields.description) description else "",
+    description = if (fields.description) {
+        if (fields.attachments) description else stripDescriptionAttachments(description)
+    } else "",
     amountText = if (fields.amount) amountText else "",
     priority = if (fields.priority) priority else TaskPriority.NONE,
     dueDate = if (fields.dateTime) dueDate else null,
@@ -114,7 +118,10 @@ internal fun TaskEditUiState.restoreSnapshot(
         title = snapshot.title,
         titleError = null,
         parsedInput = parsed,
-        description = snapshot.description,
+        description = normalizeDescriptionAttachments(
+            description = snapshot.description,
+            attachmentCount = snapshot.attachments.size,
+        ),
         amountText = snapshot.amountText,
         amountError = amountError,
         selectedTagIds = snapshot.selectedTagIds,

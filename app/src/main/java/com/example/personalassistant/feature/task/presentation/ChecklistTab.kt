@@ -70,6 +70,7 @@ import com.example.personalassistant.feature.task.presentation.components.Checkl
 import com.example.personalassistant.feature.task.presentation.components.ChecklistBatchListSheet
 import com.example.personalassistant.feature.task.presentation.components.ChecklistBatchPrioritySheet
 import com.example.personalassistant.feature.task.presentation.components.ChecklistBatchTagSheet
+import com.example.personalassistant.feature.task.presentation.components.ChecklistMoveSheet
 import com.example.personalassistant.feature.task.presentation.components.ChecklistItemCard
 import com.example.personalassistant.feature.task.presentation.components.FilterEntryButton
 import com.example.personalassistant.feature.task.presentation.components.QuickInputChipRow
@@ -129,8 +130,8 @@ import com.example.personalassistant.feature.task.domain.model.ChecklistFilter
  * @param onBatchMoveToList Phase 18.6：批量移入清单
  * @param onBatchAttachTag Phase 18.6：批量加标签
  * @param onBatchDelete Phase 18.6：批量删除
- * @param onSetDueDate Phase 24：单条改截止时间（左滑「改日期」），null = 清除
- * @param onMoveToList Phase 24：单条移入清单（左滑「移入清单」）
+ * @param onSetDueDate 单条移动到「今天 / 明天」时改截止时间，null = 清除
+ * @param onMoveToList 单条移动到收集箱或自建清单时改归属
  * @param onSetPinned Phase 24：单条置顶 / 取消置顶（右滑「置顶」）
  */
 @Composable
@@ -182,19 +183,14 @@ fun ChecklistTab(
     // 流程是「滑出图标 → 点图标 → 弹面板」，**不做**「滑到底直接弹」：
     // sheet 的下拉把手跟横向手势会打架，而且用户没有反悔的余地。
     var swipeTargetId by remember { mutableStateOf<Long?>(null) }
-    var showSwipeDateSheet by remember { mutableStateOf(false) }
-    var showSwipeListSheet by remember { mutableStateOf(false) }
+    var showSwipeMoveSheet by remember { mutableStateOf(false) }
     var showSwipeDeleteDialog by remember { mutableStateOf(false) }
 
     // Phase 24：滑动动作的回调。
-    // 左滑三个动作要开面板（记住目标项 id），右滑两个动作直接改数据。
-    val onSwipeChangeDate: (Long) -> Unit = { id ->
+    // 左滑“移动到”要开面板（记住目标项 id），删除先确认，右滑两个动作直接改数据。
+    val onSwipeMove: (Long) -> Unit = { id ->
         swipeTargetId = id
-        showSwipeDateSheet = true
-    }
-    val onSwipeMoveToList: (Long) -> Unit = { id ->
-        swipeTargetId = id
-        showSwipeListSheet = true
+        showSwipeMoveSheet = true
     }
     val onSwipeDelete: (Long) -> Unit = { id ->
         swipeTargetId = id
@@ -526,8 +522,7 @@ fun ChecklistTab(
                                         onToggleSelect = { id -> onToggleSelect(id) },
                                         dragEnabled = true,
                                         isDragging = draggingId == item.id,
-                                        onSwipeChangeDate = onSwipeChangeDate,
-                                        onSwipeMoveToList = onSwipeMoveToList,
+                                        onSwipeMove = onSwipeMove,
                                         onSwipeDelete = onSwipeDelete,
                                         onSwipeComplete = onSwipeComplete,
                                         onSwipeTogglePin = onSwipeTogglePin,
@@ -574,8 +569,7 @@ fun ChecklistTab(
                                             onToggleSelect = { onToggleSelect(item.id) },
                                             dragEnabled = false,
                                             isDragging = false,
-                                            onSwipeChangeDate = onSwipeChangeDate,
-                                            onSwipeMoveToList = onSwipeMoveToList,
+                                            onSwipeMove = onSwipeMove,
                                             onSwipeDelete = onSwipeDelete,
                                             onSwipeComplete = onSwipeComplete,
                                             onSwipeTogglePin = onSwipeTogglePin,
@@ -661,33 +655,27 @@ fun ChecklistTab(
     }
 
     // ===== Phase 24：左滑 / 右滑触发的单条面板 =====
-    // 面板跟批量那边共用同一套（ChecklistBatchDateSheet / ChecklistBatchListSheet /
-    // ChecklistBatchDeleteDialog）—— 单条只是范围只有一项。
-    if (showSwipeDateSheet) {
-        ChecklistBatchDateSheet(
-            onPick = { dueDate ->
-                showSwipeDateSheet = false
+    // 单条移动把日期视图和真实清单放在同一个面板里；删除仍复用批量确认框。
+    val swipeTarget = swipeTargetId?.let { id -> findChecklistItem(state.itemDetails, id) }
+    if (showSwipeMoveSheet && swipeTarget != null) {
+        ChecklistMoveSheet(
+            currentDueDate = swipeTarget.dueDate,
+            currentListId = swipeTarget.listId,
+            lists = state.lists,
+            onPickDate = { dueDate ->
+                showSwipeMoveSheet = false
                 val id = swipeTargetId
                 swipeTargetId = null
                 if (id != null) onSetDueDate(id, dueDate)
             },
-            onDismiss = {
-                showSwipeDateSheet = false
-                swipeTargetId = null
-            },
-        )
-    }
-    if (showSwipeListSheet) {
-        ChecklistBatchListSheet(
-            lists = state.lists,
-            onPick = { listId ->
-                showSwipeListSheet = false
+            onPickList = { listId ->
+                showSwipeMoveSheet = false
                 val id = swipeTargetId
                 swipeTargetId = null
                 if (id != null) onMoveToList(id, listId)
             },
             onDismiss = {
-                showSwipeListSheet = false
+                showSwipeMoveSheet = false
                 swipeTargetId = null
             },
         )
@@ -736,8 +724,7 @@ private fun ChecklistListItemCard(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     // ===== Phase 24：左滑 / 右滑 =====
-    onSwipeChangeDate: (Long) -> Unit,
-    onSwipeMoveToList: (Long) -> Unit,
+    onSwipeMove: (Long) -> Unit,
     onSwipeDelete: (Long) -> Unit,
     onSwipeComplete: (Long, Boolean) -> Unit,
     onSwipeTogglePin: (Long, Boolean) -> Unit,
@@ -762,8 +749,7 @@ private fun ChecklistListItemCard(
         onDrag = onDrag,
         onDragEnd = onDragEnd,
         // ===== Phase 24：左滑 / 右滑 =====
-        onSwipeChangeDate = { id -> onSwipeChangeDate(id) },
-        onSwipeMoveToList = { id -> onSwipeMoveToList(id) },
+        onSwipeMove = { id -> onSwipeMove(id) },
         onSwipeDelete = { id -> onSwipeDelete(id) },
         onSwipeComplete = { id, completed -> onSwipeComplete(id, completed) },
         onSwipeTogglePin = { id, pinned -> onSwipeTogglePin(id, pinned) },

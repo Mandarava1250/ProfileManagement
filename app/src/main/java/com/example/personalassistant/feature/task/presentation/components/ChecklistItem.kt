@@ -380,14 +380,11 @@ internal fun categoryBarColor(category: String): Color {
 /** 优先级语义色（与任务卡 `TaskItem` 同一套 token）。 */
 @Composable
 internal fun priorityInk(priority: TaskPriority): Color {
-    val appColors = LocalAppColors.current
-    return when (priority) {
-        TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
-        TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
-        TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
-        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
-        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
-    }
+    return taskPriorityInk(
+        priority = priority,
+        colors = LocalAppColors.current,
+        neutral = MaterialTheme.colorScheme.outline,
+    )
 }
 
 /** 截止时间的可读文案（今天 / 明天 / 昨天 / 月日 / 年月日）。 */

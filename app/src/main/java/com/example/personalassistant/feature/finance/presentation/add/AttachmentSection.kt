@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -27,10 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.personalassistant.core.ui.theme.AppRadii
+import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.onColorFor
 
 /**
@@ -60,11 +63,13 @@ fun AttachmentSection(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
     ) {
         Text(
-            text = "附件",
-            style = MaterialTheme.typography.titleMedium,
+            text = "附件 · ${uris.size}/$MAX_ITEMS",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
 
         // "添加图片"按钮（已选满则隐藏）
@@ -75,7 +80,8 @@ fun AttachmentSection(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = AppSpacing.sm, vertical = AppSpacing.xs),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AddPhotoAlternate,
@@ -89,14 +95,17 @@ fun AttachmentSection(
     }
 
     if (uris.isNotEmpty()) {
-        Spacer(modifier = Modifier.size(4.dp))
+        Spacer(modifier = Modifier.size(AppSpacing.xxs))
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(end = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+            contentPadding = PaddingValues(end = AppSpacing.xs),
         ) {
             items(uris.size) { index ->
                 AttachmentThumbnail(
                     uri = uris[index],
+                    index = index,
+                    total = uris.size,
                     onRemove = { onRemove(index) },
                 )
             }
@@ -107,37 +116,46 @@ fun AttachmentSection(
 @Composable
 private fun AttachmentThumbnail(
     uri: android.net.Uri,
+    index: Int,
+    total: Int,
     onRemove: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(72.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(AppRadii.chip))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         AsyncImage(
             model = uri,
-            contentDescription = "附件图片",
+            contentDescription = "第 ${index + 1} 张附件图片，共 $total 张",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .clip(RoundedCornerShape(AppRadii.chip)),
         )
-        // 删除按钮（右上角小圆 X）
+        // 删除热区扩大到 48dp（视觉仍为 24dp 小圆 X）
         IconButton(
             onClick = onRemove,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
+                .size(48.dp)
+                .semantics { contentDescription = "删除第 ${index + 1} 张附件" },
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "删除附件",
-                tint = onColorFor(MaterialTheme.colorScheme.scrim),
-                modifier = Modifier.size(16.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = onColorFor(MaterialTheme.colorScheme.scrim),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }

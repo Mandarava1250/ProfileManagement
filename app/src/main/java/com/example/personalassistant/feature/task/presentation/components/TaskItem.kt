@@ -33,7 +33,6 @@ import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.task.domain.model.Task
-import com.example.personalassistant.feature.task.domain.model.TaskPriority
 import kotlin.math.roundToInt
 
 /**
@@ -68,19 +67,11 @@ fun TaskItem(
     onDragEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Phase 14：优先级色收进语义 token（高 / 中 / 低 三档 + 中性）
-    // - URGENT / HIGH → 高
-    // - MEDIUM → 中
-    // - NORMAL → 低
-    // - LOW → 中性灰
-    val appColors = LocalAppColors.current
-    val priorityColor = when (task.priority) {
-        TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
-        TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
-        TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
-        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
-        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
-    }
+    val priorityColor = taskPriorityInk(
+        priority = task.priority,
+        colors = LocalAppColors.current,
+        neutral = MaterialTheme.colorScheme.outline,
+    )
 
     // Phase 25：手势仲裁层（长按竖拖 = 排序）
     // 任务页没有多选模式，所以 enableLongPress = false —— 只留拖拽这一条路。

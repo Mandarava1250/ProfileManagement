@@ -57,9 +57,9 @@ fun CategoryChip(
             }
         },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = color.copy(alpha = 0.15f),
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
             selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-            selectedLeadingIconColor = color,
         ),
         modifier = modifier,
     )

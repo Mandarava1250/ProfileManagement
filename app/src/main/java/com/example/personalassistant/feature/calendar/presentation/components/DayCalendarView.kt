@@ -53,7 +53,7 @@ import com.example.personalassistant.feature.calendar.domain.model.CalendarHabit
 import com.example.personalassistant.feature.calendar.domain.model.DayDetail
 import com.example.personalassistant.feature.calendar.domain.model.Event
 import com.example.personalassistant.feature.task.domain.model.Task
-import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.presentation.components.taskPriorityInk
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import java.time.Instant
 import java.time.ZoneId
@@ -348,14 +348,11 @@ internal fun DayTodoRow(
     onClick: () -> Unit = {},
     onTimeRangeClick: () -> Unit = {},
 ) {
-    val appColors = LocalAppColors.current
-    val priorityColor = when (task.priority) {
-        TaskPriority.URGENT_IMPORTANT -> appColors.priorityHighInk
-        TaskPriority.NOT_URGENT_IMPORTANT -> appColors.priorityMediumInk
-        TaskPriority.URGENT_NOT_IMPORTANT -> appColors.priorityBlueInk
-        TaskPriority.NOT_URGENT_NOT_IMPORTANT -> appColors.priorityTealInk
-        TaskPriority.NONE -> MaterialTheme.colorScheme.outline
-    }
+    val priorityColor = taskPriorityInk(
+        priority = task.priority,
+        colors = LocalAppColors.current,
+        neutral = MaterialTheme.colorScheme.outline,
+    )
     // Phase 20.1：带时间段的清单项显示它自己的时段（没有才显示截止时刻）
     val rangeText = remember(task.startAt, task.endAt) { taskTimeRangeText(task) }
 

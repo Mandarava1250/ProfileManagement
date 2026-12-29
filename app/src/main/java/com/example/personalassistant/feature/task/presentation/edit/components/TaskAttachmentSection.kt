@@ -40,6 +40,7 @@ fun TaskAttachmentSection(
     onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
     allowEditing: Boolean = true,
+    showSelectedAttachments: Boolean = true,
 ) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(
@@ -71,7 +72,7 @@ fun TaskAttachmentSection(
             )
         }
     }
-    if (attachments.isNotEmpty()) {
+    if (showSelectedAttachments && attachments.isNotEmpty()) {
         FlowRow(
             modifier = Modifier.padding(horizontal = AppSpacing.lg),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),

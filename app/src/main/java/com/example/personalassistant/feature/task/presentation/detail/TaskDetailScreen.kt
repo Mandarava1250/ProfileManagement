@@ -32,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.feature.task.presentation.detail.sections.BasicInfoSection
 import com.example.personalassistant.feature.task.presentation.detail.sections.SubTaskSection
 import com.example.personalassistant.feature.task.presentation.detail.sections.TagSection
-import com.example.personalassistant.feature.task.presentation.edit.components.TaskAttachmentSection
 import com.example.personalassistant.feature.task.presentation.util.TagPaletteSource
 import dagger.hilt.android.EntryPointAccessors
 import androidx.compose.ui.platform.LocalContext
@@ -158,14 +157,6 @@ fun TaskDetailScreen(
                     onAddTag = viewModel::addTag,
                 )
 
-                // ===== Section 4: Attachments =====
-                TaskAttachmentSection(
-                    attachments = task.attachments,
-                    onPicked = {},
-                    onRemove = {},
-                    allowEditing = false,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
             }
         }
     }

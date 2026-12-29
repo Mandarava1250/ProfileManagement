@@ -27,6 +27,8 @@ data class ChecklistItemUi(
     val amount: Double? = null,
     /** 父清单项 id。null = 顶层项 */
     val parentSubTaskId: Long? = null,
+    /** 当前所属清单；移动面板据此标记已经所在的清单。 */
+    val listId: Long = com.example.personalassistant.feature.task.domain.model.TaskList.INBOX_ID,
     /** 关联标签 */
     val tags: List<Tag> = emptyList(),
     /** 嵌套子清单项 */
@@ -60,6 +62,7 @@ internal fun ChecklistItem.toUi(): ChecklistItemUi = ChecklistItemUi(
     priority = task.priority,
     amount = task.amount,
     parentSubTaskId = task.parentTaskId,
+    listId = task.listId,
     tags = tags,
     children = children.map { it.toUi() },
 )

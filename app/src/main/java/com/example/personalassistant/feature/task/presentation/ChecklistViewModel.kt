@@ -615,7 +615,7 @@ class ChecklistViewModel @Inject constructor(
     // ===== Phase 24：单条操作（左滑 / 右滑）=====
 
     /**
-     * Phase 24：单条改截止时间（左滑「改日期」）。
+     * 单条移动到「今天 / 明天」时改截止时间。
      *
      * 跟批量那条走同一个 UseCase，只是范围只有一项。
      *
@@ -634,7 +634,7 @@ class ChecklistViewModel @Inject constructor(
     }
 
     /**
-     * Phase 24：单条移入别的清单（左滑「移入清单」）。
+     * 单条移动到收集箱或自建清单时改归属。
      */
     fun moveItemToList(id: Long, listId: Long) {
         viewModelScope.launch {

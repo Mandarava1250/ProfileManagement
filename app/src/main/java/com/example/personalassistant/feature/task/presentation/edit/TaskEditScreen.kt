@@ -57,8 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.personalassistant.R
 import com.example.personalassistant.core.ui.components.AppTopBar
+import com.example.personalassistant.core.ui.theme.LocalAppColors
+import com.example.personalassistant.core.storage.StoredAttachment
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
 import com.example.personalassistant.feature.task.domain.model.TaskList
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
@@ -76,6 +80,7 @@ import com.example.personalassistant.feature.task.presentation.edit.components.R
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskAmountEditSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskAttachmentPickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskCategoryManageSheet
+import com.example.personalassistant.feature.task.presentation.edit.components.TaskDescriptionField
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskHolidayStrategySheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskListPickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskMoreAttributesSheet
@@ -85,6 +90,10 @@ import com.example.personalassistant.feature.task.presentation.edit.components.T
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskSubtaskEditSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskTagPickerSheet
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskTemplateSheet
+import com.example.personalassistant.feature.task.presentation.components.taskPriorityInk
+import com.example.personalassistant.feature.task.presentation.components.ImageAttachmentPreviewDialog
+import com.example.personalassistant.feature.task.presentation.components.isImageAttachment
+import com.example.personalassistant.feature.task.presentation.components.openAttachmentExternally
 import kotlinx.coroutines.delay
 
 /**
@@ -105,6 +114,7 @@ fun TaskEditScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val titleFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     var showPriorityPicker by remember { mutableStateOf(false) }
@@ -117,6 +127,7 @@ fun TaskEditScreen(
     var showTemplateSheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var previewAttachment by remember { mutableStateOf<StoredAttachment?>(null) }
 
     LaunchedEffect(state.isSaved) {
         if (state.isSaved) onBack()
@@ -157,6 +168,11 @@ fun TaskEditScreen(
         state.reminderOffsetMinutes != null ||
         state.subTasks.isNotEmpty() ||
         state.attachments.isNotEmpty()
+    val priorityToolTint = taskPriorityInk(
+        priority = state.priority,
+        colors = LocalAppColors.current,
+        neutral = MaterialTheme.colorScheme.outline,
+    )
 
     Scaffold(
         topBar = {
@@ -215,6 +231,7 @@ fun TaskEditScreen(
                         icon = Icons.Rounded.Flag,
                         description = "优先级",
                         active = state.priority != TaskPriority.NONE,
+                        activeTint = priorityToolTint,
                         onClick = { showPriorityPicker = true },
                     )
                     TaskEditorToolButton(
@@ -316,12 +333,21 @@ fun TaskEditScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            TaskPlainTextField(
-                value = state.description,
-                onValueChange = viewModel::onDescriptionChange,
-                placeholder = "描述",
-                minLines = 2,
-                textStyle = MaterialTheme.typography.bodyLarge,
+            TaskDescriptionField(
+                description = state.description,
+                attachments = state.attachments,
+                onValueChange = { value, removedOrdinals ->
+                    viewModel.onDescriptionChange(value, removedOrdinals)
+                },
+                onAttachmentClick = { attachment ->
+                    if (attachment.isImageAttachment) {
+                        previewAttachment = attachment
+                    } else {
+                        openAttachmentExternally(context, attachment)
+                    }
+                },
+                textColor = MaterialTheme.colorScheme.onSurface,
+                hintColor = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -359,6 +385,12 @@ fun TaskEditScreen(
             onPicked = viewModel::addAttachments,
             onRemove = viewModel::removeAttachment,
             onDismiss = { showAttachmentPicker = false },
+        )
+    }
+    previewAttachment?.let { attachment ->
+        ImageAttachmentPreviewDialog(
+            attachment = attachment,
+            onDismiss = { previewAttachment = null },
         )
     }
     if (showAmountEditor) {
@@ -512,13 +544,14 @@ private fun TaskEditorToolButton(
     description: String,
     active: Boolean,
     onClick: () -> Unit,
+    activeTint: Color? = null,
 ) {
     IconButton(onClick = onClick) {
         Icon(
             imageVector = icon,
             contentDescription = description,
             tint = if (active) {
-                MaterialTheme.colorScheme.primary
+                activeTint ?: MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.outline
             },

@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -60,5 +61,24 @@ object FinanceDateUtils {
     fun startOfDayMillis(millis: Long): Long {
         val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
         return date.atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
+    /** 今天本地零点；记一笔默认落到这里，不保留创建流水的时分。 */
+    fun todayStartMillis(): Long =
+        LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /** 本地业务时间 → Material DatePicker 使用的 UTC 午夜。 */
+    fun toDatePickerMillis(millis: Long, zoneId: ZoneId = zone): Long =
+        Instant.ofEpochMilli(millis)
+            .atZone(zoneId)
+            .toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+
+    /** Material DatePicker 返回的 UTC 午夜 → 所选日期在本地时区的零点。 */
+    fun fromDatePickerMillis(pickerMillis: Long, zoneId: ZoneId = zone): Long {
+        val date = Instant.ofEpochMilli(pickerMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        return date.atStartOfDay(zoneId).toInstant().toEpochMilli()
     }
 }

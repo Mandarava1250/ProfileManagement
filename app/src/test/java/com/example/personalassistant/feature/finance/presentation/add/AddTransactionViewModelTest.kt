@@ -22,6 +22,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Phase 7b：AddTransactionViewModel 单元测试
@@ -83,6 +85,24 @@ class AddTransactionViewModelTest {
     }
 
     @Test
+    fun `setDate normalizes selected day to local midnight`() = runTest(testDispatcher) {
+        val zone = ZoneId.systemDefault()
+        val selected = LocalDate.of(2026, 12, 20)
+            .atTime(15, 30)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val expected = LocalDate.of(2026, 12, 20)
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+
+        vm.setDate(selected)
+
+        assertEquals(expected, vm.state.value.date)
+    }
+
+    @Test
     fun `save without categoryId does not invoke add`() = runTest(testDispatcher) {
         vm.setAmount("30.0")
         vm.save(onDone = {})
@@ -96,6 +116,9 @@ class AddTransactionViewModelTest {
         vm.setType(TransactionType.EXPENSE)
         vm.setCategory(catId)
         vm.setAmount("25.0")
+        val zone = ZoneId.systemDefault()
+        val selectedDay = LocalDate.of(2026, 12, 20).atStartOfDay(zone).toInstant().toEpochMilli()
+        vm.setDate(selectedDay)
         var doneCalled = false
         vm.save(onDone = { doneCalled = true })
         advanceUntilIdle()
@@ -103,6 +126,7 @@ class AddTransactionViewModelTest {
         assertEquals(1, txs.size)
         // Phase 31 3.3：流水落库是**分** —— 25.0 元 = 2500 分
         assertEquals(2500L, txs[0].amount)
+        assertEquals(selectedDay, txs[0].date)
         assertTrue("onDone should be called after successful save", doneCalled)
     }
 
@@ -117,6 +141,11 @@ class AddTransactionViewModelTest {
         advanceUntilIdle()
         assertEquals(100.0, vm.state.value.amount, 0.001)
         assertEquals(catId, vm.state.value.categoryId)
+        assertEquals(
+            com.example.personalassistant.feature.finance.presentation.util.FinanceDateUtils
+                .startOfDayMillis(existing.date),
+            vm.state.value.date,
+        )
 
         // 修改金额并 save
         vm.setAmount("150.0")
@@ -145,5 +174,70 @@ class AddTransactionViewModelTest {
         advanceUntilIdle()
         assertTrue(repo.observeAllTransactions().first().isEmpty())
         assertTrue(doneCalled)
+    }
+
+    @Test
+    fun `save during isSubmitting ignores duplicate submit`() = runTest(testDispatcher) {
+        val catId = repo.seedExpenseCategory("午餐")
+        vm.setCategory(catId)
+        vm.setAmount("25.0")
+        var doneCount = 0
+        vm.save(onDone = { doneCount++ })
+        assertTrue(vm.state.value.isSubmitting)
+        vm.save(onDone = { doneCount++ })
+        advanceUntilIdle()
+
+        assertEquals(1, repo.observeAllTransactions().first().size)
+        assertEquals(1, doneCount)
+        assertTrue(!vm.state.value.isSubmitting)
+    }
+
+    @Test
+    fun `save failure resets isSubmitting and keeps error`() = runTest(testDispatcher) {
+        vm.setCategory(0L)
+        vm.setAmount("25.0")
+        vm.save(onDone = {})
+        assertTrue(vm.state.value.isSubmitting)
+        advanceUntilIdle()
+
+        assertTrue(!vm.state.value.isSubmitting)
+        assertEquals("分类 id 非法", vm.state.value.error)
+    }
+
+    @Test
+    fun `delete during isSubmitting ignores duplicate submit`() = runTest(testDispatcher) {
+        val catId = repo.seedExpenseCategory("c")
+        repo.seedTransaction(TransactionType.EXPENSE, 50.0, catId, null, 2000L)
+        val existing = repo.observeAllTransactions().first().first()
+        vm.loadForEdit(existing)
+        advanceUntilIdle()
+        var doneCount = 0
+        vm.deleteCurrent(onDone = { doneCount++ })
+        assertTrue(vm.state.value.isSubmitting)
+        vm.deleteCurrent(onDone = { doneCount++ })
+        advanceUntilIdle()
+
+        assertTrue(repo.observeAllTransactions().first().isEmpty())
+        assertEquals(1, doneCount)
+        assertTrue(!vm.state.value.isSubmitting)
+    }
+
+    @Test
+    fun `delete failure resets isSubmitting and keeps error`() = runTest(testDispatcher) {
+        val missingTransfer = Transaction(
+            id = 999L,
+            amount = 100L,
+            type = TransactionType.TRANSFER_OUT,
+            categoryId = -2L,
+            date = 2000L,
+        )
+        vm.loadForEdit(missingTransfer)
+        advanceUntilIdle()
+        vm.deleteCurrent(onDone = {})
+        assertTrue(vm.state.value.isSubmitting)
+        advanceUntilIdle()
+
+        assertTrue(!vm.state.value.isSubmitting)
+        assertEquals("没找到这笔转账", vm.state.value.error)
     }
 }

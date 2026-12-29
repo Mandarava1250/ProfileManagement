@@ -126,7 +126,16 @@ fun TaskAttachmentPickerSheet(
                 isImporting = isImporting,
                 onPicked = onPicked,
                 onRemove = onRemove,
+                showSelectedAttachments = false,
             )
+            if (attachments.isNotEmpty()) {
+                Text(
+                    text = "已加入描述 ${attachments.size} 个附件，可在描述中查看或删除。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
             Text(
                 text = "支持图片和普通文件，文件会复制到应用私有目录。",
                 style = MaterialTheme.typography.bodySmall,

@@ -8,6 +8,10 @@ import com.example.personalassistant.core.holiday.model.HolidayStrategy
 import com.example.personalassistant.core.notification.NotificationPermissionRequester
 import com.example.personalassistant.core.storage.StoredAttachment
 import com.example.personalassistant.core.storage.TaskAttachmentManager
+import com.example.personalassistant.core.storage.appendDescriptionAttachments
+import com.example.personalassistant.core.storage.normalizeDescriptionAttachments
+import com.example.personalassistant.core.storage.removeDescriptionAttachmentAt
+import com.example.personalassistant.core.storage.stripDescriptionAttachments
 import com.example.personalassistant.core.utils.AmountParser
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.RepeatRule
@@ -274,11 +278,15 @@ open class TaskEditViewModel @Inject constructor(
                 }
                 // Phase 31：记住原任务，save() 时从它 copy（保住 UI 不编辑的字段）
                 loadedTask = result.task
+                val loadedAttachments = result.task.attachments
                 updateEditorState {
                     it.copy(
                         isLoading = false,
                         title = result.task.title,
-                        description = result.task.description.orEmpty(),
+                        description = normalizeDescriptionAttachments(
+                            description = result.task.description.orEmpty(),
+                            attachmentCount = loadedAttachments.size,
+                        ),
                         amountText = result.task.amount?.let { value ->
                             java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
                         }.orEmpty(),
@@ -315,7 +323,7 @@ open class TaskEditViewModel @Inject constructor(
                         startAt = result.task.startAt,
                         endAt = result.task.endAt,
                         hasCustomEndTime = result.task.hasCustomEndTime,
-                        attachments = result.task.attachments,
+                        attachments = loadedAttachments,
                     )
                 }
             }
@@ -355,8 +363,21 @@ open class TaskEditViewModel @Inject constructor(
         onTitleChange(stripped)
     }
 
-    fun onDescriptionChange(value: String) {
-        updateEditorState { it.copy(description = value) }
+    fun onDescriptionChange(value: String, removedAttachmentOrdinals: List<Int> = emptyList()) {
+        val currentAttachments = _uiState.value.attachments
+        val removed = removedAttachmentOrdinals
+            .distinct()
+            .mapNotNull { currentAttachments.getOrNull(it) }
+        val removedOrdinals = removedAttachmentOrdinals.toSet()
+        updateEditorState { state ->
+            state.copy(
+                description = value,
+                attachments = state.attachments.filterIndexed { index, _ -> index !in removedOrdinals },
+            )
+        }
+        if (isNew && removed.isNotEmpty()) {
+            viewModelScope.launch { attachmentStore.deleteAll(removed) }
+        }
     }
 
     fun onAmountChange(value: String) {
@@ -835,7 +856,16 @@ open class TaskEditViewModel @Inject constructor(
                 }
                 updateEditorState { current ->
                     val restored = current.applyTemplateContent(template, copiedAttachments)
+                    val restoredDescription = if (template.fields.description && !template.fields.attachments) {
+                        stripDescriptionAttachments(restored.description)
+                    } else {
+                        restored.description
+                    }
                     restored.copy(
+                        description = normalizeDescriptionAttachments(
+                            description = restoredDescription,
+                            attachmentCount = restored.attachments.size,
+                        ),
                         selectedTagIds = restored.selectedTagIds.filter { id ->
                             current.availableTags.any { it.id == id }
                         }.toSet(),
@@ -894,7 +924,9 @@ open class TaskEditViewModel @Inject constructor(
                 if (overflow.isNotEmpty()) attachmentStore.deleteAll(overflow)
                 val rejected = result.failedCount + (if (overflow.isEmpty()) 0 else 1)
                 updateEditorState { state ->
+                    val description = appendDescriptionAttachments(state.description, accepted.size)
                     state.copy(
+                        description = description,
                         attachments = state.attachments + accepted,
                         isImportingAttachments = false,
                         errorMessage = when {
@@ -918,9 +950,15 @@ open class TaskEditViewModel @Inject constructor(
     }
 
     fun removeAttachment(uri: String) {
-        val removed = _uiState.value.attachments.firstOrNull { it.uri == uri } ?: return
+        val currentAttachments = _uiState.value.attachments
+        val ordinal = currentAttachments.indexOfFirst { it.uri == uri }
+        if (ordinal < 0) return
+        val removed = currentAttachments[ordinal]
         updateEditorState { state ->
-            state.copy(attachments = state.attachments.filterNot { it.uri == uri })
+            state.copy(
+                description = removeDescriptionAttachmentAt(state.description, ordinal),
+                attachments = state.attachments.filterNot { it.uri == uri },
+            )
         }
         if (isNew) {
             viewModelScope.launch { attachmentStore.delete(removed.uri) }
