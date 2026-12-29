@@ -5872,3 +5872,27 @@ Room schema 仍为 **v38**，备份格式仍为 **v15**；没有新增数据库�
 | 模拟器走查 | Android 16（`pm_ui36`）：通知权限横幅、记一笔 | 通知权限横幅为浅主色底、主色“去开启”；记一笔支出金额/选中类型文字保持红色、收入保持绿色，金额前“¥”统一为主题主色，金额输入焦点和保存按钮为主题蓝，分类图标保留原有彩色，选中分类底色为主色浅底 |
 
 未运行 `connectedDebugAndroidTest`；未逐项走查深色主题与自定义主色。
+
+---
+
+## 发版 v0.5.3（2026-12-29）
+
+- `app/build.gradle.kts`：`versionCode` 13 → **15**，`versionName` `0.5.1` → **`0.5.3`**。
+- 发布说明：[v0.5.3-发布说明.md](docs/v0.5.3-发布说明.md)。
+- 主要内容：快速新建任务输入法安全区、优先级视觉与颜色统一、描述内图片/文件附件、任务与清单左滑移动和删除；记一笔日期选择与 UI 优化；记一笔和通知权限引导配色统一。
+- 本版不修改 Room schema 或备份格式，继续使用数据库 **v38**、备份格式 **v15**。
+
+### 发布验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| JVM 单测 | `:app:testDebugUnitTest` | **2291 用例 / 0 失败 / 0 错误 / 0 跳过**（227 个测试类） |
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| androidTest 编译 | `:app:compileDebugAndroidTestKotlin` | 通过 |
+| 聚焦设备测试 | `TaskEditScreenTest`（`pm_ui36`） | **3/3 通过** |
+| release 构建 | `:app:assembleRelease` | R8 + lintVital 通过，使用正式签名（v2） |
+| APK | `app/build/outputs/apk/release/app-release.apk` | **4,833,510 字节** |
+| 包信息 | `aapt dump badging` | `versionCode='15'` `versionName='0.5.3'`，`minSdk 26` / `targetSdk 34` |
+| APK SHA-256 | `Get-FileHash` | `EB263993F22FDB610C8B6DD474B3B0BA12B39FCA1942E7CE05831DB317782D49` |
+
+未运行整包 `connectedDebugAndroidTest`；深色、横屏、平板和第三方中文输入法未逐项走查。
