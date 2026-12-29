@@ -5757,3 +5757,28 @@ uses Gradle internal APIs, or use Gradle 9.5.
 | 模拟器走查 | 日历 → 新建任务 → 更多 → 全屏 / 设置 | 键盘上方工具条可见；“全屏”进入后日期选择仍选中 12 月 28 日；“设置”进入任务模板内容页 |
 
 未运行整包 `connectedDebugAndroidTest`；未对深色、横屏和平板重新走查。图 1 中的“转换为笔记”“转换为日程”和“图片”专用入口不在本轮确认范围内，现有“附件 / 任务属性 / 清除编辑”继续保留。
+
+---
+
+## 发版 v0.5.1（2026-12-29）
+
+- `app/build.gradle.kts`：`versionCode` 12 → **13**，`versionName` `0.5.0` → **`0.5.1`**。
+- 发布说明：[v0.5.1-发布说明.md](docs/v0.5.1-发布说明.md)。
+- 主要内容：日历新建任务弹层改为 240dp 紧凑高度，修复输入法遮住底部工具条；补齐“全屏 / 设置”入口；全屏编辑保留日历选中日期。
+- 本版不修改 Room schema 或备份格式，继续使用数据库 **v38**、备份格式 **v15**。
+
+### 发布验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| JVM 单测 | `:app:testDebugUnitTest` | **2276 用例 / 0 失败 / 0 错误 / 0 跳过**（223 个测试类） |
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| androidTest 编译 | `:app:compileDebugAndroidTestKotlin` | 通过 |
+| 聚焦设备测试 | `TaskEditScreenTest`（`pm_ui36`） | **3/3 通过** |
+| release 构建 | `:app:assembleRelease` | R8 + lintVital 通过，正式签名（v2） |
+| APK | `app/build/outputs/apk/release/app-release.apk` | **4,805,781 字节** |
+| 包信息 | `aapt dump badging` | `versionCode='13'` `versionName='0.5.1'`，`minSdk 26` / `targetSdk 34` |
+| APK SHA-256 | `Get-FileHash` | `6c5d20955531d69b18566a3241d315a8bb512d682d5753803d9a46fda0f2e4f0` |
+| 安装与启动 | `adb install -r` + 冷启动 | 安装成功，`pm_ui36` 正常进入 `MainActivity`，未发现 AndroidRuntime 崩溃 |
+
+未运行整包 `connectedDebugAndroidTest`；未重新走查深色、横屏和平板布局。
