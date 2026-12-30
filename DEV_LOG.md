@@ -5891,8 +5891,8 @@ Room schema 仍为 **v38**，备份格式仍为 **v15**；没有新增数据库�
 | androidTest 编译 | `:app:compileDebugAndroidTestKotlin` | 通过 |
 | 聚焦设备测试 | `TaskEditScreenTest`（`pm_ui36`） | **3/3 通过** |
 | release 构建 | `:app:assembleRelease` | R8 + lintVital 通过，使用正式签名（v2） |
-| APK | `app/build/outputs/apk/release/app-release.apk` | **4,833,510 字节** |
+| APK | `app/build/outputs/apk/release/app-release.apk` | **4,830,783 字节** |
 | 包信息 | `aapt dump badging` | `versionCode='14'` `versionName='0.5.2'`，`minSdk 26` / `targetSdk 34` |
-| APK SHA-256 | `Get-FileHash` | `EB263993F22FDB610C8B6DD474B3B0BA12B39FCA1942E7CE05831DB317782D49` |
+| APK SHA-256 | `Get-FileHash` | `51B110D3D07C155197E668E8877CDDC42E6B7C28768EDBA09397A38B6B5BDC12` |
 
 未运行整包 `connectedDebugAndroidTest`；深色、横屏、平板和第三方中文输入法未逐项走查。
