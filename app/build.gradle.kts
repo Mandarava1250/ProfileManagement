@@ -28,8 +28,8 @@ android {
         applicationId = "com.example.personalassistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "0.5.3"
+        versionCode = 14
+        versionName = "0.5.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

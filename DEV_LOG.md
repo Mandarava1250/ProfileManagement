@@ -5875,10 +5875,10 @@ Room schema 仍为 **v38**，备份格式仍为 **v15**；没有新增数据库�
 
 ---
 
-## 发版 v0.5.3（2026-12-29）
+## 发版 v0.5.2（2026-12-29）
 
-- `app/build.gradle.kts`：`versionCode` 13 → **15**，`versionName` `0.5.1` → **`0.5.3`**。
-- 发布说明：[v0.5.3-发布说明.md](docs/v0.5.3-发布说明.md)。
+- `app/build.gradle.kts`：`versionCode` 13 → **14**，`versionName` `0.5.1` → **`0.5.2`**。
+- 发布说明：[v0.5.2-发布说明.md](docs/v0.5.2-发布说明.md)。
 - 主要内容：快速新建任务输入法安全区、优先级视觉与颜色统一、描述内图片/文件附件、任务与清单左滑移动和删除；记一笔日期选择与 UI 优化；记一笔和通知权限引导配色统一。
 - 本版不修改 Room schema 或备份格式，继续使用数据库 **v38**、备份格式 **v15**。
 
@@ -5892,7 +5892,7 @@ Room schema 仍为 **v38**，备份格式仍为 **v15**；没有新增数据库�
 | 聚焦设备测试 | `TaskEditScreenTest`（`pm_ui36`） | **3/3 通过** |
 | release 构建 | `:app:assembleRelease` | R8 + lintVital 通过，使用正式签名（v2） |
 | APK | `app/build/outputs/apk/release/app-release.apk` | **4,833,510 字节** |
-| 包信息 | `aapt dump badging` | `versionCode='15'` `versionName='0.5.3'`，`minSdk 26` / `targetSdk 34` |
+| 包信息 | `aapt dump badging` | `versionCode='14'` `versionName='0.5.2'`，`minSdk 26` / `targetSdk 34` |
 | APK SHA-256 | `Get-FileHash` | `EB263993F22FDB610C8B6DD474B3B0BA12B39FCA1942E7CE05831DB317782D49` |
 
 未运行整包 `connectedDebugAndroidTest`；深色、横屏、平板和第三方中文输入法未逐项走查。
