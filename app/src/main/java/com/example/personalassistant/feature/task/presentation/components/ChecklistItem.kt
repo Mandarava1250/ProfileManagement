@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -57,6 +58,7 @@ import com.example.personalassistant.feature.task.presentation.util.taskCategory
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import androidx.compose.ui.text.style.TextDecoration
 
 /**
@@ -92,6 +94,8 @@ fun ChecklistItem(
     priority: TaskPriority? = null,
     amount: Double? = null,
     tags: List<Tag> = emptyList(),
+    descriptionPreview: String? = null,
+    attachmentCount: Int = 0,
     onEdit: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     onTagClick: ((Long) -> Unit)? = null,
@@ -137,6 +141,8 @@ internal fun ChecklistItemRow(
     priority: TaskPriority? = null,
     amount: Double? = null,
     tags: List<Tag> = emptyList(),
+    descriptionPreview: String? = null,
+    attachmentCount: Int = 0,
     onEdit: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     onTagClick: ((Long) -> Unit)? = null,
@@ -212,6 +218,32 @@ internal fun ChecklistItemRow(
                     }
                     trailingContent?.invoke()
                 }
+                if (descriptionPreview != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = AppSpacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = descriptionPreview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (isCompleted) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (attachmentCount > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.AttachFile,
+                                contentDescription = "包含 $attachmentCount 个附件",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
                 ChecklistMetaRow(
                     category = category,
                     dueDate = dueDate,
@@ -273,13 +305,19 @@ private fun ChecklistMetaRow(
                 CategoryLabel(category = category)
             }
             if (dueDate != null) {
-                val overdue = isOverdue(dueDate)
+                val days = daysUntilDue(dueDate)
+                val overdue = days < 0
                 MetaIconItem(
                     icon = Icons.Rounded.CalendarMonth,
                     text = dueDateLabel(dueDate),
                     // 逾期是唯一需要「喊一下」的信息 —— 用支出语义色（固定色，不跟主题色走）
-                    color = if (overdue) appColors.expenseInk else muted,
-                    fontWeight = if (overdue) FontWeight.SemiBold else FontWeight.Normal,
+                    // 未来日期用品牌强调色展示「剩余 N 天」，与逾期形成区分。
+                    color = when {
+                        overdue -> appColors.expenseInk
+                        days > 0 -> MaterialTheme.colorScheme.primary
+                        else -> muted
+                    },
+                    fontWeight = if (overdue || days > 0) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
             if (amount != null) {
@@ -393,16 +431,26 @@ internal fun dueDateLabel(millis: Long): String {
     val zone = ZoneId.systemDefault()
     val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
     val today = LocalDate.now(zone)
-    return when (date) {
-        today -> stringResource(R.string.checklist_due_today)
-        today.plusDays(1) -> stringResource(R.string.checklist_due_tomorrow)
-        today.minusDays(1) -> stringResource(R.string.checklist_due_yesterday)
+    val days = ChronoUnit.DAYS.between(today, date)
+    return when {
+        days == 0L -> stringResource(R.string.checklist_due_today)
+        days == 1L -> stringResource(R.string.checklist_due_tomorrow)
+        days == -1L -> stringResource(R.string.checklist_due_yesterday)
+        days > 1L -> "剩余${days}天"
+        days < -1L -> "已逾期${-days}天"
         else -> if (date.year == today.year) {
             "${date.monthValue}/${date.dayOfMonth}"
         } else {
             "${date.year}/${date.monthValue}/${date.dayOfMonth}"
         }
     }
+}
+
+/** 距离截止日期的天数：正数 = 未来，0 = 今天，负数 = 已逾期。 */
+internal fun daysUntilDue(millis: Long): Long {
+    val zone = ZoneId.systemDefault()
+    val due = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    return ChronoUnit.DAYS.between(LocalDate.now(zone), due)
 }
 
 /** 是否已逾期（按「天」判定：截止日期早于今天就算逾期）。 */

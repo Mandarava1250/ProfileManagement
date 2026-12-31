@@ -6,6 +6,7 @@ import com.example.personalassistant.core.academic.GpaRuleProvider
 import com.example.personalassistant.core.ui.theme.CoursePalette
 import com.example.personalassistant.feature.timetable.domain.model.CourseConflict
 import com.example.personalassistant.feature.timetable.domain.model.CourseSession
+import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
 import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.domain.util.semesterTotalWeeks
@@ -51,6 +52,8 @@ class CourseEditViewModel @Inject constructor(
     private val gpaRuleProvider: GpaRuleProvider,
 ) : ViewModel() {
 
+    private var semesterOptions: List<Semester> = emptyList()
+
     private val _uiState = MutableStateFlow(CourseEditUiState())
     val uiState: StateFlow<CourseEditUiState> = _uiState.asStateFlow()
 
@@ -86,7 +89,9 @@ class CourseEditViewModel @Inject constructor(
      */
     fun initialize(courseId: Long) {
         viewModelScope.launch {
-            val semesters = repository.observeAllSemesters().first().map { it.name }
+            val allSemesters = repository.observeAllSemesters().first()
+            semesterOptions = allSemesters
+            val semesters = allSemesters.map { it.name }
             val currentSem = repository.observeCurrentSemester().first()
             val timeSlots = observeTimeSlotSchedule().first()
 
@@ -112,6 +117,15 @@ class CourseEditViewModel @Inject constructor(
                     _uiState.update { it.copy(isLoading = false, errorMessage = "课程不存在") }
                     return@launch
                 }
+                val selectedSemester = allSemesters.firstOrNull { it.name == course.semester }
+                    ?: currentSem
+                val totalWeeks = selectedSemester?.let { semesterTotalWeeks(it) }
+                    ?: CourseEditUiState.DEFAULT_TOTAL_WEEKS
+                // 旧版本可能只把教师保存在课时上；选择第一个非空教师作为课程默认值，
+                // 避免升级后把本来已有教师的课程误判为缺必填项。
+                val defaultTeacher = course.teacher.ifBlank {
+                    course.effectiveSessions.firstOrNull { it.teacher.isNotBlank() }?.teacher.orEmpty()
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -120,14 +134,16 @@ class CourseEditViewModel @Inject constructor(
                         availableTimeSlots = timeSlots,
                         id = course.id,
                         name = course.name,
-                        teacher = course.teacher,
+                        teacher = defaultTeacher,
                         location = course.location,
                         sessions = course.effectiveSessions.map { session ->
                             sessionStateOf(
                                 session = session,
                                 schedule = timeSlots,
-                                courseTeacher = course.teacher,
+                                courseTeacher = defaultTeacher,
                                 courseLocation = course.location,
+                                courseWeeks = course.weeks,
+                                totalWeeks = totalWeeks,
                             )
                         },
                         semester = course.semester ?: currentSem?.name.orEmpty(),
@@ -140,8 +156,7 @@ class CourseEditViewModel @Inject constructor(
                             c.value.toLong() == course.color.toLong()
                         }.takeIf { idx -> idx >= 0 } ?: 0,
                         // 周数选择器的上限 = 当前学期的总周数
-                        totalWeeks = currentSem?.let { sem -> semesterTotalWeeks(sem) }
-                            ?: CourseEditUiState.DEFAULT_TOTAL_WEEKS,
+                        totalWeeks = totalWeeks,
                     )
                 }
             }
@@ -155,35 +170,31 @@ class CourseEditViewModel @Inject constructor(
     }
 
     fun updateTeacher(v: String) = _uiState.update { state ->
-        state.copy(
-            teacher = v,
-            // Phase 28 P10：**只**更新那些没单独设置过的课时。
-            //
-            // 「没单独设置过」= 值为空 **或** 值等于**旧的**课程级教师 ——
-            // 后者是上一次改课程级教师时被自动填进去的，不是用户单独指定的。
-            //
-            // 只判「值为空」会出事：第一次改课程级教师时，空值课时被填成新值；
-            // 第二次再改，它们已经非空，就被误判成「用户单独指定过」，
-            // 从此不再跟着课程级走 —— 值被永久钉死，载入时的归一化也救不回来。
-            sessions = state.sessions.map { s ->
-                if (s.teacher.isBlank() || s.teacher == state.teacher) s.copy(teacher = v) else s
-            },
-        )
+        state.copy(teacher = v, errorMessage = null)
     }
 
     fun updateLocation(v: String) = _uiState.update { state ->
-        state.copy(
-            location = v,
-            // 口径同 [updateTeacher]
-            sessions = state.sessions.map { s ->
-                if (s.location.isBlank() || s.location == state.location) s.copy(location = v) else s
-            },
-        )
+        state.copy(location = v, errorMessage = null)
     }
 
     fun updateColorIndex(v: Int) = _uiState.update { it.copy(colorIndex = v) }
-    fun updateSemester(v: String) = _uiState.update { it.copy(semester = v) }
-    fun updateWeeks(v: String) = _uiState.update { it.copy(weeks = v) }
+    fun updateSemester(v: String) = _uiState.update { state ->
+        val totalWeeks = semesterOptions.firstOrNull { it.name == v }
+            ?.let(::semesterTotalWeeks)
+            ?: state.totalWeeks
+        state.copy(
+            semester = v,
+            totalWeeks = totalWeeks,
+            sessions = state.sessions.map { session ->
+                val kept = WeeksRule.decode(session.weeks).filter { it <= totalWeeks }.toSet()
+                session.copy(
+                    weeks = if (kept.isEmpty()) null else WeeksRule.encode(kept),
+                    errorMessage = null,
+                )
+            },
+            conflict = null,
+        )
+    }
     fun updateReminderMinutes(v: Int) = _uiState.update { it.copy(reminderMinutes = v) }
     fun updateNote(v: String) = _uiState.update { it.copy(note = v) }
     fun updateCreditText(v: String) = _uiState.update { it.copy(creditText = v) }
@@ -242,14 +253,10 @@ class CourseEditViewModel @Inject constructor(
      */
     fun addSession() {
         _uiState.update { state ->
-            val previous = state.sessions.lastOrNull()
             val session = defaultSession(
                 schedule = state.availableTimeSlots,
                 expanded = true,
-                teacher = previous?.teacher ?: state.teacher,
-                location = previous?.location ?: state.location,
-                // Phase 29：周次也跟着上一个课时 —— 同一门课的各段通常同一批周次
-                weeks = previous?.weeks,
+                configured = false,
             )
             state.copy(
                 sessions = state.sessions + session,
@@ -294,15 +301,17 @@ class CourseEditViewModel @Inject constructor(
     fun updateSession(localKey: Long, transform: (SessionEditState) -> SessionEditState) =
         mutateSession(localKey) { session, _ -> transform(session) }
 
-    /** 改某个课时**自己**的授课教师（清空 = 回到「沿用课程级」） */
-    fun updateSessionTeacher(localKey: Long, value: String) = mutateSessionMeta(localKey) { session ->
-        session.copy(teacher = value)
+    /** 设置这个上课时间自己的教师覆盖；空串表示重新继承课程默认教师。 */
+    fun updateSessionTeacher(localKey: Long, value: String) = mutateSession(localKey) { session, _ ->
+        session.copy(teacher = value, errorMessage = null)
     }
 
-    /** 改某个课时**自己**的上课地点（清空 = 回到「沿用课程级」） */
-    fun updateSessionLocation(localKey: Long, value: String) = mutateSessionMeta(localKey) { session ->
-        session.copy(location = value)
+    /** 教室属于具体上课时间，不能通过改课程级值一次性覆盖。 */
+    fun updateSessionLocation(localKey: Long, value: String) = mutateSession(localKey) { session, _ ->
+        session.copy(location = value, errorMessage = null)
     }
+
+    fun clearSessionTeacher(localKey: Long) = updateSessionTeacher(localKey, "")
 
     /** 改星期几 */
     fun updateSessionDay(localKey: Long, dayOfWeek: Int) = mutateSession(localKey) { session, _ ->
@@ -312,6 +321,7 @@ class CourseEditViewModel @Inject constructor(
     /** 改开始时间（时段模式，分钟数） */
     fun updateSessionStartMinutes(localKey: Long, minutes: Int) = mutateSession(localKey) { session, _ ->
         session.copy(
+            isConfigured = true,
             startMinutes = minutes.coerceIn(0, 1439),
             errorMessage = validateTimes(minutes.coerceIn(0, 1439), session.endMinutes),
         )
@@ -321,6 +331,7 @@ class CourseEditViewModel @Inject constructor(
     fun updateSessionEndMinutes(localKey: Long, minutes: Int) = mutateSession(localKey) { session, _ ->
         val end = minutes.coerceIn(0, 1440)
         session.copy(
+            isConfigured = true,
             endMinutes = end,
             errorMessage = validateTimes(session.startMinutes, end),
         )
@@ -377,6 +388,7 @@ class CourseEditViewModel @Inject constructor(
         val newStart = start?.startMinutes ?: session.startMinutes
         val newEnd = end?.endMinutes ?: session.endMinutes
         session.copy(
+            isConfigured = true,
             dayOfWeek = dayOfWeek.coerceIn(1, 7),
             mode = TimeMode.PERIOD,
             startPeriodIndex = from,
@@ -393,14 +405,10 @@ class CourseEditViewModel @Inject constructor(
      * 打开「周数」选择器（针对某个课时）
      */
     fun openWeeksPicker(localKey: Long) = _uiState.update { state ->
-        if (state.sessions.none { it.localKey == localKey }) {
-            state
-        } else {
-            state.copy(weeksPickerFor = localKey, periodPickerFor = null)
-        }
+        if (state.sessions.none { it.localKey == localKey }) state
+        else state.copy(weeksPickerFor = localKey, periodPickerFor = null)
     }
 
-    /** 关掉「周数」选择器（不改任何数据） */
     fun closeWeeksPicker() = _uiState.update { it.copy(weeksPickerFor = null) }
 
     /**
@@ -409,16 +417,12 @@ class CourseEditViewModel @Inject constructor(
      * @param weeks 选中的周次集合；空集合 = 全学期
      */
     fun confirmWeeksPicker(weeks: Set<Int>) {
+        if (weeks.isEmpty()) return
         val target = _uiState.value.weeksPickerFor ?: return
         _uiState.update { it.copy(weeksPickerFor = null) }
         updateSessionWeeks(target, weeks)
     }
 
-    /**
-     * 改某个课时的**周次**（课时级）
-     *
-     * @param weeks 选中的周次集合；**空集合 = 全学期** → 存成 null（沿用课程级）
-     */
     fun updateSessionWeeks(localKey: Long, weeks: Set<Int>?) = mutateSession(localKey) { session, _ ->
         session.copy(
             weeks = weeks?.takeIf { it.isNotEmpty() }?.let { WeeksRule.encode(it) },
@@ -426,14 +430,7 @@ class CourseEditViewModel @Inject constructor(
         )
     }
 
-    /**
-     * 清掉这个课时自己的周次 → 回到「跟随课程级」
-     *
-     * 课时自己设过周次时，编辑页的「周数」行会多一个清除按钮，点它走这里。
-     */
-    fun clearSessionWeeks(localKey: Long) = mutateSession(localKey) { session, _ ->
-        session.copy(weeks = null, errorMessage = null)
-    }
+    fun clearSessionWeeks(localKey: Long) = updateSessionWeeks(localKey, null)
 
     // ===== 保存 / 删除 =====
 
@@ -446,9 +443,8 @@ class CourseEditViewModel @Inject constructor(
      * - 存成功后重排课程提醒闹钟（此前 `rescheduleAll` 全项目没有调用方，提醒从没排上）
      *   —— **按这门课所属的学期**排（Phase 28 P9），不是笼统的「当前学期」
      *
-     * @param force true = 忽略冲突硬写（用户点了「仍然保存」）
      */
-    fun save(force: Boolean = false) {
+    fun save() {
         val state = _uiState.value
         if (!state.isValid || state.isSaving) return
         _uiState.update {
@@ -467,7 +463,7 @@ class CourseEditViewModel @Inject constructor(
                 // 所以 weekNumber 传 null —— 冲突判定退到「周次规则有交集」这一层。
                 // 好处是：不会漏报（宁可多报一次，用户确认一下就行）；
                 // 冲突明细里会带上「撞在哪些周」，用户看得到该避开哪几周。
-                upsertCourseUseCase(state.toCourse(color), force = force, weekNumber = null)
+                upsertCourseUseCase(state.toCourse(color), force = false, weekNumber = null)
                 // 课程变了 → 提醒闹钟跟着重排（失败不能影响保存结果）
                 // Phase 28 P9：按**这门课所属的学期**排，不是「当前学期」
                 runCatching { reminderRescheduler.rescheduleAll(state.semester.ifBlank { null }) }
@@ -535,35 +531,11 @@ class CourseEditViewModel @Inject constructor(
         }
     }
 
-    /**
-     * 改 **localKey** 指定课时的**教师 / 地点**（不动排课）
-     *
-     * 与 [mutateSession] 分开：教师 / 地点跟时间冲突没关系 ——
-     * 不该因为改了个名字就把「仍然保存」对话框的结论作废掉。
-     */
-    private fun mutateSessionMeta(
-        localKey: Long,
-        transform: (SessionEditState) -> SessionEditState,
-    ) {
-        _uiState.update { state ->
-            val target = state.sessions.indexOfFirst { it.localKey == localKey }
-            if (target < 0) return@update state
-            val current = state.sessions[target]
-            val updated = transform(current)
-            if (updated == current) return@update state
-            val list = state.sessions.toMutableList()
-            list[target] = updated
-            state.copy(sessions = list)
-        }
-    }
-
     /** 新建课程 / 「＋ 添加课时」用的默认课时：周一 / 第 1 节 */
     private fun defaultSession(
         schedule: TimeSlotSchedule,
         expanded: Boolean,
-        teacher: String = "",
-        location: String = "",
-        weeks: String? = null,
+        configured: Boolean = true,
     ): SessionEditState {
         val first = schedule.periods.firstOrNull()
         val second = schedule.periods.getOrNull(1) ?: first
@@ -577,9 +549,7 @@ class CourseEditViewModel @Inject constructor(
             startPeriodIndex = first?.index ?: 1,
             endPeriodIndex = second?.index ?: 2,
             expanded = expanded,
-            teacher = teacher,
-            location = location,
-            weeks = weeks,
+            isConfigured = configured,
         )
     }
 
@@ -601,6 +571,8 @@ class CourseEditViewModel @Inject constructor(
         schedule: TimeSlotSchedule,
         courseTeacher: String,
         courseLocation: String,
+        courseWeeks: String?,
+        totalWeeks: Int,
     ): SessionEditState {
         val startPeriod = schedule.periods.firstOrNull { it.startMinutes == session.startTime }
         val endPeriod = schedule.periods.firstOrNull { it.endMinutes == session.endTime }
@@ -615,10 +587,11 @@ class CourseEditViewModel @Inject constructor(
             startPeriodIndex = startPeriod?.index ?: 1,
             endPeriodIndex = (endPeriod?.index ?: (startPeriod?.index ?: 1) + 1).coerceAtMost(lastIndex),
             expanded = false,
+            isConfigured = true,
             teacher = session.teacher.normalizedAgainst(courseTeacher),
-            location = session.location.normalizedAgainst(courseLocation),
-            // Phase 29：课时自己的周次（null = 沿用课程级，原样带过来）
-            weeks = session.weeks,
+            location = session.location.ifBlank { courseLocation },
+            weeks = (session.weeks ?: courseWeeks)
+                ?: WeeksRule.encode(WeeksRule.all(totalWeeks)),
         )
     }
 

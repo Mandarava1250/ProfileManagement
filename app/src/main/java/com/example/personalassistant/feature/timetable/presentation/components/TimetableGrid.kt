@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.personalassistant.core.ui.theme.LocalAppColors
+import com.example.personalassistant.core.ui.theme.LocalAppSurfaces
+import com.example.personalassistant.core.ui.components.CanvasSurface
 import com.example.personalassistant.core.utils.DateUtils
 import com.example.personalassistant.feature.timetable.domain.model.Course
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
@@ -54,7 +56,7 @@ import com.example.personalassistant.feature.timetable.presentation.statusLabel
 import com.example.personalassistant.feature.timetable.presentation.CourseSlot as Slot
 
 /**
- * 周视图网格（纵向滚动 + 横向滑动）
+ * 周视图网格（纵向滚动 + 7 列自适应宽度）
  *
  * 视觉：左侧一列整点时间轴 + 右侧 7 列课程方格
  *
@@ -68,7 +70,7 @@ import com.example.personalassistant.feature.timetable.presentation.CourseSlot a
  *
  * - 每分钟 [MINUTE_HEIGHT_DP] dp（与设备高度无关）
  * - 左侧时间轴 [TIMETABLE_AXIS_WIDTH] = 44dp
- * - 每列 [TIMETABLE_COLUMN_WIDTH] = 60dp，**固定宽 + 横向可滑**
+ * - 右侧 7 列按可用宽度等分；横向手势交给课表页切换周数
  * - 网格可视高 [TIMETABLE_GRID_VIEWPORT_HEIGHT] = 312dp
  *
  * ## 为什么列要固定宽 + 横向滑
@@ -83,7 +85,7 @@ import com.example.personalassistant.feature.timetable.presentation.CourseSlot a
  * 于是节号被挤、时刻被截，而且「节号」这件事在竖向的表里几乎没有信息量。
  * 现在只标整点（08:00 / 09:00 …），跟网格的横向刻度对齐，一眼能定位。
  */
-private val MINUTE_HEIGHT_DP = 0.8f
+private val MINUTE_HEIGHT_DP = TIMETABLE_MINUTE_HEIGHT_DP
 
 /**
  * 左侧时间轴的固定宽度。
@@ -94,11 +96,6 @@ private val MINUTE_HEIGHT_DP = 0.8f
  * 只好各自硬编码，结果两边宽度漂移（实测周一列被顶到最右、标签被切一半）。
  * 现在两边引用同一个值，改宽度只需改这一处。
  */
-val TIMETABLE_AXIS_WIDTH = 44.dp
-
-/** 单个日期列的固定宽度 —— 7 列合计 420dp，比屏幕宽，靠横向滑动看全周。 */
-val TIMETABLE_COLUMN_WIDTH = 60.dp
-
 /** 网格的可视高度。超出的部分在网格内部纵向滚动。 */
 val TIMETABLE_GRID_VIEWPORT_HEIGHT = 312.dp
 
@@ -120,13 +117,15 @@ fun TimetableGrid(
     modifier: Modifier = Modifier,
     viewportHeight: Dp = TIMETABLE_GRID_VIEWPORT_HEIGHT,
     currentDayOfWeek: Int? = null,
-    /**
-     * 横向滚动状态。
-     *
-     * 由调用方创建并**同时**传给表头行 —— 表头和网格必须共用一个 ScrollState，
-     * 否则滑网格时星期标签停在原地，两边对不上。
-     */
-    hScrollState: ScrollState = rememberScrollState(),
+    /** 固定列宽；null 表示按可用宽度等分七天。 */
+    columnWidth: Dp? = null,
+    lastColumnWidth: Dp? = null,
+    /** 固定列宽模式下，和表头共用的横向滚动状态。 */
+    hScrollState: ScrollState? = null,
+    /** 宽列时间线显示教室 / 教师；窄列整周网格只显示课程名。 */
+    showCourseMeta: Boolean = false,
+    /** 时间轴在画布外，可由页面挂接切周等手势。 */
+    axisModifier: Modifier = Modifier,
 ) {
     val days = (1..7).toList()
     // Phase 28：纵向范围 = 课时表范围 ∪ 所有**课时**的范围。
@@ -166,30 +165,63 @@ fun TimetableGrid(
                 HourAxis(
                     firstStart = firstStart,
                     lastEnd = lastEnd,
-                    modifier = Modifier
+                    modifier = axisModifier
                         .width(TIMETABLE_AXIS_WIDTH)
                         .height(contentHeight),
                 )
 
-                // ============ 右侧：7 列课程区（横向可滑）============
-                Row(
-                    modifier = Modifier.horizontalScroll(hScrollState),
+                // ============ 右侧：7 列课程区 ============
+                CanvasSurface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(contentHeight),
                 ) {
-                    days.forEach { day ->
-                        DayColumn(
-                            day = day,
-                            slots = slotsByDay[day].orEmpty(),
-                            firstStart = firstStart,
-                            lastEnd = lastEnd,
-                            onCourseClick = onCourseClick,
-                            onSlotAction = onSlotAction,
-                            isToday = day == currentDayOfWeek,
-                            nowMinute = nowMinute,
-                            nowInk = nowInk,
+                    val guideColor = LocalAppSurfaces.current.divider
+                    val firstHour = ((firstStart + 59) / 60) * 60
+                    var guideMinute = firstHour
+                    while (guideMinute <= lastEnd) {
+                        Box(
                             modifier = Modifier
-                                .width(TIMETABLE_COLUMN_WIDTH)
-                                .height(contentHeight),
+                                .offset(
+                                    y = ((guideMinute - firstStart) *
+                                        TIMETABLE_MINUTE_HEIGHT_DP).dp,
+                                )
+                                .fillMaxWidth()
+                                .height(TIMETABLE_DIVIDER_THICKNESS)
+                                .background(guideColor.copy(alpha = 0.55f)),
                         )
+                        guideMinute += 60
+                    }
+                    val contentModifier = if (columnWidth != null) {
+                        Modifier
+                            .horizontalScroll(hScrollState ?: rememberScrollState())
+                            .height(contentHeight)
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                    Row(modifier = contentModifier) {
+                        days.forEach { day ->
+                            val dayModifier = if (columnWidth != null) {
+                                Modifier.width(
+                                    if (day == 7) lastColumnWidth ?: columnWidth else columnWidth,
+                                )
+                            } else {
+                                Modifier.weight(1f)
+                            }
+                            DayColumn(
+                                day = day,
+                                slots = slotsByDay[day].orEmpty(),
+                                firstStart = firstStart,
+                                lastEnd = lastEnd,
+                                onCourseClick = onCourseClick,
+                                onSlotAction = onSlotAction,
+                                isToday = day == currentDayOfWeek,
+                                nowMinute = nowMinute,
+                                nowInk = nowInk,
+                                showCourseMeta = showCourseMeta,
+                                modifier = dayModifier.height(contentHeight),
+                            )
+                        }
                     }
                 }
             }
@@ -200,7 +232,7 @@ fun TimetableGrid(
 /**
  * 左侧时间轴：只标整点。
  *
- * 每一行 = 一小时（60 分钟 × [MINUTE_HEIGHT_DP] = 48dp），标签绝对定位到那一小时
+ * 每一行 = 一小时（60 分钟 × [MINUTE_HEIGHT_DP] = 60dp），标签绝对定位到那一小时
  * 的起始处。标签用 `offset` 而不是 `padding` —— padding 会把内容从容器里扣掉，
  * 绝对定位的标签会被推下去（跟课程卡那个 bug 同源）。
  */
@@ -218,7 +250,7 @@ private fun HourAxis(
             val topDp = ((minute - firstStart) * MINUTE_HEIGHT_DP).dp
             Box(
                 modifier = Modifier
-                    .offset(y = topDp)
+                    .offset(y = topDp + 2.dp)
                     .padding(start = 2.dp),
             ) {
                 Text(
@@ -252,6 +284,7 @@ private fun DayColumn(
     isToday: Boolean,
     nowMinute: Int,
     nowInk: Color,
+    showCourseMeta: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 当前打开菜单的块（Phase 31 3.1）
@@ -294,6 +327,12 @@ private fun DayColumn(
             } else {
                 courseColor.copy(alpha = 0.13f)
             }
+            val statusLabel = slot.statusLabel()
+            val presentation = timetableBlockPresentation(
+                columnWidthDp = (dayWidth / column.total).value,
+                heightDp = heightDp.value,
+                allowMeta = showCourseMeta && statusLabel == null,
+            )
             Box(
                 modifier = Modifier
                     // Phase 31 第五批：宽度按分栏结果缩、横向偏移到自己那栏。
@@ -342,62 +381,60 @@ private fun DayColumn(
                             .weight(1f)
                             .padding(start = 4.dp, end = 3.dp, top = 3.dp, bottom = 3.dp),
                     ) {
-                        Text(
-                            text = course.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (suspended) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            // 停课 → 划线
-                            textDecoration = if (suspended) TextDecoration.LineThrough else null,
-                            maxLines = 2,
-                        )
+                        if (presentation.titleMaxLines > 0) {
+                            Text(
+                                text = course.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (suspended) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                // 停课 → 划线
+                                textDecoration = if (suspended) TextDecoration.LineThrough else null,
+                                maxLines = presentation.titleMaxLines,
+                            )
+                        }
                         // Phase 30 P6.3：例外标注
                         //
                         // ⚠️ 网格的格子只有 60dp 宽、一节 45 分钟的课才 36dp 高 ——
                         // 塞不下三行。所以**例外块只画标注**，地点 / 教师让位。
-                        val label = slot.statusLabel()
-                        if (label != null) {
+                        if (statusLabel != null && presentation.titleMaxLines > 0) {
                             Text(
-                                text = label,
+                                text = statusLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
-                        } else {
-                            // Phase 28 P10：地点 / 教师用**这个课时**的值（没有就回落课程级）
+                        } else if (presentation.metaMode != TimetableBlockMetaMode.NONE) {
                             val sessionLocation = session.resolvedLocation(course.location)
                             val sessionTeacher = session.resolvedTeacher(course.teacher)
-                            if (sessionLocation.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LocationOn,
-                                        contentDescription = null,
-                                        modifier = Modifier.padding(end = 2.dp).size(10.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                            if (presentation.metaMode == TimetableBlockMetaMode.SEPARATE) {
+                                if (sessionLocation.isNotBlank()) {
                                     Text(
                                         text = sessionLocation,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
                                 }
-                            }
-                            if (sessionTeacher.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        modifier = Modifier.padding(end = 2.dp).size(10.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                if (sessionTeacher.isNotBlank()) {
                                     Text(
                                         text = sessionTeacher,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            } else {
+                                val detail = listOf(sessionLocation, sessionTeacher)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                if (detail.isNotBlank()) {
+                                    Text(
+                                        text = detail,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
@@ -217,7 +218,19 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
         }
     }
 
-    Scaffold(
+    val onNavigateMore: (String) -> Unit = { route ->
+        showMoreSheet = false
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = false
+                inclusive = false
+            }
+            launchSingleTop = true
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
@@ -226,16 +239,6 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                     currentRoute = currentRoute,
                     onMoreClick = { showMoreSheet = !showMoreSheet },
                     moreExpanded = showMoreSheet,
-                    onNavigateMore = { route ->
-                        showMoreSheet = false
-                        navController.navigate(route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = false
-                                inclusive = false
-                            }
-                            launchSingleTop = true
-                        }
-                    },
                 )
             }
         }
@@ -289,12 +292,16 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
                     CalendarModuleSettingsScreen(onBack = { navController.popBackStack() })
                 }
                 composable(Screen.HabitModuleSettings.route) {
-                    HabitModuleSettingsScreen(onBack = { navController.popBackStack() })
+                    HabitModuleSettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenHabits = { navController.navigate(Screen.Habits.route) },
+                    )
                 }
                 composable(Screen.MeModuleSettings.route) {
                     MeModuleSettingsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenGpaRule = { navController.navigate(Screen.EditGpaRule.route) },
+                        onOpenProfile = { navController.navigate(Screen.Me.route) },
                     )
                 }
                 composable(Screen.AppSettings.route) {
@@ -515,6 +522,26 @@ fun AppNavHost(pendingNavRoute: MutableState<String?>? = null) {
         }
     }
 
+        // “更多”面板覆盖在底栏上方：不改变 Scaffold 底部内边距，
+        // 因此各页的新建按钮保持原位，只会被面板覆盖，不会随菜单升降而移位。
+        if (showMoreSheet) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = 56.dp),
+            ) {
+                MoreMenu(
+                    onNavigate = onNavigateMore,
+                    currentRoute = currentRoute,
+                )
+                HorizontalDivider(color = LocalAppSurfaces.current.divider)
+            }
+        }
+    }
+
 }
 
 /**
@@ -560,7 +587,6 @@ internal fun AppBottomBar(
     currentRoute: String?,
     onMoreClick: () -> Unit,
     moreExpanded: Boolean = false,
-    onNavigateMore: (String) -> Unit = {},
 ) {
     // 跳转回调 remember 成稳定实例 —— 底栏 item 才能在参数没变时跳过重组
     val onNavigateToTab: (String) -> Unit = remember(navController) {
@@ -572,13 +598,6 @@ internal fun AppBottomBar(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        if (moreExpanded) {
-            MoreMenu(
-                onNavigate = onNavigateMore,
-                currentRoute = currentRoute,
-            )
-            HorizontalDivider(color = LocalAppSurfaces.current.divider)
-        }
         HorizontalDivider(color = LocalAppSurfaces.current.divider)
         Row(
             modifier = Modifier

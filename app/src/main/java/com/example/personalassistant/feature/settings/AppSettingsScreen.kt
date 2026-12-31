@@ -144,6 +144,7 @@ fun AppSettingsContent(
         onDisableBackupEncryption = viewModel::disableBackupEncryption,
         resetRunning = resetState is SettingsViewModel.ResetUiState.Running,
         onRequestReset = viewModel::requestReset,
+        onOpenAppearance = { navController.navigate(Screen.Appearance.route) },
     )
 
     if (showImportConfirm) {

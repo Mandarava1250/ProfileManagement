@@ -444,10 +444,10 @@ fun CalendarScreen(
         LaunchedEffect(newTaskSession) { sheetViewModel.setInitialNewTaskDate(newTaskDate) }
         ModalBottomSheet(
             onDismissRequest = { showNewTaskSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             Box(Modifier.fillMaxWidth().imePadding()) {
-                Box(Modifier.fillMaxWidth().height(240.dp)) {
+                Box(Modifier.fillMaxWidth().height(260.dp)) {
                     TaskEditScreen(
                         taskId = -1L,
                         onBack = { showNewTaskSheet = false },

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -72,6 +74,7 @@ fun CategoryChipRow(
     categories: List<FinanceCategory>,
     selectedId: Long?,
     onSelect: (Long) -> Unit,
+    onAddCategory: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     FlowRow(
@@ -84,6 +87,20 @@ fun CategoryChipRow(
                 category = cat,
                 selected = selectedId == cat.id,
                 onClick = { onSelect(cat.id) },
+            )
+        }
+        if (onAddCategory != null) {
+            FilterChip(
+                selected = false,
+                onClick = onAddCategory,
+                label = { Text("新建分类") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
             )
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,7 @@ import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.Task
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.presentation.components.TagCreatePanel
 import com.example.personalassistant.feature.task.presentation.components.TagChip
 import android.net.Uri
 
@@ -85,28 +87,45 @@ fun TaskTagPickerSheet(
     tags: List<Tag>,
     selectedIds: Set<Long>,
     onToggle: (Tag) -> Unit,
+    onCreateTag: (displayName: String, colorHex: Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     EditorPickerSheet("标签", onDismiss) {
-        if (tags.isEmpty()) {
-            Text(
-                text = "还没有标签",
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(vertical = 16.dp),
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                tags.forEach { tag ->
-                    TagChip(
-                        tag = tag,
-                        selected = tag.id in selectedIds,
-                        onClick = { onToggle(tag) },
-                    )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (tags.isEmpty()) {
+                Text(
+                    text = "还没有标签，可使用下方默认标签或自定义新建",
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    tags.forEach { tag ->
+                        TagChip(
+                            tag = tag,
+                            selected = tag.id in selectedIds,
+                            onClick = { onToggle(tag) },
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "新建标签",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(8.dp))
+            TagCreatePanel(
+                existingTags = tags,
+                onCreate = onCreateTag,
+            )
         }
     }
 }
@@ -120,24 +139,22 @@ fun TaskAttachmentPickerSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
             TaskAttachmentSection(
                 attachments = attachments,
                 isImporting = isImporting,
                 onPicked = onPicked,
                 onRemove = onRemove,
-                showSelectedAttachments = false,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            if (attachments.isNotEmpty()) {
-                Text(
-                    text = "已加入描述 ${attachments.size} 个附件，可在描述中查看或删除。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
             Text(
-                text = "支持图片和普通文件，文件会复制到应用私有目录。",
+                text = "支持图片和普通文件；点击图片可放大预览，普通文件使用系统查看器打开。移除附件会同步清理描述中的对应位置。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),

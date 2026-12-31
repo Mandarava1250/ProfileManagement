@@ -67,7 +67,8 @@ fun Course.toEntity(): CourseEntity = CourseEntity(
  * 保证渲染层永远至少看到一个课时，一门课不会从课表上凭空消失。
  */
 fun CourseEntity.toDomainWithSessions(sessions: List<CourseSessionEntity>): Course {
-    val domainSessions = sessions.map { it.toDomain() }
+    val ordered = sessions.sortedWith(compareBy<CourseSessionEntity> { it.sortOrder }.thenBy { it.id })
+    val domainSessions = ordered.map { it.toDomain() }
     val effective = domainSessions.ifEmpty {
         listOf(
             CourseSession(
@@ -83,6 +84,7 @@ fun CourseEntity.toDomainWithSessions(sessions: List<CourseSessionEntity>): Cour
             ),
         )
     }
+
     return toDomain().copy(sessions = effective)
 }
 

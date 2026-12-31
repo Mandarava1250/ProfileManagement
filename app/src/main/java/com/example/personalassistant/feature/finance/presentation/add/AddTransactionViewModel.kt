@@ -16,6 +16,7 @@ import com.example.personalassistant.feature.finance.domain.usecase.DeleteTransa
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteTransferUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.UpdateTransactionUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.UpsertCategoryUseCase
 import com.example.personalassistant.feature.finance.presentation.util.FinanceDateUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -54,12 +55,13 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AddTransactionViewModel @Inject constructor(
-    observeCategories: ObserveCategoriesUseCase,
+    private val observeCategories: ObserveCategoriesUseCase,
     private val addTransaction: AddTransactionUseCase,
     private val updateTransaction: UpdateTransactionUseCase,
     private val deleteTransaction: DeleteTransactionUseCase,
     private val deleteTransfer: DeleteTransferUseCase,
     private val attachmentStore: AttachmentStore,
+    private val upsertCategory: UpsertCategoryUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(UiState())
@@ -76,6 +78,22 @@ class AddTransactionViewModel @Inject constructor(
             initialValue = emptyList(),
         )
 
+    /** 支出/收入两组分类名，供「新建分类」对话框做重名校验。 */
+    val existingCategoryNames: StateFlow<Map<TransactionType, Set<String>>> = observeCategories.all()
+        .map { list ->
+            mapOf(
+                TransactionType.EXPENSE to list.filter { it.type == TransactionType.EXPENSE }
+                    .map { it.name }.toSet(),
+                TransactionType.INCOME to list.filter { it.type == TransactionType.INCOME }
+                    .map { it.name }.toSet(),
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
+
     /** 用户切换 支出/收入 类型 */
     fun setType(type: TransactionType) {
         _state.update {
@@ -85,6 +103,32 @@ class AddTransactionViewModel @Inject constructor(
 
     fun setCategory(categoryId: Long) {
         _state.update { it.copy(categoryId = categoryId) }
+    }
+
+    /** 在记一笔面板内直接新建分类，并自动切到该分类对应的收支类型。 */
+    fun addCategory(name: String, type: TransactionType, iconName: String, color: Int) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            _state.update { it.copy(error = "分类名称不能为空") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val id = upsertCategory(
+                    FinanceCategory(
+                        name = trimmed,
+                        type = type,
+                        iconName = iconName,
+                        color = color,
+                    ),
+                )
+                _state.update { it.copy(type = type, categoryId = id, error = null) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _state.update { it.copy(error = t.message ?: "新建分类失败") }
+            }
+        }
     }
 
     /**

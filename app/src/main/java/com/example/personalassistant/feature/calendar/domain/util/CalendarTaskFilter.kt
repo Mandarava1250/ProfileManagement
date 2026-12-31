@@ -39,6 +39,36 @@ object CalendarTaskFilter {
     /** 周视图顶部「无日期任务」：没有截止日期，也没有开始时间。 */
     fun isUndated(task: Task): Boolean = task.dueDate == null && task.startAt == null
 
+    /** 已完成且没有日期/时间段的任务：按完成日期归档。 */
+    fun isCompletedUndated(task: Task): Boolean =
+        task.isCompleted && task.dueDate == null && task.startAt == null && task.completedAt != null
+
+    /** 无日期任务的完成日期（当天 00:00 时间戳）；未完成或缺少 completion 时间返回 null。 */
+    fun completedDay(task: Task, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        if (!isCompletedUndated(task)) return null
+        return Instant.ofEpochMilli(task.completedAt!!)
+            .atZone(zone)
+            .toLocalDate()
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    /** 已完成无日期任务是否应显示在 [dayStart] 当天。 */
+    fun isCompletedUndatedOnDay(
+        task: Task,
+        dayStart: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        val target = Instant.ofEpochMilli(dayStart)
+            .atZone(zone)
+            .toLocalDate()
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+        return completedDay(task, zone) == target
+    }
+
     /** 截止时间是否带有具体时刻（00:00 视为只有日期）。 */
     fun hasDueTime(task: Task, zone: ZoneId = ZoneId.systemDefault()): Boolean {
         val due = task.dueDate ?: return false

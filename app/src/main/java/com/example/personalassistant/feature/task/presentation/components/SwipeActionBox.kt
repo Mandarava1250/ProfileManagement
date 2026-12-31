@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,8 +47,8 @@ import kotlin.math.roundToInt
  *
  * ## 吸附规则（左右各自独立算）
  *
- * - 每个动作按钮占 [ACTION_WIDTH]（56dp）。
- * - 该侧的吸附距离 = 该侧动作数 × 56dp（左滑 3 个 = 168dp，右滑 2 个 = 112dp）。
+ * - 每个动作按钮占 [ACTION_WIDTH]（64dp），内部画 48dp 圆形按钮。
+ * - 该侧的吸附距离 = 该侧动作数 × 64dp（左滑 3 个 = 192dp，右滑 2 个 = 128dp）。
  * - 抬手时位移超过该侧吸附距离的**一半** → 吸附停住（露出全部图标，等用户点）；
  *   否则 → 弹回原位。
  *
@@ -202,33 +204,40 @@ data class SwipeAction(
     val onClick: () -> Unit,
 )
 
-/** 单个动作按钮（固定宽度，方便按「动作数 × 宽度」算吸附距离）。 */
+/** 单个动作按钮（固定槽位宽度，内部圆形色块；方便按「动作数 × 宽度」算吸附距离）。 */
 @Composable
 private fun SwipeActionButton(action: SwipeAction, onDone: () -> Unit) {
     Box(
         modifier = Modifier
             .width(ACTION_WIDTH)
             .fillMaxHeight()
-            .background(action.backgroundColor)
             .clickable {
                 action.onClick()
                 onDone()
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = action.icon,
-            contentDescription = action.label,
-            tint = action.contentColor,
-            modifier = Modifier.size(24.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(action.backgroundColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = action.label,
+                tint = action.contentColor,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
 /**
  * 单个动作按钮的宽度（dp）。
  *
- * 64 → 56：左滑有 3 个动作，64dp 时一次要滑 192dp，占掉 360dp 屏的一半，
- * 滑起来太费劲；56dp × 3 = 168dp，还是能一眼看出「右边还有东西」。
+ * 56 → 64：圆形按钮 48dp + 两侧各 8dp 留白，三个动作一次滑出 192dp，
+ * 视觉上跟参考图的三个独立圆钮一致。
  */
-private val ACTION_WIDTH = 56.dp
+private val ACTION_WIDTH = 64.dp

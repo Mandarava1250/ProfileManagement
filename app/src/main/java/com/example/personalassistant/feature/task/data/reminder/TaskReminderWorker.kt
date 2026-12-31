@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.personalassistant.core.utils.NotificationHelper
+import com.example.personalassistant.core.notification.ReminderNotificationDispatcher
 import com.example.personalassistant.feature.task.domain.repository.TaskRepository
 import com.example.personalassistant.feature.task.domain.reminder.REMINDER_REPEAT_INTERVAL_MILLIS
 import com.example.personalassistant.feature.task.domain.usecase.effectiveReminderRules
@@ -55,7 +56,7 @@ class TaskReminderWorker @AssistedInject constructor(
         val currentBody = task.description.orEmpty()
         return try {
             val notificationId = NotificationIdGenerator.forTask(taskId)
-            NotificationHelper.showNotification(
+            ReminderNotificationDispatcher.show(
                 context = applicationContext,
                 channelId = NotificationHelper.CHANNEL_TASK,
                 notificationId = notificationId,

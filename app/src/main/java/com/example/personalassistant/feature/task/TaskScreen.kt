@@ -21,6 +21,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -49,6 +50,7 @@ import com.example.personalassistant.feature.task.domain.model.ChecklistView
 import com.example.personalassistant.feature.task.domain.usecase.DeleteTaskListUseCase
 import com.example.personalassistant.navigation.Screen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
@@ -142,13 +144,19 @@ fun TaskScreen(
                 append("，${notice.promotedChildCount} 个子项已提升为顶层项")
             }
         }
-        val result = snackbarHostState.showSnackbar(
-            message = message,
-            actionLabel = "撤销",
-        )
+        // 删除提示只停留 5 秒：超时后立即收起，避免遮挡列表；
+        // 5 秒内点「撤销」仍按原有逻辑恢复。
+        val result = withTimeoutOrNull(5_000L) {
+            snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "撤销",
+                duration = SnackbarDuration.Indefinite,
+            )
+        }
         if (result == SnackbarResult.ActionPerformed) {
             checklistViewModel.undoDelete()
         } else {
+            snackbarHostState.currentSnackbarData?.dismiss()
             checklistViewModel.clearDeleteNotice()
         }
     }
@@ -326,6 +334,7 @@ fun TaskScreen(
                     onBatchSetPriority = checklistViewModel::batchSetPriority,
                     onBatchMoveToList = checklistViewModel::batchMoveToList,
                     onBatchAttachTag = checklistViewModel::batchAttachTag,
+                    onBatchCreateTag = checklistViewModel::batchCreateAndAttachTag,
                     onBatchDelete = checklistViewModel::batchDelete,
                     // ===== Phase 24：左滑 / 右滑单条操作 =====
                     onSetDueDate = checklistViewModel::setItemDueDate,
@@ -353,10 +362,10 @@ fun TaskScreen(
         val sheetViewModel: TaskEditViewModel = hiltViewModel(key = "new-task-$newTaskSession")
         ModalBottomSheet(
             onDismissRequest = { showNewTaskSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             Box(Modifier.fillMaxWidth().imePadding()) {
-                Box(Modifier.fillMaxWidth().height(240.dp)) {
+                Box(Modifier.fillMaxWidth().height(260.dp)) {
                     TaskEditScreen(
                         taskId = -1L,
                         onBack = { showNewTaskSheet = false },

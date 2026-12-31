@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.ShowChart
@@ -59,12 +60,20 @@ fun AppSettingsSection(
     onDisableBackupEncryption: () -> Unit,
     resetRunning: Boolean,
     onRequestReset: () -> Unit,
+    onOpenAppearance: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showEncryptionDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        GroupEntryRow(
+            title = "外观",
+            value = "主题模式 · 主题色 · 背景",
+            valueMuted = true,
+            icon = { SectionIcon(Icons.Rounded.Palette) },
+            onClick = onOpenAppearance,
+        )
         GroupEntryRow(
             title = "主题模式",
             value = themeModeLabel(themePreferences.themeMode),
@@ -195,9 +204,19 @@ fun AppSettingsSection(
 @Composable
 fun MeSettingsSection(
     onOpenGpaRule: () -> Unit,
+    onOpenProfile: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
+        if (onOpenProfile != null) {
+            GroupEntryRow(
+                title = "个人资料",
+                value = "头像与昵称",
+                valueMuted = true,
+                icon = { SectionIcon(Icons.Rounded.Person) },
+                onClick = onOpenProfile,
+            )
+        }
         GroupEntryRow(
             title = "GPA 规则",
             value = "绩点换算表与上限",

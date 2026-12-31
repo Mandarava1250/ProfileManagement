@@ -121,9 +121,7 @@ class SessionConflictMatcherTest {
             ),
         )
 
-        // 我方 1-8 周 vs 对方课时 9-16 周 → 不撞
         assertNull(SessionConflictMatcher.findMatch(mine, "1-8", other))
-        // 我方 9-16 周 → 撞
         assertNotNull(SessionConflictMatcher.findMatch(mine, "9-16", other))
     }
 

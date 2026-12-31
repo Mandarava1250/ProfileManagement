@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -65,6 +66,7 @@ import com.example.personalassistant.feature.task.presentation.ChecklistItemUi
  * @param isDragging Phase 18.4：该项正被拖着
  * @param onDragStart / onDrag / onDragEnd Phase 18.4：拖拽手势回调
  * @param onSwipeMove Phase 24：左滑「移动到」（日期或清单，回调带 itemId）
+ * @param onSwipeDate 左滑「设置时间」快捷入口
  * @param onSwipeDelete Phase 24：左滑「删除」（回调带 itemId）
  * @param onSwipeComplete Phase 24：右滑「完成 / 取消完成」（回调带 itemId 与目标完成态）
  * @param onSwipeTogglePin Phase 24：右滑「置顶 / 取消置顶」（回调带 itemId 与目标置顶态）
@@ -92,6 +94,7 @@ fun ChecklistItemCard(
     onDragEnd: () -> Unit = {},
     // ===== Phase 24：左滑 / 右滑操作 =====
     onSwipeMove: ((Long) -> Unit)? = null,
+    onSwipeDate: ((Long) -> Unit)? = null,
     onSwipeDelete: ((Long) -> Unit)? = null,
     onSwipeComplete: ((Long, Boolean) -> Unit)? = null,
     onSwipeTogglePin: ((Long, Boolean) -> Unit)? = null,
@@ -101,21 +104,18 @@ fun ChecklistItemCard(
     val completedChildCount = item.children.count { it.isCompleted }
 
     // ===== Phase 24：滑动动作 =====
-    // 左滑两个（移动到 / 删除）、右滑两个（完成 / 置顶）。
+    // 左滑三个（移动到 / 删除 / 时间）、右滑两个（完成 / 置顶）。
     // 没传回调的动作就不加进去 —— 免得露出一个点了没反应的图标。
-    //
-    // Phase 26：颜色统一 —— 五个动作曾各用一种 Material3 容器色
-    // （secondary / tertiary / error / primary），露出来时整行五颜六色。
-    // 现在只有**删除**保留红色（唯一需要「危险」语义的动作），
-    // 其余一律用 primary 容器色 —— 图标不同就够区分了。
+    // 动作圆形色的语义：移动 = primary（蓝）、删除 = error（红）、
+    // 时间 = tertiary（橙/主题强调色），与参考图的三个独立圆钮一致。
     val endActions: List<SwipeAction> = buildList {
         if (onSwipeMove != null) {
             add(
                 SwipeAction(
                     icon = Icons.Rounded.FolderOpen,
                     label = "移动到",
-                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    backgroundColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) { onSwipeMove.invoke(item.id) },
             )
         }
@@ -124,9 +124,19 @@ fun ChecklistItemCard(
                 SwipeAction(
                     icon = Icons.Rounded.Delete,
                     label = "删除",
-                    backgroundColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    backgroundColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
                 ) { onSwipeDelete.invoke(item.id) },
+            )
+        }
+        if (onSwipeDate != null) {
+            add(
+                SwipeAction(
+                    icon = Icons.Rounded.CalendarMonth,
+                    label = "设置时间",
+                    backgroundColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary,
+                ) { onSwipeDate.invoke(item.id) },
             )
         }
     }
@@ -137,8 +147,8 @@ fun ChecklistItemCard(
                 SwipeAction(
                     icon = Icons.Rounded.Check,
                     label = if (item.isCompleted) "取消完成" else "完成",
-                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    backgroundColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) { onSwipeComplete.invoke(item.id, !item.isCompleted) },
             )
         }
@@ -147,8 +157,8 @@ fun ChecklistItemCard(
                 SwipeAction(
                     icon = Icons.Rounded.PushPin,
                     label = if (item.isPinned) "取消置顶" else "置顶",
-                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    backgroundColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary,
                 ) { onSwipeTogglePin.invoke(item.id, !item.isPinned) },
             )
         }
@@ -186,6 +196,8 @@ fun ChecklistItemCard(
                     priority = item.priority,
                     amount = item.amount,
                     tags = item.tags,
+                    descriptionPreview = item.descriptionPreview,
+                    attachmentCount = item.attachmentCount,
                     onEdit = { onEdit(item) },
                     // 长按已经交给手势仲裁层做「多选」，这里不再挂长按手势
                     onLongPress = null,
@@ -239,6 +251,7 @@ fun ChecklistItemCard(
                         dragEnabled = false,
                         // ===== Phase 24：子项也能左滑 / 右滑 =====
                         onSwipeMove = onSwipeMove,
+                        onSwipeDate = onSwipeDate,
                         onSwipeDelete = onSwipeDelete,
                         onSwipeComplete = onSwipeComplete,
                         onSwipeTogglePin = onSwipeTogglePin,

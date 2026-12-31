@@ -41,6 +41,7 @@ import com.example.personalassistant.feature.settings.sections.ChecklistSection
 import com.example.personalassistant.feature.settings.sections.FinanceSection
 import com.example.personalassistant.feature.settings.sections.MeSettingsSection
 import com.example.personalassistant.feature.settings.sections.TaskSection
+import com.example.personalassistant.feature.settings.sections.TaskContentSection
 import com.example.personalassistant.feature.settings.sections.TimetableSection
 import com.example.personalassistant.navigation.Screen
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -115,11 +116,14 @@ fun SettingsScreen(
                             },
                         )
                         Spacer(Modifier.height(16.dp))
+                        TaskContentSection(snackbarHostState = snackbarHostState)
+                        Spacer(Modifier.height(16.dp))
                         ChecklistSection()
                         Spacer(Modifier.height(16.dp))
                         SectionCaption("习惯")
                         HabitSettingsContent(
                             snackbarHostState = snackbarHostState,
+                            onOpenHabits = { navController.navigate(Screen.Habits.route) },
                         )
                         GroupEntryRow(
                             title = "进入习惯设置页",
@@ -168,6 +172,7 @@ fun SettingsScreen(
                         SectionCaption("我")
                         MeSettingsSection(
                             onOpenGpaRule = { navController.navigate(Screen.EditGpaRule.route) },
+                            onOpenProfile = { navController.navigate(Screen.Me.route) },
                         )
                         GroupEntryRow(
                             title = "进入我的设置页",

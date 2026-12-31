@@ -19,9 +19,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.personalassistant.core.ui.components.AppSwitchRow
+import com.example.personalassistant.core.ui.components.GroupEntryRow
 import com.example.personalassistant.feature.habit.domain.repository.HabitDisplayRepository
 import com.example.personalassistant.feature.settings.sections.ChecklistSection
 import com.example.personalassistant.feature.settings.sections.MeSettingsSection
+import com.example.personalassistant.feature.settings.sections.TaskContentSection
 import com.example.personalassistant.feature.settings.sections.TaskSection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -37,8 +39,15 @@ fun TaskModuleSettingsScreen(
     onBack: () -> Unit,
     onOpenTemplateSettings: () -> Unit,
 ) {
-    ModuleSettingsScaffold(title = "任务设置", onBack = onBack) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    ModuleSettingsScaffold(
+        title = "任务设置",
+        onBack = onBack,
+        snackbarHostState = snackbarHostState,
+    ) {
         TaskSection(onOpenTemplateSettings = onOpenTemplateSettings)
+        Spacer(Modifier.height(20.dp))
+        TaskContentSection(snackbarHostState = snackbarHostState)
         Spacer(Modifier.height(20.dp))
         ChecklistSection()
     }
@@ -48,9 +57,10 @@ fun TaskModuleSettingsScreen(
 fun MeModuleSettingsScreen(
     onBack: () -> Unit,
     onOpenGpaRule: () -> Unit,
+    onOpenProfile: () -> Unit = {},
 ) {
     ModuleSettingsScaffold(title = "我的设置", onBack = onBack) {
-        MeSettingsSection(onOpenGpaRule = onOpenGpaRule)
+        MeSettingsSection(onOpenGpaRule = onOpenGpaRule, onOpenProfile = onOpenProfile)
     }
 }
 
@@ -79,6 +89,7 @@ class HabitSettingsViewModel @Inject constructor(
 @Composable
 fun HabitModuleSettingsScreen(
     onBack: () -> Unit,
+    onOpenHabits: (() -> Unit)? = null,
     viewModel: HabitSettingsViewModel = hiltViewModel(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -89,6 +100,7 @@ fun HabitModuleSettingsScreen(
     ) {
         HabitSettingsContent(
             snackbarHostState = snackbarHostState,
+            onOpenHabits = onOpenHabits,
             viewModel = viewModel,
         )
     }
@@ -97,6 +109,7 @@ fun HabitModuleSettingsScreen(
 @Composable
 fun HabitSettingsContent(
     snackbarHostState: SnackbarHostState,
+    onOpenHabits: (() -> Unit)? = null,
     viewModel: HabitSettingsViewModel = hiltViewModel(),
 ) {
     val showInCalendar by viewModel.showInCalendar.collectAsStateWithLifecycle()
@@ -120,4 +133,13 @@ fun HabitSettingsContent(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.outline,
     )
+    if (onOpenHabits != null) {
+        Spacer(Modifier.height(8.dp))
+        GroupEntryRow(
+            title = "管理习惯",
+            value = "新建、编辑与删除习惯",
+            valueMuted = true,
+            onClick = onOpenHabits,
+        )
+    }
 }

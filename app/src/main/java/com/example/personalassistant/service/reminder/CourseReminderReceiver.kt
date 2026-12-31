@@ -1,12 +1,9 @@
 package com.example.personalassistant.service.reminder
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.core.content.ContextCompat
+import com.example.personalassistant.core.notification.ReminderNotificationDispatcher
 import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.navigation.DeepLinks
 import java.time.LocalDate
@@ -39,14 +36,7 @@ class CourseReminderReceiver : BroadcastReceiver() {
 
         if (courseId <= 0L || name.isBlank()) return
 
-        // Android 13+ 需要运行时通知权限
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
+        if (!ReminderNotificationDispatcher.canPostNotifications(context)) return
 
         val title = "课程提醒：$name"
         val content = buildString {
@@ -57,7 +47,7 @@ class CourseReminderReceiver : BroadcastReceiver() {
 
         val notificationId = CourseReminderScheduler.notificationIdFor(courseId, targetDate, slot)
         val deepLinkIntent = DeepLinks.courseEditIntent(context, courseId)
-        NotificationHelper.showNotification(
+        ReminderNotificationDispatcher.show(
             context = context,
             channelId = NotificationHelper.CHANNEL_COURSE,
             notificationId = notificationId,

@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -142,12 +145,15 @@ internal fun ChecklistBatchListSheet(
 internal fun ChecklistBatchTagSheet(
     tags: List<Tag>,
     onPick: (Long) -> Unit,
+    onCreateTag: ((String, Long) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.md)
                 .padding(bottom = AppSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
@@ -169,6 +175,17 @@ internal fun ChecklistBatchTagSheet(
                         )
                     }
                 }
+            }
+            if (onCreateTag != null) {
+                Text(
+                    text = "新建标签",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = AppSpacing.xs),
+                )
+                TagCreatePanel(
+                    existingTags = tags,
+                    onCreate = onCreateTag,
+                )
             }
         }
     }

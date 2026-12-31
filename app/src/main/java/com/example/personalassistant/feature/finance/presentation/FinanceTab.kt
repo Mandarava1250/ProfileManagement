@@ -1,7 +1,7 @@
 package com.example.personalassistant.feature.finance.presentation
 
 /**
- * 记账首页的四个标签（Phase 26）。
+ * 记账首页的两个标签（流水 / 报表）。
  *
  * ## 为什么要把首页拆成标签
  *
@@ -24,11 +24,6 @@ enum class FinanceTab(val label: String) {
     /** 报表：月度收支 / 分类 Top 5 / 折线 */
     REPORT("报表"),
 
-    /** 零钱池：日终结转累加下来的钱（只读） */
-    COIN_POOL("零钱池"),
-
-    /** 预算：本月预算进度 + 跨账户总览 */
-    BUDGET("预算"),
     ;
 
     companion object {

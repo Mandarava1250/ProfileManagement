@@ -33,6 +33,7 @@ import com.example.personalassistant.feature.timetable.domain.usecase.ResetTimeS
 import com.example.personalassistant.feature.timetable.domain.usecase.SaveTimeSlotScheduleUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.SwitchSemesterUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.UpsertCourseUseCase
+import com.example.personalassistant.service.reminder.CourseReminderRescheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,6 +83,7 @@ class TimetableViewModel @Inject constructor(
     private val courseEventGenerator: CourseEventGenerator,
     // Phase 30 P8：课表 → 纯文本（分享用）
     private val exportTimetableTextUseCase: ExportTimetableTextUseCase,
+    private val courseReminderRescheduler: CourseReminderRescheduler,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -140,9 +142,9 @@ class TimetableViewModel @Inject constructor(
                     val rawWeek = manualWeek ?: effectiveSemester?.let {
                         DateUtils.currentWeekNumber(it.startDate)
                     } ?: 0
-                    // 周数钳在 [0, totalWeeks]。
-                    // 负周号会让 Course.appliesToWeek 全部落空 —— 界面看着正常，课程一门都不显示。
-                    val weekNumber = clampWeekNumber(rawWeek, totalWeeks)
+                    // 课表页面只展示学期内的有效周：1..totalWeeks。
+                    // 开学前落在第 1 周、结课后落在最后一周，左右滑也不会出现范围外的页面。
+                    val weekNumber = if (totalWeeks <= 0) 0 else rawWeek.coerceIn(1, totalWeeks)
                     // Phase 30 P6.3：学期开始日 → 例外是按**具体日期**定义的，
                     // 而课表是按**周次**渲染的 —— 这里把学期开始日交给 toCourseSlots，
                     // 由它用「学期开始日 + (周次 - 1) 周 + 星期几」换算出这一周的真实日期。
@@ -186,9 +188,9 @@ class TimetableViewModel @Inject constructor(
 
     /** 切换显示的周次（手动模式） */
     fun selectWeek(weekNumber: Int) {
-        // 钳到 [0, 学期总周数]：连点「上一周」不会翻到负周号，
-        // 往后翻也不会翻出学期（那里根本没有课程）。
-        _manualWeekNumber.value = clampWeekNumber(weekNumber, _totalWeeks.value)
+        val total = _totalWeeks.value
+        if (total <= 0) return
+        _manualWeekNumber.value = weekNumber.coerceIn(1, total)
     }
 
     /** 回到当前周 */
@@ -521,6 +523,9 @@ class TimetableViewModel @Inject constructor(
     fun cancelException(exceptionId: Long) {
         viewModelScope.launch {
             runCatching { removeCourseSessionException(exceptionId) }
+                .onSuccess {
+                    runCatching { courseReminderRescheduler.rescheduleAll(_manualSemesterName.value) }
+                }
                 .onFailure { _errorMessage.value = it.message ?: "取消例外失败" }
         }
     }
@@ -547,5 +552,6 @@ class TimetableViewModel @Inject constructor(
             movedStartTime = movedStartTime,
             movedEndTime = movedEndTime,
         )
+        runCatching { courseReminderRescheduler.rescheduleAll(_manualSemesterName.value) }
     }
 }

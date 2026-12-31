@@ -8,6 +8,7 @@ import com.example.personalassistant.feature.finance.domain.usecase.DeleteTransa
 import com.example.personalassistant.feature.finance.domain.usecase.DeleteTransferUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.ObserveCategoriesUseCase
 import com.example.personalassistant.feature.finance.domain.usecase.UpdateTransactionUseCase
+import com.example.personalassistant.feature.finance.domain.usecase.UpsertCategoryUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -55,6 +56,7 @@ class AddTransactionViewModelTest {
             // Phase 5：转账走独立的成对删 UseCase（构造参数新增，旧用例不测转账）
             deleteTransfer = DeleteTransferUseCase(repo),
             attachmentStore = FakeAttachmentStore(testDispatcher),
+            upsertCategory = UpsertCategoryUseCase(repo),
         )
     }
 
@@ -82,6 +84,15 @@ class AddTransactionViewModelTest {
         vm.setType(TransactionType.INCOME)
         assertNull(vm.state.value.categoryId)
         assertEquals(TransactionType.INCOME, vm.state.value.type)
+    }
+
+    @Test
+    fun `addCategory creates category and selects it`() = runTest(testDispatcher) {
+        vm.addCategory("宠物", TransactionType.EXPENSE, "Category", 0xFF123456.toInt())
+        advanceUntilIdle()
+        val state = vm.state.value
+        assertTrue(state.categoryId != null)
+        assertEquals("宠物", repo.findCategoryByName(TransactionType.EXPENSE, "宠物")?.name)
     }
 
     @Test

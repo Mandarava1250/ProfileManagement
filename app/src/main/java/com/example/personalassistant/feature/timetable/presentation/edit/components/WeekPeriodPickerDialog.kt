@@ -46,6 +46,7 @@ fun WeekPeriodPickerDialog(
     initialDayOfWeek: Int = 1,
     initialStartIndex: Int = 1,
     initialEndIndex: Int = 1,
+    requireExplicitSelection: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (dayOfWeek: Int, startIndex: Int, endIndex: Int) -> Unit,
 ) {
@@ -68,6 +69,7 @@ fun WeekPeriodPickerDialog(
     var endPos by rememberSaveable {
         mutableStateOf(posOf(initialEndIndex).coerceAtLeast(posOf(initialStartIndex)))
     }
+    var hasInteracted by rememberSaveable { mutableStateOf(!requireExplicitSelection) }
 
     fun setStart(newPos: Int) {
         startPos = newPos
@@ -94,27 +96,39 @@ fun WeekPeriodPickerDialog(
                 WheelColumn(
                     items = dayLabels,
                     selectedIndex = dayPos,
-                    onSelected = { dayPos = it },
+                    onSelected = {
+                        dayPos = it
+                        hasInteracted = true
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 DialSeparator("/")
                 WheelColumn(
                     items = periodLabels,
                     selectedIndex = startPos,
-                    onSelected = ::setStart,
+                    onSelected = {
+                        setStart(it)
+                        hasInteracted = true
+                    },
                     modifier = Modifier.weight(1.15f),
                 )
                 DialSeparator("—")
                 WheelColumn(
                     items = periodLabels,
                     selectedIndex = endPos,
-                    onSelected = ::setEnd,
+                    onSelected = {
+                        setEnd(it)
+                        hasInteracted = true
+                    },
                     modifier = Modifier.weight(1.15f),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(dayPos + 1, startIndex, endIndex) }) {
+            TextButton(
+                enabled = hasInteracted,
+                onClick = { onConfirm(dayPos + 1, startIndex, endIndex) },
+            ) {
                 Text("确定")
             }
         },
