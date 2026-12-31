@@ -340,8 +340,14 @@ class CalendarRepositoryImpl @Inject constructor(
             val timed = allDomain.filter {
                 CalendarTaskFilter.isTimed(it) && CalendarTaskFilter.occupiesDay(it, date)
             }
+            // 无日期任务/清单完成后，在「完成日期」当天显示（按本地日归一化）。
+            val completedUndated = allDomain.filter { task ->
+                CalendarTaskFilter.isCompletedUndatedOnDay(task, date)
+            }
             val dueDateIds = dueDateDomain.mapTo(HashSet()) { it.id }
-            (dueDateDomain + timed.filter { it.id !in dueDateIds })
+            (dueDateDomain + timed.filter { it.id !in dueDateIds } +
+                completedUndated.filter { it.id !in dueDateIds })
+                .distinctBy { it.id }
                 .sortedWith(
                     compareByDescending<Task> { it.priority.dbValue }
                         .thenBy { it.dueDate }
@@ -453,7 +459,8 @@ class CalendarRepositoryImpl @Inject constructor(
     override fun observeUndatedTasks(): Flow<List<Task>> =
         taskDao.observeAll().map { entities ->
             entities.map { it.toDomain() }.filter { task ->
-                CalendarTaskFilter.isUndated(task)
+                // 已完成的无日期任务已经移动到「完成日期」当天展示，不再留在无日期栏。
+                CalendarTaskFilter.isUndated(task) && !task.isCompleted
             }
         }
 
@@ -492,6 +499,8 @@ class CalendarRepositoryImpl @Inject constructor(
                     .filter { it.isCompleted && it.dueDate != null && !CalendarTaskFilter.isTimed(it) },
                 completedTimed = allTasks.map { it.toDomain() }
                     .filter { it.isCompleted && CalendarTaskFilter.isTimed(it) },
+                completedUndated = allTasks.map { it.toDomain() }
+                    .filter { CalendarTaskFilter.isCompletedUndated(it) },
             )
         }
 
@@ -619,6 +628,15 @@ class CalendarRepositoryImpl @Inject constructor(
                 }
             }
 
+            fun addCompletedUndatedTasks(source: List<Task>) {
+                source.forEach { task ->
+                    val date = CalendarTaskFilter.completedDay(task) ?: return@forEach
+                    if (date in monthStart until monthEnd) {
+                        dayFor(date).addTask(task, completed = true)
+                    }
+                }
+            }
+
             // 1. events 分组
             events.groupBy { it.date }.forEach { (date, evList) ->
                 dayFor(date).addEvents(evList)
@@ -634,6 +652,7 @@ class CalendarRepositoryImpl @Inject constructor(
                 addTimedTasks(tasks.timed, completed = false)
                 addPlainTasks(tasks.completedPlain, completed = true)
                 addTimedTasks(tasks.completedTimed, completed = true)
+                addCompletedUndatedTasks(tasks.completedUndated)
             }
 
             // 3. courses：**逐日投影**（与日视图同一套口径）
@@ -940,6 +959,7 @@ private data class MonthTaskBuckets(
     val timed: List<Task> = emptyList(),
     val completedPlain: List<Task> = emptyList(),
     val completedTimed: List<Task> = emptyList(),
+    val completedUndated: List<Task> = emptyList(),
 )
 
 /**
@@ -973,6 +993,7 @@ internal fun TaskEntity.toDomain(): Task = Task(
     dueDate = dueDate,
     priority = com.example.personalassistant.feature.task.domain.model.TaskPriority.fromDb(priority),
     isCompleted = isCompleted,
+    completedAt = completedAt,
     category = category,
     reminderTime = reminderTime,
     reminderOffsetMinutes = reminderOffsetMinutes,

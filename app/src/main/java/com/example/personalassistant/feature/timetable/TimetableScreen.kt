@@ -1,20 +1,20 @@
 package com.example.personalassistant.feature.timetable
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.EventAvailable
@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,13 +34,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,12 +55,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.R
+import com.example.personalassistant.core.academic.SemesterDateResolver
 import com.example.personalassistant.core.share.ShareChoiceDialog
 import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.ui.components.BigTitleHeader
@@ -76,12 +85,24 @@ import com.example.personalassistant.feature.timetable.presentation.components.M
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterCreateDialog
 import com.example.personalassistant.feature.timetable.presentation.components.SemesterDropdownMenu
 import com.example.personalassistant.feature.timetable.presentation.components.TIMETABLE_AXIS_WIDTH
+import com.example.personalassistant.feature.timetable.presentation.components.TIMETABLE_DIVIDER_THICKNESS
+import com.example.personalassistant.feature.timetable.presentation.components.TIMETABLE_HEADER_HEIGHT
 import com.example.personalassistant.feature.timetable.presentation.components.TimetableGrid
-import com.example.personalassistant.feature.timetable.presentation.components.TimetableTimelineView
-import com.example.personalassistant.feature.timetable.presentation.components.WeekHeaderRow
+import com.example.personalassistant.feature.timetable.presentation.components.TimetableWeekTimelineView
+import com.example.personalassistant.feature.timetable.presentation.components.TodayCourseList
 import com.example.personalassistant.navigation.Screen
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.math.abs
+
+/** 整周网格“今日课程”抽屉收起时露出的标题条高度。 */
+private val TODAY_COURSES_PEEK_HEIGHT = 56.dp
+
+internal fun shouldExpandTodayCoursesDrawer(
+    headerHeightPx: Int,
+    listHeightPx: Int,
+    halfHeightPx: Int,
+): Boolean = listHeightPx > 0 && headerHeightPx + listHeightPx > halfHeightPx
 
 /**
  * 课表主页
@@ -90,16 +111,16 @@ import java.time.LocalDate
  *
  * 原来只有「整周网格」一个视图。现在拆成两个标签：
  *
- * - **时间线**：一天一列到底，课程名 / 地点 / 教师都读得全（`TimetableTimelineView`）
- * - **整周网格**：7 列横滑，看一周的分布与空档（`TimetableGrid`）
+ * - **时间线**：七天并列的宽列画布，表头与课程列共用滚动位置；画布内平移日期，画布外切周
+ * - **整周网格**：7 列自适应屏宽，看一周的分布与空档（`TimetableGrid`）
  *
- * 整周网格下面还挂一段「今日课程」竖排列表 —— 网格那张图看的是分布，
- * 真要确认「今天几点在哪上课」，竖排列表才读得舒服。
+ * 整周网格下方用可上拉的「今日课程」抽屉承载竖排列表。默认收起为标题条；
+ * 上拉后内容超过半屏时可拉到全屏，内容较少时展开到半屏，避免频繁误触。
  *
- * ## 横向滚动为什么表头和网格共用一个 ScrollState
+ * ## 周切换手势
  *
- * 网格是 7 列 × 60dp 固定宽（合计 420dp，比屏幕宽），表头也是 7 × 60dp。
- * 两者必须共用同一个 `ScrollState`，否则滑网格时星期标签停在原地，对不上。
+ * 整周网格的水平滑动用于切换周；时间线只在画布外切换周，画布内用于平移七天。
+ * 首周与末周给出边界提示，不切出学期。
  *
  * @see com.example.personalassistant.feature.timetable.presentation.components.TimetableGrid
  */
@@ -112,7 +133,6 @@ fun TimetableScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // Phase 26：视图类型与时间线选中的星期（都是独立 StateFlow）
     val viewType by viewModel.viewType.collectAsStateWithLifecycle()
-    val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     // Phase 30 P8：分享课表 —— 文本由 VM 产出，这里只负责递到系统分享面板
     val shareText by viewModel.shareText.collectAsStateWithLifecycle()
@@ -120,6 +140,13 @@ fun TimetableScreen(
     val clipboardText by viewModel.clipboardText.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val bottomSheetState = rememberBottomSheetScaffoldState(
+        bottomSheetState = rememberStandardBottomSheetState(
+            initialValue = SheetValue.PartiallyExpanded,
+            skipHiddenState = true,
+        ),
+    )
+    val gridSheetExpanded = bottomSheetState.bottomSheetState.currentValue == SheetValue.Expanded
 
     // Phase 30 P8：「分享课表」的选择框（分享给其他应用 / 复制到剪贴板）
     var showShareDialog by remember { mutableStateOf(false) }
@@ -137,9 +164,6 @@ fun TimetableScreen(
     // 为什么存**整份目标**而不是一个 courseId：
     // 对话框要显示「原定日期 + 课程名」，这两个都得现取 —— 存下来省一次查。
     var moveTarget by remember { mutableStateOf<MoveSessionTarget?>(null) }
-
-    // 表头与网格共用的横向滚动状态
-    val hScroll = rememberScrollState()
 
     LaunchedEffect(state.errorMessage) {
         val msg = state.errorMessage
@@ -197,52 +221,50 @@ fun TimetableScreen(
     }
 
     var semesterMenuOpen by remember { mutableStateOf(false) }
-    var weekMenuOpen by remember { mutableStateOf(false) }
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val weekSwipeModifier = Modifier.pointerInput(
+        state.currentWeekNumber,
+        state.totalWeeks,
+    ) {
+        if (state.totalWeeks <= 0) return@pointerInput
+        var totalDrag = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { totalDrag = 0f },
+            onDragCancel = { totalDrag = 0f },
+            onHorizontalDrag = { change, dragAmount ->
+                totalDrag += dragAmount
+                change.consume()
+            },
+            onDragEnd = {
+                if (abs(totalDrag) >= swipeThresholdPx) {
+                    val target = state.currentWeekNumber + if (totalDrag < 0f) 1 else -1
+                    when {
+                        target < 1 -> scope.launch {
+                            snackbarHostState.showSnackbar("已是第 1 周")
+                        }
+                        target > state.totalWeeks -> scope.launch {
+                            snackbarHostState.showSnackbar("已是本学期最后一周")
+                        }
+                        else -> viewModel.selectWeek(target)
+                    }
+                }
+                totalDrag = 0f
+            },
+        )
+    }
 
     Scaffold(
         topBar = {
-            Column {
+            Column(modifier = Modifier.fillMaxWidth().then(weekSwipeModifier)) {
                 BigTitleHeader(
                     title = stringResource(R.string.tab_timetable),
                     subtitleContent = {
-                        Box {
-                            Text(
-                                text = subtitle,
-                                style = AppPageSubtitle,
-                                color = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier
-                                    .clickable { weekMenuOpen = true }
-                                    .padding(vertical = 2.dp),
-                            )
-                            DropdownMenu(
-                                expanded = weekMenuOpen,
-                                onDismissRequest = { weekMenuOpen = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("上一周") },
-                                    onClick = {
-                                        weekMenuOpen = false
-                                        viewModel.selectWeek(state.currentWeekNumber - 1)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("下一周") },
-                                    onClick = {
-                                        weekMenuOpen = false
-                                        viewModel.selectWeek(state.currentWeekNumber + 1)
-                                    },
-                                )
-                                if (!state.isCurrentWeek) {
-                                    DropdownMenuItem(
-                                        text = { Text("回到本周") },
-                                        onClick = {
-                                            weekMenuOpen = false
-                                            viewModel.jumpToCurrentWeek()
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = subtitle,
+                            style = AppPageSubtitle,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
                     },
                     actions = {
                         IconButton(onClick = { navController.navigate(Screen.GlobalSearch.route) }) {
@@ -333,7 +355,7 @@ fun TimetableScreen(
         floatingActionButton = {
             // 学期为空时按 + 不进 EditCourse（没学期 → 课程建出来观察流也查不到，等于白建），
             // 强制走学期创建流程；有学期才进课程编辑。
-            AppFab(
+            if (!(viewType == TimetableViewType.WEEK_GRID && gridSheetExpanded)) AppFab(
                 onClick = {
                     if (state.semesters.isEmpty()) {
                         showCreateSemester = true
@@ -344,6 +366,13 @@ fun TimetableScreen(
                 contentDescription = if (state.semesters.isEmpty())
                     "新建学期"
                 else stringResource(R.string.timetable_add_course),
+                modifier = if (viewType == TimetableViewType.WEEK_GRID) {
+                    // 抽屉默认收起为 56dp 的“今日课程”标题条，按钮停在标题条上方；
+                    // 展开时按钮隐藏（见上方判断）。
+                    Modifier.offset(y = -TODAY_COURSES_PEEK_HEIGHT)
+                } else {
+                    Modifier
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -360,17 +389,6 @@ fun TimetableScreen(
                 return@Column
             }
 
-            // v3 时间线只用日期条；周切换收进副标题下拉，周网格仍保留周导航头
-            if (viewType != TimetableViewType.TIMELINE) {
-                WeekHeaderRow(
-                    weekNumber = state.currentWeekNumber,
-                    isCurrentWeek = state.isCurrentWeek,
-                    onPrevWeek = { viewModel.selectWeek(state.currentWeekNumber - 1) },
-                    onNextWeek = { viewModel.selectWeek(state.currentWeekNumber + 1) },
-                    onJumpToCurrent = { viewModel.jumpToCurrentWeek() },
-                )
-            }
-
             // 按课时所在的星期分组（Phase 28：一个课时一块）：
             // 课时列表没变时分组结果也不会变，缓存住，
             // 免得每次重组都重建 7 组 filter + 7 个新 List
@@ -380,10 +398,11 @@ fun TimetableScreen(
                 }
             }
 
-            // 本周起点：应用存活期间保持不变 —— remember 一次即可，
-            // 免得每次重组都取两次当前时间再算一遍周偏移
-            val currentWeekStart = remember {
-                LocalDate.now().minusDays(((LocalDate.now().dayOfWeek.value - 1).toLong()))
+            val currentWeekStart = remember(state.currentSemester?.startDate, state.currentWeekNumber) {
+                state.currentSemester?.let { semester ->
+                    SemesterDateResolver.toLocalDate(semester.startDate)
+                        .plusWeeks((state.currentWeekNumber - 1).coerceAtLeast(0).toLong())
+                } ?: LocalDate.now().minusDays((LocalDate.now().dayOfWeek.value - 1).toLong())
             }
             val todayDayOfWeek = remember { LocalDate.now().dayOfWeek.value }
 
@@ -422,60 +441,102 @@ fun TimetableScreen(
 
             when (viewType) {
                 TimetableViewType.TIMELINE -> {
-                    TimetableTimelineView(
+                    TimetableWeekTimelineView(
                         slotsByDay = slotsByDay,
-                        selectedDay = selectedDay,
-                        onSelectDay = { viewModel.selectDay(it) },
                         onCourseClick = { course ->
                             navController.navigate(Screen.EditCourse.build(course.id))
                         },
                         onSlotAction = handleSlotAction,
                         weekStart = currentWeekStart,
                         timeSlotSchedule = state.timeSlotSchedule,
+                        currentDayOfWeek = todayDayOfWeek.takeIf { state.isCurrentWeek },
                         modifier = Modifier.fillMaxSize(),
+                        outsideSwipeModifier = weekSwipeModifier,
                     )
                 }
 
                 TimetableViewType.WEEK_GRID -> {
-                    // 周几表头必须与下方网格的列严格对齐：
-                    // 左边补一个等宽 Spacer（时间轴不随横向滚动），
-                    // 右边 7 列与网格共用同一个 horizontalScroll。
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.width(TIMETABLE_AXIS_WIDTH))
-                        Row(modifier = Modifier.horizontalScroll(hScroll)) {
-                            DayHeaderRow(weekStart = currentWeekStart)
+                    val todaySlots = slotsByDay[todayDayOfWeek].orEmpty()
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val density = LocalDensity.current
+                        val halfHeight = maxHeight / 2f
+                        var headerHeightPx by remember { mutableStateOf(0) }
+                        var listHeightPx by remember { mutableStateOf(0) }
+                        val halfHeightPx = with(density) { halfHeight.roundToPx() }
+                        val sheetCanExpand = shouldExpandTodayCoursesDrawer(
+                            headerHeightPx = headerHeightPx,
+                            listHeightPx = listHeightPx,
+                            halfHeightPx = halfHeightPx,
+                        )
+                        val sheetContentHeight = if (sheetCanExpand) maxHeight else halfHeight
+
+                        BottomSheetScaffold(
+                            scaffoldState = bottomSheetState,
+                            modifier = Modifier.fillMaxSize(),
+                            // 默认只露出“今日课程”标题条（收起态）；上拉后展开到
+                            // 半屏（内容装得下）或全屏（内容超过半屏）。
+                            sheetPeekHeight = TODAY_COURSES_PEEK_HEIGHT,
+                            sheetSwipeEnabled = sheetCanExpand || todaySlots.isNotEmpty(),
+                            sheetContent = {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(sheetContentHeight),
+                                ) {
+                                    SectionLabel(
+                                        title = "今日课程",
+                                        modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
+                                    )
+                                    TodayCourseList(
+                                        slots = todaySlots,
+                                        showNowMarker = state.isCurrentWeek,
+                                        timeSlotSchedule = state.timeSlotSchedule,
+                                        onCourseClick = { course ->
+                                            navController.navigate(Screen.EditCourse.build(course.id))
+                                        },
+                                        onSlotAction = handleSlotAction,
+                                        modifier = Modifier.fillMaxWidth().weight(1f),
+                                        onNaturalHeightChanged = { listHeightPx = it },
+                                    )
+                                }
+                            },
+                        ) { innerPadding ->
+                            // 用 BottomSheetScaffold 实际给出的底部内边距计算网格可视高：
+                            // 抽屉收起后底部内边距立刻变小，原先被抽屉覆盖的网格行
+                            // 会重新进入可视区域（并保持纵向可滚动）。
+                            val gridViewportHeight = maxOf(
+                                160.dp,
+                                maxHeight - innerPadding.calculateBottomPadding() -
+                                    TIMETABLE_HEADER_HEIGHT - TIMETABLE_DIVIDER_THICKNESS,
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                                    .then(weekSwipeModifier),
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.width(TIMETABLE_AXIS_WIDTH))
+                                    DayHeaderRow(
+                                        weekStart = currentWeekStart,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                HorizontalDivider(thickness = TIMETABLE_DIVIDER_THICKNESS)
+                                TimetableGrid(
+                                    slotsByDay = slotsByDay,
+                                    onCourseClick = { course ->
+                                        navController.navigate(Screen.EditCourse.build(course.id))
+                                    },
+                                    timeSlotSchedule = state.timeSlotSchedule,
+                                    onSlotAction = handleSlotAction,
+                                    currentDayOfWeek = todayDayOfWeek.takeIf { state.isCurrentWeek },
+                                    viewportHeight = gridViewportHeight,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
-
-                    HorizontalDivider(thickness = 0.5.dp)
-
-                    TimetableGrid(
-                        slotsByDay = slotsByDay,
-                        onCourseClick = { course ->
-                            navController.navigate(Screen.EditCourse.build(course.id))
-                        },
-                        timeSlotSchedule = state.timeSlotSchedule,
-                        onSlotAction = handleSlotAction,
-                        currentDayOfWeek = todayDayOfWeek,
-                        hScrollState = hScroll,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    // 网格看的是分布，「今天几点在哪上课」还得靠竖排列表读
-                    SectionLabel(title = "今日课程")
-                    TimetableTimelineView(
-                        slotsByDay = slotsByDay,
-                        selectedDay = todayDayOfWeek,
-                        onSelectDay = { },
-                        onCourseClick = { course ->
-                            navController.navigate(Screen.EditCourse.build(course.id))
-                        },
-                        onSlotAction = handleSlotAction,
-                        weekStart = currentWeekStart,
-                        timeSlotSchedule = state.timeSlotSchedule,
-                        showDateStrip = false,
-                        modifier = Modifier.weight(1f),
-                    )
                 }
             }
         }

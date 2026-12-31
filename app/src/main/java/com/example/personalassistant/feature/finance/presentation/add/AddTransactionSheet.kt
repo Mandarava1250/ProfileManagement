@@ -69,6 +69,7 @@ import com.example.personalassistant.feature.finance.domain.model.FinanceCategor
 import com.example.personalassistant.feature.finance.domain.model.Transaction
 import com.example.personalassistant.feature.finance.domain.model.TransactionType
 import com.example.personalassistant.feature.finance.presentation.components.CategoryChipRow
+import com.example.personalassistant.feature.finance.presentation.category.AddCategoryDialog
 import com.example.personalassistant.feature.finance.presentation.util.FinanceDateUtils
 
 /**
@@ -92,7 +93,9 @@ fun AddTransactionSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val uiState by viewModel.state.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val existingCategoryNames by viewModel.existingCategoryNames.collectAsStateWithLifecycle()
     var showDatePicker by remember { mutableStateOf(false) }
+    var showAddCategory by remember { mutableStateOf(false) }
 
     LaunchedEffect(editing?.id) {
         if (editing != null) viewModel.loadForEdit(editing) else viewModel.reset()
@@ -110,11 +113,24 @@ fun AddTransactionSheet(
             onNoteChange = viewModel::setNote,
             onOpenDatePicker = { showDatePicker = true },
             onCategorySelect = viewModel::setCategory,
+            onAddCategory = { showAddCategory = true },
             onPickedAttachments = viewModel::onPickedAttachments,
             onRemoveAttachment = viewModel::onRemoveAttachment,
             onSave = { viewModel.save(onDismiss) },
             onDelete = { viewModel.deleteCurrent(onDismiss) },
             onClose = onDismiss,
+        )
+    }
+
+    if (showAddCategory) {
+        AddCategoryDialog(
+            existingNames = existingCategoryNames,
+            initialType = uiState.type,
+            onDismiss = { showAddCategory = false },
+            onConfirm = { name, type, iconName, color ->
+                viewModel.addCategory(name, type, iconName, color)
+                showAddCategory = false
+            },
         )
     }
 
@@ -163,6 +179,7 @@ fun AddTransactionSheetContent(
     onNoteChange: (String) -> Unit,
     onOpenDatePicker: () -> Unit,
     onCategorySelect: (Long) -> Unit,
+    onAddCategory: (() -> Unit)? = null,
     onPickedAttachments: (List<android.net.Uri>) -> Unit,
     onRemoveAttachment: (Int) -> Unit,
     onSave: () -> Unit,
@@ -246,18 +263,18 @@ fun AddTransactionSheetContent(
                 SectionTitle("分类")
                 if (categories.isEmpty()) {
                     Text(
-                        text = "当前类型还没有分类，请先到分类管理添加",
+                        text = "当前类型还没有分类，可点击下方「新建分类」自定义添加",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    CategoryChipRow(
-                        categories = categories,
-                        selectedId = state.categoryId,
-                        onSelect = onCategorySelect,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
+                CategoryChipRow(
+                    categories = categories,
+                    selectedId = state.categoryId,
+                    onSelect = onCategorySelect,
+                    onAddCategory = onAddCategory,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 if (state.categoryId == null && categories.isNotEmpty()) {
                     Text(
                         text = "请选择分类",

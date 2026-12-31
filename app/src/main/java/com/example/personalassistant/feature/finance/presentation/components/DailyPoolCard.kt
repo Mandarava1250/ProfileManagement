@@ -65,7 +65,7 @@ fun DailyPoolCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "今日剩余",
+                    text = result.mode.cardTitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -151,7 +151,7 @@ fun DailyPoolCard(
             }
 
             Text(
-                text = "日终自动存入零钱池",
+                text = "此前结余可额外调用 · 跨截止日自动归零",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(top = 8.dp),

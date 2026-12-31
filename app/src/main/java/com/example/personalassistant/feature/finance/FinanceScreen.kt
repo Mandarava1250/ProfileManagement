@@ -72,8 +72,6 @@ import com.example.personalassistant.core.ui.theme.AppSpacing
 import com.example.personalassistant.core.ui.theme.LocalAppColors
 import com.example.personalassistant.feature.finance.domain.BillingCycle
 import com.example.personalassistant.feature.finance.domain.MonthCutoffPolicy
-import com.example.personalassistant.feature.finance.domain.model.AccountBudgetSummary
-import com.example.personalassistant.feature.finance.domain.model.BudgetSummaryTotals
 import com.example.personalassistant.feature.finance.domain.model.FinanceCategory
 import com.example.personalassistant.feature.finance.domain.model.CoinPool
 import com.example.personalassistant.feature.finance.domain.model.TodayRemainingMode
@@ -84,11 +82,8 @@ import com.example.personalassistant.feature.finance.presentation.FinanceTab
 import com.example.personalassistant.feature.finance.presentation.FinanceUiState
 import com.example.personalassistant.feature.finance.presentation.FinanceViewModel
 import com.example.personalassistant.feature.finance.presentation.add.AddTransactionSheet
-import com.example.personalassistant.feature.finance.presentation.budget.BudgetSheet
 import com.example.personalassistant.feature.finance.presentation.recurring.RecurringExpenseSheet
 import com.example.personalassistant.feature.finance.presentation.category.CategoryManagementScreen
-import com.example.personalassistant.feature.finance.presentation.components.AccountSummaryCard
-import com.example.personalassistant.feature.finance.presentation.components.CoinPoolCard
 import com.example.personalassistant.feature.finance.presentation.components.DailyPoolCard
 import com.example.personalassistant.feature.finance.presentation.components.MonthlyReportCard
 import com.example.personalassistant.feature.finance.presentation.components.SearchBar
@@ -144,8 +139,6 @@ fun FinanceScreen(
     // Phase 26：首页四标签（独立 StateFlow，理由见 FinanceViewModel.selectTab）
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     // Phase 5：跨账户汇总（独立于 uiState 的两条流，避开 combine 的 5 流上限）
-    val budgetTotals by viewModel.budgetTotals.collectAsStateWithLifecycle()
-    val budgetRows by viewModel.accountBudgetSummaries.collectAsStateWithLifecycle()
     val accountBalances by viewModel.accountBalances.collectAsStateWithLifecycle()
     // 月截止日策略：月报卡片要显示账期区间（"本月"可能不是自然月）
     val cutoffPolicy by viewModel.cutoffPolicy.collectAsStateWithLifecycle()
@@ -159,7 +152,6 @@ fun FinanceScreen(
     }
     var showSheet by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<Transaction?>(null) }
-    var showBudgetSheet by remember { mutableStateOf(false) }
     // Phase 30 记账改造：固定支出管理（房租 / 会员费这类每月自动发生的支出）
     var showRecurringSheet by remember { mutableStateOf(false) }
     var showCategoryScreen by remember { mutableStateOf(false) }
@@ -440,13 +432,6 @@ fun FinanceScreen(
                                         showShareDialog = true
                                     },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("预算设置") },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        showBudgetSheet = true
-                                    },
-                                )
                                 // Phase 30 记账改造：固定支出入口
                                 DropdownMenuItem(
                                     text = { Text("固定支出") },
@@ -502,11 +487,7 @@ fun FinanceScreen(
             },
             onSearchKeywordChange = viewModel::setSearchKeyword,
             searchKeyword = searchKeyword,
-            // Phase 5：跨账户总览与转账行的对方账户名
-            budgetTotals = budgetTotals,
-            budgetRows = budgetRows,
             accountNameById = accountNameById,
-            onOpenBudgetSettings = { showBudgetSheet = true },
         )
     }
 
@@ -525,9 +506,6 @@ fun FinanceScreen(
             },
             editing = editingTx,
         )
-    }
-    if (showBudgetSheet) {
-        BudgetSheet(onDismiss = { showBudgetSheet = false })
     }
     // Phase 30 记账改造：固定支出管理
     if (showRecurringSheet) {
@@ -615,9 +593,6 @@ private fun FinanceContent(
     onTransactionClick: (Transaction) -> Unit,
     onSearchKeywordChange: (String) -> Unit,
     searchKeyword: String,
-    // ===== Phase 5 =====
-    budgetTotals: BudgetSummaryTotals,
-    budgetRows: List<AccountBudgetSummary>,
     accountNameById: Map<Long, String>,
     // ===== 月截止日 =====
     cutoffPolicy: MonthCutoffPolicy,
@@ -625,8 +600,6 @@ private fun FinanceContent(
     todayRemaining: TodayRemainingResult,
     coinPool: CoinPool?,
     onToggleRemainingMode: () -> Unit,
-    // ===== Phase 26 =====
-    onOpenBudgetSettings: () -> Unit,
 ) {
     if (uiState.isLoading) {
         Box(
@@ -719,29 +692,6 @@ private fun FinanceContent(
                 }
             }
 
-            // ==================== 零钱池 ====================
-            FinanceTab.COIN_POOL -> {
-                item(key = "coin-pool") {
-                    CoinPoolCard(pool = coinPool)
-                }
-            }
-
-            // ==================== 预算 ====================
-            FinanceTab.BUDGET -> {
-                item(key = "budget-edit") {
-                    // 预算标签自己的入口：这里才是「改预算」最自然的位置，
-                    // 顶栏菜单里那个是给习惯从顶栏找的人留的。
-                    TextButton(onClick = onOpenBudgetSettings) {
-                        Text("编辑本月预算")
-                    }
-                }
-                item(key = "account-summary") {
-                    AccountSummaryCard(
-                        totals = budgetTotals,
-                        rows = budgetRows,
-                    )
-                }
-            }
         }
     }
 }

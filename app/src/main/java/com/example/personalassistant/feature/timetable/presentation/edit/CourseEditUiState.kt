@@ -137,16 +137,22 @@ data class CourseEditUiState(
     /**
      * 这门课现在能不能保存
      *
-     * = 名称非空 && 至少一个课时 && 每个课时都合法
+     * = 课程名和默认教师非空，且每个上课时间都有周数、教室、有效教师和合法时间
      *
      * 学期规则沿用旧口径：**新建**时必须选一个学期（编辑时允许留空）。
      */
     val isValid: Boolean
         get() {
             if (name.isBlank()) return false
+            if (teacher.isBlank()) return false
             if (!isEdit && semester.isBlank()) return false
             if (sessions.isEmpty()) return false
-            return sessions.all { it.isValid }
+            return sessions.all { session ->
+                session.isValid &&
+                    !session.weeks.isNullOrBlank() &&
+                    session.location.isNotBlank() &&
+                    session.resolvedTeacher(teacher).isNotBlank()
+            }
         }
 
     /**
@@ -177,8 +183,7 @@ data class CourseEditUiState(
                 sortOrder = index,
                 teacher = session.teacher.trim(),
                 location = session.location.trim(),
-                // Phase 29：课时自己的周次（null = 沿用课程级）
-                weeks = session.weeks,
+                weeks = session.weeks?.takeIf { it.isNotBlank() },
             )
         }
         val first = domainSessions.firstOrNull()
@@ -186,13 +191,14 @@ data class CourseEditUiState(
             id = id,
             name = name.trim(),
             teacher = teacher.trim(),
-            location = location.trim(),
+            // location / weeks 仍是旧版本兼容列；新口径以每个课时自己的值为准。
+            location = first?.location ?: location.trim(),
             dayOfWeek = first?.dayOfWeek ?: 1,
             startTime = first?.startTime ?: 8 * 60,
             endTime = first?.endTime ?: 9 * 60 + 45,
             color = defaultColor,
             semester = semester.ifBlank { null },
-            weeks = weeks.trim().ifBlank { null },
+            weeks = first?.weeks ?: weeks.trim().ifBlank { null },
             reminderMinutes = reminderMinutes,
             note = note.trim().ifBlank { null },
             // 空串 → null，非法输入（非数字）→ null（不让用户因手滑写坏 DB）
@@ -319,6 +325,8 @@ data class SessionEditState(
     val expanded: Boolean = false,
     /** 这一行自己的错误（冲突 / 时间非法） */
     val errorMessage: String? = null,
+    /** 新建“添加其他时间”产生的空草稿在用户选完星期与节次前不能保存。 */
+    val isConfigured: Boolean = true,
     /**
      * Phase 28 P10：这个课时**自己**的授课教师
      *
@@ -348,7 +356,8 @@ data class SessionEditState(
 
     /** 这个课时本身合法吗（[CourseSession] 的 require 条件） */
     val isValid: Boolean
-        get() = dayOfWeek in 1..7 &&
+        get() = isConfigured &&
+            dayOfWeek in 1..7 &&
             startMinutes in 0..1439 &&
             endMinutes in 0..1439 &&
             endMinutes > startMinutes

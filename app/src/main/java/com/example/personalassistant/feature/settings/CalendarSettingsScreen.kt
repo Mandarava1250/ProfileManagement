@@ -1,5 +1,10 @@
 package com.example.personalassistant.feature.settings
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,6 +15,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.example.personalassistant.core.ui.components.GroupEntryRow
+import com.example.personalassistant.feature.calendar.presentation.CalendarViewModel
+import com.example.personalassistant.feature.calendar.presentation.components.CategoryManagementDialog
 import com.example.personalassistant.feature.settings.dialogs.EveningTimePickerDialog
 import com.example.personalassistant.feature.settings.dialogs.HolidaySyncPromptDialog
 import com.example.personalassistant.feature.settings.sections.CalendarSection
@@ -43,6 +53,10 @@ fun CalendarSettingsContent(
     val holidayState by viewModel.holidayState.collectAsStateWithLifecycle()
     val syncPromptYear by viewModel.syncPromptYear.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val calendarViewModel: CalendarViewModel = hiltViewModel()
+    val eventCategories by calendarViewModel.eventCategories.collectAsStateWithLifecycle()
+    val showCategoryManager by calendarViewModel.showCategoryManager.collectAsStateWithLifecycle()
+    val categoryManagerError by calendarViewModel.categoryManagerError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var showEveningTimePicker by remember { mutableStateOf(false) }
 
@@ -62,6 +76,32 @@ fun CalendarSettingsContent(
         onPickEveningTime = { showEveningTimePicker = true },
         onSyncHolidays = viewModel::triggerHolidaySync,
     )
+
+    GroupEntryRow(
+        title = "日历分类管理",
+        value = "自定义日程分类、图标与颜色",
+        valueMuted = true,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        onClick = calendarViewModel::openCategoryManager,
+    )
+
+    if (showCategoryManager) {
+        CategoryManagementDialog(
+            categories = eventCategories,
+            onDismiss = calendarViewModel::closeCategoryManager,
+            onUpsert = { calendarViewModel.upsertCategory(it) },
+            onDelete = { calendarViewModel.deleteCategory(it) },
+            errorMessage = categoryManagerError,
+            onClearError = calendarViewModel::clearCategoryManagerError,
+        )
+    }
 
     if (showEveningTimePicker) {
         EveningTimePickerDialog(

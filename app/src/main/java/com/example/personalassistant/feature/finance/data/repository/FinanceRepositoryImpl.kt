@@ -36,6 +36,8 @@ import com.example.personalassistant.feature.finance.domain.repository.CategoryI
 import com.example.personalassistant.feature.finance.domain.repository.CategoryMergeNotAllowedException
 import com.example.personalassistant.feature.finance.domain.repository.FinanceRepository
 import com.example.personalassistant.feature.finance.domain.repository.TransferNotAllowedException
+import com.example.personalassistant.feature.finance.domain.util.CoinPoolSettlementCalculator
+import com.example.personalassistant.feature.finance.domain.util.CoinPoolDayRow
 import com.example.personalassistant.feature.finance.domain.util.RecurringExpenseSchedule
 import com.example.personalassistant.feature.profile.data.AccountRepository
 import com.example.personalassistant.feature.profile.data.CurrentAccountRepository
@@ -46,6 +48,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -990,10 +993,44 @@ class FinanceRepositoryImpl @Inject constructor(
 
     // ===================== 批次 D：零钱池 =====================
 
+    /**
+     * 零钱池 = 当前账期内「今天之前」每天的净结余之和：
+     * `dailyBudget + totalIncomeToday - totalSpentToday`。
+     *
+     * 直接订阅 `daily_pools` 实时计算，而不是读 `coin_pools` 的旧结算余额：
+     * - 补记 / 删除过去某天的流水会更新那天的 `daily_pools` 行，Flow 立即重算；
+     * - 每天只累计**今天之前**的日子，今天额度仍由今日剩余卡展示；
+     * - 账期范围来自当前月截止日，跨过截止日进入新账期后旧账期行不在范围内，
+     *   零钱池自动从 0 开始。
+     */
     override fun observeCoinPool(): Flow<CoinPool?> =
-        observeForCurrentAccount { accountId ->
-            financeDao.observeCoinPool(accountId)
-        }.map { it?.toDomain() }
+        cutoffPolicyFlow.flatMapLatest { policy ->
+            todayStartMillisFlow().flatMapLatest { todayStart ->
+                val zone = ZoneId.systemDefault()
+                val todayDate = Instant.ofEpochMilli(todayStart).atZone(zone).toLocalDate()
+                val ym = BillingCycle.yearMonthOf(todayDate, policy, zone)
+                val (cycleStart, _) = BillingCycle.rangeOf(ym, policy, zone)
+                observeForCurrentAccount { accountId ->
+                    financeDao.observeDailyPoolsBetween(accountId, cycleStart, todayStart)
+                        .map { rows ->
+                            val balance = CoinPoolSettlementCalculator.liveBalance(
+                                rows.map { row ->
+                                    CoinPoolDayRow(
+                                        dailyBudget = row.dailyBudget,
+                                        totalIncomeToday = row.totalIncomeToday,
+                                        totalSpentToday = row.totalSpentToday,
+                                    )
+                                },
+                            )
+                            CoinPool(
+                                accountId = accountId,
+                                balance = balance,
+                                lastSettledDate = todayStart,
+                            )
+                        }
+                }
+            }
+        }.distinctUntilChanged()
 
     /**
      * 批次 D：零钱池日切结算

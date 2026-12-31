@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ fun FinanceSection(
     onSaveCutoff: () -> Unit,
     onOpenCategory: () -> Unit,
     onOpenBudget: () -> Unit,
+    onOpenRecurringExpenses: () -> Unit = {},
     categoryBudgetEnabled: Boolean,
     onCategoryBudgetEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -126,6 +128,20 @@ fun FinanceSection(
                 )
             },
             onClick = onOpenBudget,
+        )
+        GroupEntryRow(
+            title = "固定支出管理",
+            value = "管理每月固定支出",
+            valueMuted = true,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Repeat,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            onClick = onOpenRecurringExpenses,
         )
     }
 

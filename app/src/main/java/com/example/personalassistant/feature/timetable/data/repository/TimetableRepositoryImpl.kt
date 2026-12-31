@@ -155,7 +155,11 @@ class TimetableRepositoryImpl @Inject constructor(
             if (sessions.isNotEmpty()) {
                 courseSessionDao.insertAll(
                     sessions.mapIndexed { index, session ->
-                        session.toEntity().copy(id = 0L, courseId = courseId, sortOrder = index)
+                        session.toEntity().copy(
+                            id = 0L,
+                            courseId = courseId,
+                            sortOrder = index,
+                        )
                     },
                 )
             }

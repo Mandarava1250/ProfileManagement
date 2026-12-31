@@ -1,13 +1,10 @@
 package com.example.personalassistant.feature.task.data.reminder
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
-import androidx.core.content.ContextCompat
+import com.example.personalassistant.core.notification.ReminderNotificationDispatcher
 import com.example.personalassistant.core.utils.NotificationHelper
 import com.example.personalassistant.navigation.DeepLinks
 
@@ -34,15 +31,9 @@ class TaskReminderReceiver : BroadcastReceiver() {
             Log.w(TAG, "invalid reminder intent taskId=$taskId title='$title'")
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                Log.w(TAG, "POST_NOTIFICATIONS not granted, skip showing notification")
-                return
-            }
+        if (!ReminderNotificationDispatcher.canPostNotifications(context)) {
+            Log.w(TAG, "POST_NOTIFICATIONS not granted, skip showing notification")
+            return
         }
         if (intent.getBooleanExtra(EXTRA_PERSISTENT, false)) {
             AlarmManagerReminderScheduler.scheduleNextPersistent(context, taskId, slotIndex, title, body)
@@ -51,7 +42,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
         val notificationId = NotificationIdGenerator.forTask(taskId)
         val deepLinkIntent = DeepLinks.taskDetailIntent(context, taskId)
         Log.i(TAG, "🟦 [Receiver] fired notification id=$notificationId task=$taskId title='$title' deeplink=${DeepLinks.parseRoute(deepLinkIntent)}")
-        NotificationHelper.showNotification(
+        ReminderNotificationDispatcher.show(
             context = context,
             channelId = NotificationHelper.CHANNEL_TASK,
             notificationId = notificationId,

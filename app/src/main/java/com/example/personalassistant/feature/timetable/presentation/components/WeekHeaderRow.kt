@@ -30,53 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.example.personalassistant.core.utils.DateUtils
 import java.time.LocalDate
-
-/**
- * 周导航头：左箭头 + "第 N 周" + 右箭头 + "回到本周"
- */
-@Composable
-fun WeekHeaderRow(
-    weekNumber: Int,
-    isCurrentWeek: Boolean,
-    onPrevWeek: () -> Unit,
-    onNextWeek: () -> Unit,
-    onJumpToCurrent: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onPrevWeek) {
-            Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一周")
-        }
-
-        Spacer(Modifier.width(4.dp))
-
-        Text(
-            text = "第 $weekNumber 周",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-        )
-
-        IconButton(onClick = onNextWeek) {
-            Icon(Icons.Rounded.ChevronRight, contentDescription = "下一周")
-        }
-
-        if (!isCurrentWeek) {
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onJumpToCurrent) {
-                Icon(Icons.Rounded.Today, contentDescription = "回到本周")
-            }
-        }
-    }
-}
 
 /**
  * 周一到周日的日期头，高亮今天
@@ -86,24 +42,27 @@ fun DayHeaderRow(
     weekStart: LocalDate,
     today: LocalDate = LocalDate.now(),
     modifier: Modifier = Modifier,
+    columnWidth: Dp? = null,
+    lastColumnWidth: Dp? = null,
 ) {
     val labels = DateUtils.WEEKDAY_LABELS
-    // ⚠️ 这里刻意**不写** fillMaxWidth()。
-    // Phase 26：列宽从「均分」改成「固定 60dp」，表头高固定 52dp。
-    //
-    // 网格那边已经改成 7 列 × 60dp 固定宽 + 横向滑动，表头必须用同一套基准，
-    // 否则滑网格时星期标签停在原地，两边对不上。
-    // 调用方把表头和网格放进**同一个** horizontalScroll，共用一个 ScrollState。
-    Row(
-        modifier = modifier.padding(horizontal = 4.dp),
-    ) {
+    val rowModifier = if (columnWidth != null) {
+        modifier.width(columnWidth * (labels.size - 1) + (lastColumnWidth ?: columnWidth))
+    } else {
+        modifier.fillMaxWidth()
+    }
+    Row(modifier = rowModifier) {
         labels.forEachIndexed { index, label ->
             val date = weekStart.plusDays(index.toLong())
             val isToday = date == today
+            val resolvedColumnWidth = if (index == labels.lastIndex) {
+                lastColumnWidth ?: columnWidth
+            } else {
+                columnWidth
+            }
             Column(
-                modifier = Modifier
-                    .width(TIMETABLE_COLUMN_WIDTH)
-                    .height(52.dp)
+                modifier = (if (resolvedColumnWidth != null) Modifier.width(resolvedColumnWidth) else Modifier.weight(1f))
+                    .height(TIMETABLE_HEADER_HEIGHT)
                     .padding(2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,

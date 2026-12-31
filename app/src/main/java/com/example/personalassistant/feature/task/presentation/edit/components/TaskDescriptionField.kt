@@ -1,7 +1,5 @@
 package com.example.personalassistant.feature.task.presentation.edit.components
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
@@ -18,7 +16,6 @@ import android.widget.EditText
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,14 +27,13 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.personalassistant.core.storage.ATTACHMENT_PLACEHOLDER
 import com.example.personalassistant.core.storage.StoredAttachment
 import com.example.personalassistant.core.storage.normalizeDescriptionAttachments
 import com.example.personalassistant.core.storage.removedDescriptionAttachmentOrdinals
 import com.example.personalassistant.feature.task.presentation.components.isImageAttachment
 import com.example.personalassistant.feature.task.presentation.components.localFile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -56,20 +52,6 @@ internal fun TaskDescriptionField(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnAttachmentClick by rememberUpdatedState(onAttachmentClick)
     val normalized = normalizeDescriptionAttachments(description, attachments.size)
-    val bitmaps by produceState<Map<String, Bitmap>>(
-        initialValue = emptyMap(),
-        key1 = attachments,
-    ) {
-        val loaded = withContext(Dispatchers.IO) {
-            attachments
-                .filter { it.isImageAttachment }
-                .mapNotNull { attachment ->
-                    loadThumbnail(attachment)?.let { attachment.uri to it }
-                }
-                .toMap()
-        }
-        this.value = loaded
-    }
 
     AndroidView(
         factory = { context ->
@@ -88,12 +70,11 @@ internal fun TaskDescriptionField(
             view.updateContent(
                 description = normalized,
                 attachments = attachments,
-                bitmaps = bitmaps,
                 textColor = textColor.toArgb(),
                 hintColor = hintColor.toArgb(),
-                imageWidthPx = with(density) { 64.dp.roundToPx() },
-                imageHeightPx = with(density) { 30.dp.roundToPx() },
-                fileHeightPx = with(density) { 28.dp.roundToPx() },
+                imageWidthPx = with(density) { 68.dp.roundToPx() },
+                chipHeightPx = with(density) { 28.dp.roundToPx() },
+                labelTextSizePx = with(density) { 13.sp.toPx() },
             )
         },
         modifier = modifier
@@ -118,8 +99,6 @@ private class AttachmentEditText(context: android.content.Context) : EditText(co
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
-    private val bitmaps = mutableMapOf<String, Bitmap>()
-
     var onTextEdited: (String, List<Int>) -> Unit = { _, _ -> }
     var onAttachmentTapped: (StoredAttachment) -> Unit = {}
 
@@ -160,20 +139,16 @@ private class AttachmentEditText(context: android.content.Context) : EditText(co
     fun updateContent(
         description: String,
         attachments: List<StoredAttachment>,
-        bitmaps: Map<String, Bitmap>,
         textColor: Int,
         hintColor: Int,
         imageWidthPx: Int,
-        imageHeightPx: Int,
-        fileHeightPx: Int,
+        chipHeightPx: Int,
+        labelTextSizePx: Float,
     ) {
         setTextColor(textColor)
         setHintTextColor(hintColor)
         hint = "描述"
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
-        this.bitmaps.clear()
-        this.bitmaps.putAll(bitmaps)
-
         if (previousText != description) {
             val oldSelection = selectionStart.coerceAtLeast(0)
             val appendedOnly = description.startsWith(previousText) && description.length >= previousText.length
@@ -195,11 +170,10 @@ private class AttachmentEditText(context: android.content.Context) : EditText(co
             editable.setSpan(
                 AttachmentNodeSpan(
                     attachment = attachment,
-                    bitmap = this.bitmaps[attachment.uri],
                     textColor = textColor,
                     imageWidthPx = imageWidthPx,
-                    imageHeightPx = imageHeightPx,
-                    fileHeightPx = fileHeightPx,
+                    chipHeightPx = chipHeightPx,
+                    labelTextSizePx = labelTextSizePx,
                 ),
                 index,
                 index + 1,
@@ -248,20 +222,22 @@ private class AttachmentEditText(context: android.content.Context) : EditText(co
 
 private class AttachmentNodeSpan(
     val attachment: StoredAttachment,
-    private val bitmap: Bitmap?,
     textColor: Int,
     private val imageWidthPx: Int,
-    private val imageHeightPx: Int,
-    private val fileHeightPx: Int,
+    private val chipHeightPx: Int,
+    labelTextSizePx: Float,
 ) : ReplacementSpan() {
     private val fileLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textColor
-        textSize = 34f
+        textSize = labelTextSizePx
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = (textColor and 0x00FFFFFF) or 0x1F000000
+        // 15% 不透明前景色：在浅色/深色主题下都能看清附件节点。
+        color = (textColor and 0x00FFFFFF) or 0x28000000.toInt()
     }
+
+    private fun label(): String = if (attachment.isImageAttachment) "图片" else attachment.displayName
 
     override fun getSize(
         paint: Paint,
@@ -272,9 +248,9 @@ private class AttachmentNodeSpan(
     ): Int = if (attachment.isImageAttachment) {
         imageWidthPx
     } else {
-        (fileLabelPaint.measureText(attachment.displayName) + 52f)
+        (fileLabelPaint.measureText(label()) + 28f)
             .roundToInt()
-            .coerceIn(120, 520)
+            .coerceIn(imageWidthPx, 560)
     }
 
     override fun draw(
@@ -289,56 +265,15 @@ private class AttachmentNodeSpan(
         paint: Paint,
     ) {
         val right = x + getSize(paint, text, start, end, null)
-        if (attachment.isImageAttachment) {
-            val imageTop = ((top + bottom - imageHeightPx) / 2f).coerceAtLeast(top + 1f)
-            val imageBottom = (imageTop + imageHeightPx).coerceAtMost(bottom - 1f)
-            val rect = RectF(x, imageTop, right, max(imageTop + 1f, imageBottom))
-            canvas.drawRoundRect(rect, 10f, 10f, backgroundPaint)
-            bitmap?.let { image ->
-                canvas.save()
-                val clip = android.graphics.Path().apply {
-                    addRoundRect(rect, 10f, 10f, android.graphics.Path.Direction.CW)
-                }
-                canvas.clipPath(clip)
-                val scale = max(rect.width() / image.width, rect.height() / image.height)
-                val cropWidth = rect.width() / scale
-                val cropHeight = rect.height() / scale
-                val source = Rect(
-                    ((image.width - cropWidth) / 2f).roundToInt(),
-                    ((image.height - cropHeight) / 2f).roundToInt(),
-                    ((image.width + cropWidth) / 2f).roundToInt(),
-                    ((image.height + cropHeight) / 2f).roundToInt(),
-                )
-                canvas.drawBitmap(image, source, rect, null)
-                canvas.restore()
-            }
-        } else {
-            val chipTop = top.toFloat() + 1f
-            val chipBottom = minOf(bottom.toFloat() - 1f, chipTop + fileHeightPx)
-            val rect = RectF(x, chipTop, right, chipBottom)
-            canvas.drawRoundRect(rect, 12f, 12f, backgroundPaint)
-            val baseline = rect.centerY() - (fileLabelPaint.ascent() + fileLabelPaint.descent()) / 2f
-            val name = attachment.displayName
-            val available = (rect.width() - 24f).coerceAtLeast(0f)
-            val count = fileLabelPaint.breakText(name, true, available, null)
-            val shown = if (count >= name.length) name else name.take(count.coerceAtLeast(1)).dropLast(1) + "…"
-            canvas.drawText(shown, x + 12f, baseline, fileLabelPaint)
-        }
+        val chipTop = top.toFloat() + 1f
+        val chipBottom = minOf(bottom.toFloat() - 1f, chipTop + chipHeightPx)
+        val rect = RectF(x, chipTop, right, max(chipTop + 1f, chipBottom))
+        canvas.drawRoundRect(rect, 12f, 12f, backgroundPaint)
+        val baseline = rect.centerY() - (fileLabelPaint.ascent() + fileLabelPaint.descent()) / 2f
+        val name = label()
+        val available = (rect.width() - 24f).coerceAtLeast(0f)
+        val count = fileLabelPaint.breakText(name, true, available, null)
+        val shown = if (count >= name.length) name else name.take(count.coerceAtLeast(1)).dropLast(1) + "…"
+        canvas.drawText(shown, x + 12f, baseline, fileLabelPaint)
     }
-}
-
-private fun loadThumbnail(attachment: StoredAttachment): Bitmap? {
-    val file = attachment.localFile()?.takeIf { it.isFile } ?: return null
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) sample *= 2
-    return BitmapFactory.decodeFile(
-        file.absolutePath,
-        BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        },
-    )
 }

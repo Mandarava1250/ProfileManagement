@@ -11,17 +11,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,13 +76,22 @@ fun WeekRangePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Set<Int>) -> Unit,
 ) {
-    val total = maxWeek.coerceIn(1, 30)
+    val total = maxWeek.coerceAtLeast(1)
 
-    var selected by rememberSaveable {
-        mutableStateOf(initialWeeks.filter { it in 1..total }.toSet())
-    }
+    val normalizedInitial = initialWeeks.filter { it in 1..total }.toSet()
+    var selected by rememberSaveable { mutableStateOf(normalizedInitial) }
     /** 快捷档：null = 没有快捷生效（用户手动改过） */
-    var quickMode by rememberSaveable { mutableStateOf<String?>(null) }
+    var quickMode by rememberSaveable {
+        mutableStateOf(
+            when {
+                normalizedInitial.isEmpty() -> null
+                WeeksRule.coversAll(normalizedInitial, total) -> QUICK_ALL
+                normalizedInitial == WeeksRule.odd(total) -> QUICK_ODD
+                normalizedInitial == WeeksRule.even(total) -> QUICK_EVEN
+                else -> null
+            },
+        )
+    }
 
     fun applyQuick(mode: String) {
         quickMode = mode
@@ -102,64 +115,89 @@ fun WeekRangePickerDialog(
         }
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("选择上课周数") },
-        text = {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = "选择上课周数",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickChip(
+                    label = "全选",
+                    selected = quickMode == QUICK_ALL,
+                    onClick = { applyQuick(QUICK_ALL) },
+                )
+                QuickChip(
+                    label = "单周",
+                    selected = quickMode == QUICK_ODD,
+                    onClick = { applyQuick(QUICK_ODD) },
+                )
+                QuickChip(
+                    label = "双周",
+                    selected = quickMode == QUICK_EVEN,
+                    onClick = { applyQuick(QUICK_EVEN) },
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickChip(
-                        label = "全选",
-                        selected = quickMode == QUICK_ALL,
-                        onClick = { applyQuick(QUICK_ALL) },
-                    )
-                    QuickChip(
-                        label = "单周",
-                        selected = quickMode == QUICK_ODD,
-                        onClick = { applyQuick(QUICK_ODD) },
-                    )
-                    QuickChip(
-                        label = "双周",
-                        selected = quickMode == QUICK_EVEN,
-                        onClick = { applyQuick(QUICK_EVEN) },
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (1..total).chunked(4).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowItems.forEach { week ->
-                                WeekCell(
-                                    week = week,
-                                    selected = selected.contains(week),
-                                    onClick = { toggleWeek(week) },
-                                )
-                            }
-                            // 补齐最后一行，让格子宽度一致
-                            repeat(4 - rowItems.size) {
-                                Spacer(Modifier.weight(1f))
-                            }
+                (1..total).chunked(5).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowItems.forEach { week ->
+                            WeekCell(
+                                week = week,
+                                selected = selected.contains(week),
+                                onClick = { toggleWeek(week) },
+                            )
                         }
+                        repeat(5 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selected) }) { Text("确定") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+
+            if (selected.isEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "至少选择 1 周",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) { Text("取消") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { onConfirm(selected) },
+                    enabled = selected.isNotEmpty(),
+                ) {
+                    Text("确定")
+                }
+            }
+        }
+    }
 }
 
 /** 快捷档（全选 / 单周 / 双周） */

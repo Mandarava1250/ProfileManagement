@@ -15,6 +15,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.personalassistant.feature.settings.sections.FinanceSection
+import com.example.personalassistant.feature.finance.presentation.recurring.RecurringExpenseSheet
 import com.example.personalassistant.navigation.Screen
 import kotlinx.coroutines.launch
 
@@ -60,6 +61,7 @@ fun FinanceSettingsContent(
     val cutoffMessage by cutoffViewModel.message.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var avatarTargetAccountId by remember { mutableStateOf<Long?>(null) }
+    var showRecurringExpenses by remember { mutableStateOf(false) }
 
     if (handleStatusMessage) {
         LaunchedEffect(statusMessage) {
@@ -116,7 +118,12 @@ fun FinanceSettingsContent(
         onSaveCutoff = cutoffViewModel::save,
         onOpenCategory = { navController.navigate(Screen.FinanceCategory.route) },
         onOpenBudget = { navController.navigate(Screen.FinanceBudget.route) },
+        onOpenRecurringExpenses = { showRecurringExpenses = true },
         categoryBudgetEnabled = categoryBudgetEnabled,
         onCategoryBudgetEnabledChange = viewModel::setCategoryBudgetEnabled,
     )
+
+    if (showRecurringExpenses) {
+        RecurringExpenseSheet(onDismiss = { showRecurringExpenses = false })
+    }
 }

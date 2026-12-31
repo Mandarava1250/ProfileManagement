@@ -6,6 +6,7 @@ import com.example.personalassistant.feature.timetable.domain.model.CourseSessio
 import com.example.personalassistant.feature.timetable.domain.model.InternalSessionOverlap
 import com.example.personalassistant.feature.timetable.domain.model.SessionConflict
 import com.example.personalassistant.feature.timetable.domain.model.resolvedWeeks
+import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.domain.repository.TimetableRepository
 import com.example.personalassistant.feature.timetable.domain.util.SessionConflictMatcher
 import javax.inject.Inject
@@ -63,7 +64,7 @@ class UpsertCourseUseCase @Inject constructor(
         val sessions = course.effectiveSessions
 
         // ===== 1. 同门课内部课时重叠 =====
-        val internalOverlaps = findInternalOverlaps(sessions)
+        val internalOverlaps = findInternalOverlaps(course, sessions)
 
         // ===== 2. 逐课时跨课程冲突 =====
         val details = mutableListOf<SessionConflict>()
@@ -121,12 +122,19 @@ class UpsertCourseUseCase @Inject constructor(
      *
      * 两两比较（i < j），每一对只记一次。
      */
-    private fun findInternalOverlaps(sessions: List<CourseSession>): List<InternalSessionOverlap> {
+    private fun findInternalOverlaps(
+        course: Course,
+        sessions: List<CourseSession>,
+    ): List<InternalSessionOverlap> {
         if (sessions.size < 2) return emptyList()
         val result = mutableListOf<InternalSessionOverlap>()
         for (i in sessions.indices) {
             for (j in i + 1 until sessions.size) {
-                if (sessions[i].overlaps(sessions[j])) {
+                val weeksOverlap = WeeksRule.overlap(
+                    sessions[i].resolvedWeeks(course.weeks),
+                    sessions[j].resolvedWeeks(course.weeks),
+                )
+                if (sessions[i].overlaps(sessions[j]) && weeksOverlap.isConflicting) {
                     result += InternalSessionOverlap(sessions[i], sessions[j])
                 }
             }

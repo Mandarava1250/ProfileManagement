@@ -1,9 +1,13 @@
 package com.example.personalassistant.feature.task.presentation
 
+import com.example.personalassistant.core.storage.ATTACHMENT_PLACEHOLDER
+import com.example.personalassistant.core.storage.StoredAttachment
+import com.example.personalassistant.core.storage.normalizeDescriptionAttachments
 import com.example.personalassistant.feature.task.domain.model.ChecklistItem
 import com.example.personalassistant.feature.task.domain.model.ChecklistSection
 import com.example.personalassistant.feature.task.domain.model.Tag
 import com.example.personalassistant.feature.task.domain.model.TaskPriority
+import com.example.personalassistant.feature.task.presentation.components.isImageAttachment
 
 /**
  * Phase 15：清单项的 UI 模型（把 Domain 的组合模型摊平，方便直接渲染）
@@ -16,6 +20,10 @@ data class ChecklistItemUi(
     val title: String,
     val isCompleted: Boolean,
     val order: Int,
+    /** 首页预览：描述正文与附件占位摘要（如「[图片]」），null = 没有可预览内容。 */
+    val descriptionPreview: String? = null,
+    /** 附件数量；首页用回形针图标提示，不必点进详情才能发现。 */
+    val attachmentCount: Int = 0,
     /** Phase 24：置顶（恒在列表最前）。 */
     val isPinned: Boolean = false,
     /** 分类名。null = 未分类 */
@@ -53,6 +61,8 @@ internal fun ChecklistItem.toUi(): ChecklistItemUi = ChecklistItemUi(
     id = task.id,
     title = task.title,
     isCompleted = task.isCompleted,
+    descriptionPreview = buildDescriptionPreview(task.description, task.attachments),
+    attachmentCount = task.attachments.size,
     // Phase 16：排序权重从 `sub_tasks.order`（Int）迁到 `tasks.manualOrder`（Long?）
     order = task.manualOrder?.toInt() ?: 0,
     // Phase 24：置顶状态（右滑「置顶 / 取消置顶」要用）
@@ -73,3 +83,31 @@ internal fun ChecklistSection.toUi(): ChecklistSectionUi = ChecklistSectionUi(
     title = title,
     items = items.map { it.toUi() },
 )
+
+/** 把描述里的附件占位符换成可读的「[图片] / [文件]」，供首页列表直接展示。 */
+internal fun buildDescriptionPreview(
+    description: String?,
+    attachments: List<StoredAttachment>,
+): String? {
+    val raw = description.orEmpty()
+    if (raw.isBlank() && attachments.isEmpty()) return null
+    val normalized = normalizeDescriptionAttachments(raw, attachments.size)
+    val parts = normalized.split(ATTACHMENT_PLACEHOLDER)
+    val builder = StringBuilder()
+    parts.forEachIndexed { index, part ->
+        val text = part.trim()
+        if (text.isNotEmpty()) {
+            if (builder.isNotEmpty()) builder.append(' ')
+            builder.append(text)
+        }
+        if (index < parts.lastIndex) {
+            if (builder.isNotEmpty()) builder.append(' ')
+            builder.append(
+                if (attachments.getOrNull(index)?.isImageAttachment == true) "[图片]" else "[文件]"
+            )
+        }
+    }
+    val text = builder.toString().trim()
+    if (text.isEmpty()) return null
+    return if (text.length > 160) text.take(159) + "…" else text
+}

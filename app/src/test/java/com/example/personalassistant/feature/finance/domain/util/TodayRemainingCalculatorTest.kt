@@ -244,4 +244,10 @@ class TodayRemainingCalculatorTest {
     fun `monthRemaining is budget minus expense`() {
         assertEquals(200000L, TodayRemainingCalculator.monthRemaining(300000L, 100000L)!!)
     }
+
+    @Test
+    fun `card title follows display mode`() {
+        assertEquals("本月剩余", TodayRemainingMode.FIXED.cardTitle)
+        assertEquals("今日可用", TodayRemainingMode.AUTO.cardTitle)
+    }
 }
