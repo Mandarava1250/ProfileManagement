@@ -150,7 +150,7 @@ class CourseSessionTest {
     }
 
     @Test
-    fun `课时自己有教师时用自己的`() {
+    fun `课时有自己的教师时覆盖课程默认值`() {
         val s = session(teacher = "外教 Tom")
         assertEquals("外教 Tom", s.resolvedTeacher("李老师"))
     }
@@ -162,7 +162,7 @@ class CourseSessionTest {
     }
 
     @Test
-    fun `课时自己有地点时用自己的`() {
+    fun `课时有自己的地点时使用课时地点`() {
         val s = session(location = "外教楼 301")
         assertEquals("外教楼 301", s.resolvedLocation("教三 201"))
     }

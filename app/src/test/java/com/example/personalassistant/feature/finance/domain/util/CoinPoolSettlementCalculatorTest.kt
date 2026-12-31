@@ -102,4 +102,29 @@ class CoinPoolSettlementCalculatorTest {
         val second = CoinPoolSettlementCalculator.settleAmount(10000L, 0L, 3000L)
         assertEquals(first, second)
     }
+
+    @Test
+    fun `live balance sums past days and updates when historical spending changes`() {
+        val rows = listOf(
+            CoinPoolDayRow(dailyBudget = 10000L, totalIncomeToday = 0L, totalSpentToday = 3000L),
+            CoinPoolDayRow(dailyBudget = 10000L, totalIncomeToday = 2000L, totalSpentToday = 5000L),
+        )
+        assertEquals(14000L, CoinPoolSettlementCalculator.liveBalance(rows))
+
+        // 补记或删除过去某天的流水，只改变那天的 totalSpentToday → 余额立即重算
+        val afterAddingExpense = rows.mapIndexed { index, row ->
+            if (index == 0) row.copy(totalSpentToday = row.totalSpentToday + 4000L) else row
+        }
+        assertEquals(10000L, CoinPoolSettlementCalculator.liveBalance(afterAddingExpense))
+        val afterDeletingExpense = afterAddingExpense.mapIndexed { index, row ->
+            if (index == 0) row.copy(totalSpentToday = row.totalSpentToday - 4000L) else row
+        }
+        assertEquals(14000L, CoinPoolSettlementCalculator.liveBalance(afterDeletingExpense))
+    }
+
+    @Test
+    fun `live balance is zero at new cycle start`() {
+        // 新账期刚开始时「今天之前」没有属于本账期的行 → 自动归零
+        assertEquals(0L, CoinPoolSettlementCalculator.liveBalance(emptyList()))
+    }
 }

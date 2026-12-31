@@ -70,7 +70,15 @@ class FakeChecklistTaskDao : TaskDao {
 
     override suspend fun setCompleted(id: Long, completed: Boolean, now: Long) {
         tasksState.value = tasksState.value.map {
-            if (it.id == id) it.copy(isCompleted = completed, updatedAt = now) else it
+            if (it.id == id) {
+                it.copy(
+                    isCompleted = completed,
+                    completedAt = if (completed) now else null,
+                    updatedAt = now,
+                )
+            } else {
+                it
+            }
         }
     }
 

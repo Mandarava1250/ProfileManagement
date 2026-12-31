@@ -33,6 +33,13 @@ enum class TodayRemainingMode {
             AUTO -> "自动"
         }
 
+    /** 首页主数字的标题：跟当前展示口径保持一致。 */
+    val cardTitle: String
+        get() = when (this) {
+            FIXED -> "本月剩余"
+            AUTO -> "今日可用"
+        }
+
     companion object {
         /**
          * 默认口径 = [FIXED]

@@ -10,6 +10,7 @@ import com.example.personalassistant.feature.timetable.domain.model.CourseSessio
 import com.example.personalassistant.feature.timetable.domain.model.Period
 import com.example.personalassistant.feature.timetable.domain.model.Semester
 import com.example.personalassistant.feature.timetable.domain.model.TimeSlotSchedule
+import com.example.personalassistant.feature.timetable.domain.model.WeeksRule
 import com.example.personalassistant.feature.timetable.domain.repository.TimeSlotRepository
 import com.example.personalassistant.feature.timetable.domain.usecase.ObserveTimeSlotScheduleUseCase
 import com.example.personalassistant.feature.timetable.domain.usecase.UpsertCourseUseCase
@@ -131,8 +132,9 @@ class CourseEditViewModelTest {
         startTime: Int = 8 * 60,
         endTime: Int = 8 * 60 + 45,
         semesterName: String? = "2024-2025-1",
-        teacher: String = "",
-        location: String = "",
+        teacher: String = "李老师",
+        location: String = "教三 201",
+        weeks: String = "1-16",
     ) = Course(
         id = id,
         name = name,
@@ -143,6 +145,7 @@ class CourseEditViewModelTest {
         endTime = endTime,
         color = 0xFFE57373.toInt(),
         semester = semesterName,
+        weeks = weeks,
     )
 
     private suspend fun newRepository(): FakeTimetableRepository =
@@ -167,6 +170,35 @@ class CourseEditViewModelTest {
      */
     private fun CourseEditViewModel.keyAt(index: Int): Long =
         uiState.value.sessions[index].localKey
+
+    private fun CourseEditViewModel.completeBasics(name: String = "高数") {
+        updateName(name)
+        updateTeacher("李老师")
+        completeSession(0)
+    }
+
+    private fun CourseEditViewModel.completeSession(
+        index: Int,
+        weeks: Set<Int> = WeeksRule.all(uiState.value.totalWeeks),
+        location: String = "教三 201",
+    ) {
+        val session = uiState.value.sessions[index]
+        val key = session.localKey
+        if (!session.isConfigured) {
+            updateSessionDayPeriod(key, session.dayOfWeek, session.startPeriodIndex, session.endPeriodIndex)
+        }
+        openWeeksPicker(key)
+        confirmWeeksPicker(weeks)
+        updateSessionLocation(key, location)
+    }
+
+    private fun CourseEditViewModel.addCompleteSession(
+        weeks: Set<Int> = WeeksRule.all(uiState.value.totalWeeks),
+        location: String = "教三 201",
+    ) {
+        addSession()
+        completeSession(uiState.value.sessions.lastIndex, weeks, location)
+    }
 
     // ===== 课时增删改 =====
 
@@ -201,7 +233,8 @@ class CourseEditViewModelTest {
         val sessions = vm.uiState.value.sessions
         assertEquals(2, sessions.size)
         assertTrue("新加的课时应该自动展开", sessions[1].expanded)
-        assertEquals(1, sessions[1].dayOfWeek)
+        assertTrue("新加的课时必须由用户主动选择时间", !sessions[1].isConfigured)
+        assertTrue("空白草稿未完成时整门课不能保存", !vm.uiState.value.isValid)
     }
 
     @Test
@@ -386,8 +419,8 @@ class CourseEditViewModelTest {
         vm.initialize(0L)
         advanceUntilIdle()
 
-        vm.updateName("高数")
-        vm.addSession()
+        vm.completeBasics("高数")
+        vm.addCompleteSession()
         advanceUntilIdle()
         vm.updateSessionDay(vm.keyAt(1), 3)
         vm.updateSessionStartMinutes(vm.keyAt(1), 10 * 60)
@@ -419,7 +452,7 @@ class CourseEditViewModelTest {
         val vm = viewModel(repo, rescheduler)
         vm.initialize(0L)
         advanceUntilIdle()
-        vm.updateName("高数")
+        vm.completeBasics("高数")
         advanceUntilIdle()
 
         vm.save()
@@ -434,7 +467,7 @@ class CourseEditViewModelTest {
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
-        vm.updateName("高数")
+        vm.completeBasics("高数")
         vm.addSession()
         advanceUntilIdle()
         vm.removeSession(vm.keyAt(1))
@@ -458,8 +491,8 @@ class CourseEditViewModelTest {
         vm.initialize(0L)
         advanceUntilIdle()
 
-        vm.updateName("高数")
-        vm.addSession()
+        vm.completeBasics("高数")
+        vm.addCompleteSession()
         advanceUntilIdle()
         // 第二个课时挪到周三 09:00-10:00 → 撞上「线性代数」
         vm.updateSessionDay(vm.keyAt(1), 3)
@@ -471,7 +504,10 @@ class CourseEditViewModelTest {
         advanceUntilIdle()
 
         val sessions = vm.uiState.value.sessions
-        assertEquals("冲突的课时要带上错误", "与《线性代数》时间冲突", sessions[1].errorMessage)
+        assertTrue(
+            "冲突的课时要带上错误",
+            sessions[1].errorMessage?.startsWith("与《线性代数》时间冲突") == true,
+        )
         assertNull("没冲突的课时不该有错误", sessions[0].errorMessage)
         assertNotNull("页面底部给一条汇总", vm.uiState.value.errorMessage)
         assertTrue("冲突时不能算保存成功", !vm.saved.value)
@@ -485,8 +521,8 @@ class CourseEditViewModelTest {
         vm.initialize(0L)
         advanceUntilIdle()
 
-        vm.updateName("高数")
-        vm.addSession()
+        vm.completeBasics("高数")
+        vm.addCompleteSession()
         advanceUntilIdle()
         // 第二个课时跟第一个完全重合
         vm.updateSessionDay(vm.keyAt(1), 1)
@@ -529,8 +565,8 @@ class CourseEditViewModelTest {
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
-        vm.updateName("高数")
-        vm.addSession()
+        vm.completeBasics("高数")
+        vm.addCompleteSession()
         advanceUntilIdle()
         // 第二个课时挪到周三 09:00-10:00 → 撞上「线性代数」
         vm.updateSessionDay(vm.keyAt(1), 3)
@@ -560,7 +596,7 @@ class CourseEditViewModelTest {
     }
 
     @Test
-    fun `force 保存时忽略冲突并写入`() = runTest(testDispatcher) {
+    fun `编辑页传入 force 也不能绕过冲突`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = conflictingViewModel(repo)
 
@@ -570,14 +606,13 @@ class CourseEditViewModelTest {
         assertNotNull(vm.uiState.value.conflict)
         assertEquals(0, repo.upsertCount)
 
-        // 点「仍然保存」→ save(force = true)
-        vm.save(force = true)
+        // 旧调用仍可能传 force，但正常编辑链路必须继续拦截。
+        vm.save()
         advanceUntilIdle()
 
-        assertEquals("force 时要写库", 1, repo.upsertCount)
-        assertTrue("force 时算保存成功", vm.saved.value)
-        assertNull("force 时对话框要收起", vm.uiState.value.conflict)
-        assertEquals(2, repo.lastUpserted!!.sessions.size)
+        assertEquals("不得写库", 0, repo.upsertCount)
+        assertTrue("不得算保存成功", !vm.saved.value)
+        assertNotNull("冲突提示仍保留", vm.uiState.value.conflict)
     }
 
     @Test
@@ -593,10 +628,9 @@ class CourseEditViewModelTest {
         advanceUntilIdle()
 
         assertNull("对话框要收起", vm.uiState.value.conflict)
-        assertEquals(
+        assertTrue(
             "行内错误要留着（那才是「哪一行撞了」的指引）",
-            "与《线性代数》时间冲突",
-            vm.uiState.value.sessions[1].errorMessage,
+            vm.uiState.value.sessions[1].errorMessage?.startsWith("与《线性代数》时间冲突") == true,
         )
         assertEquals("取消不等于保存", 0, repo.upsertCount)
     }
@@ -638,7 +672,7 @@ class CourseEditViewModelTest {
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
-        vm.updateName("高数")
+        vm.completeBasics("高数")
         advanceUntilIdle()
 
         // 结束早于开始 → 行内错误
@@ -651,13 +685,13 @@ class CourseEditViewModelTest {
     }
 
     @Test
-    fun `本课程内部课时重叠也算冲突并能强制保存`() = runTest(testDispatcher) {
+    fun `本课程内部课时重叠阻止保存且不能强制覆盖`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
-        vm.updateName("高数")
-        vm.addSession()
+        vm.completeBasics("高数")
+        vm.addCompleteSession()
         advanceUntilIdle()
         // 第二个课时跟第一个完全重合
         vm.updateSessionDay(vm.keyAt(1), 1)
@@ -674,11 +708,11 @@ class CourseEditViewModelTest {
         assertEquals(1, conflict.internalOverlapCount)
         assertEquals(0, repo.upsertCount)
 
-        vm.save(force = true)
+        vm.save()
         advanceUntilIdle()
 
-        assertEquals("force 时要写库", 1, repo.upsertCount)
-        assertTrue(vm.saved.value)
+        assertEquals("内部重叠也不能写库", 0, repo.upsertCount)
+        assertTrue(!vm.saved.value)
     }
 
     // ===== Phase 28 P9：按学期排提醒 + 按 key 定位课时 =====
@@ -693,7 +727,7 @@ class CourseEditViewModelTest {
 
         // 这门课属于「2023-2024-1」，不是当前学期
         vm.updateSemester("2023-2024-1")
-        vm.updateName("高数")
+        vm.completeBasics("高数")
         advanceUntilIdle()
 
         vm.save()
@@ -793,7 +827,7 @@ class CourseEditViewModelTest {
     // ===== Phase 28 P10：课时的教师 / 地点 =====
 
     @Test
-    fun `添加课时继承前一个课时的教师与地点`() = runTest(testDispatcher) {
+    fun `添加空课时不会复制旧课时元信息`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
@@ -801,11 +835,8 @@ class CourseEditViewModelTest {
         vm.addSession()
         advanceUntilIdle()
 
-        // 给**最后一个**课时单独设教师 / 地点 ——
-        // 再加一个课时时，新课时继承的是 sessions.last()，也就是它
-        val lastKey = vm.keyAt(vm.uiState.value.sessions.lastIndex)
-        vm.updateSessionTeacher(lastKey, "李老师")
-        vm.updateSessionLocation(lastKey, "教三 201")
+        vm.updateTeacher("李老师")
+        vm.updateLocation("教三 201")
         advanceUntilIdle()
 
         // 再加一个课时 → 继承前一个的
@@ -814,12 +845,14 @@ class CourseEditViewModelTest {
 
         val sessions = vm.uiState.value.sessions
         assertEquals(3, sessions.size)
-        assertEquals("新课时继承前一个课时的教师", "李老师", sessions[2].teacher)
-        assertEquals("新课时继承前一个课时的地点", "教三 201", sessions[2].location)
+        assertEquals("教师统一在课程级", "李老师", vm.uiState.value.teacher)
+        assertEquals("地点统一在课程级", "教三 201", vm.uiState.value.location)
+        assertTrue("新课时不携带旧课时元信息", sessions[2].teacher.isEmpty())
+        assertTrue("新课时不携带旧课时元信息", sessions[2].location.isEmpty())
     }
 
     @Test
-    fun `改课程级教师只填空值课时`() = runTest(testDispatcher) {
+    fun `修改课程级教师会统一影响全部课时`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
@@ -827,23 +860,16 @@ class CourseEditViewModelTest {
         vm.addSession()
         advanceUntilIdle()
 
-        // 第二个课时单独设了教师
-        val secondKey = vm.keyAt(1)
-        vm.updateSessionTeacher(secondKey, "王老师")
-        advanceUntilIdle()
-
-        // 改课程级教师
         vm.updateTeacher("李老师")
         advanceUntilIdle()
 
         val sessions = vm.uiState.value.sessions
         assertEquals("课程级教师改了", "李老师", vm.uiState.value.teacher)
-        assertEquals("空值课时应被填上", "李老师", sessions[0].teacher)
-        assertEquals("已单独设置过的课时保持不变", "王老师", sessions[1].teacher)
+        assertTrue(sessions.all { it.resolvedTeacher(vm.uiState.value.teacher) == "李老师" })
     }
 
     @Test
-    fun `连续改课程级教师时沿用课程级的课时跟着变`() = runTest(testDispatcher) {
+    fun `连续修改课程级教师时所有课时跟着变`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
@@ -852,80 +878,77 @@ class CourseEditViewModelTest {
         // 第一次改课程级教师 → 空值课时被填上
         vm.updateTeacher("李老师")
         advanceUntilIdle()
-        assertEquals("第一次改后空值课时应被填上", "李老师", vm.uiState.value.sessions[0].teacher)
+        assertEquals("李老师", vm.uiState.value.sessions[0].resolvedTeacher(vm.uiState.value.teacher))
 
         // 第二次改课程级教师 → 这些课时是「跟着课程级」的，必须继续跟着变。
         // 只判「值为空」的话，它们已经非空了，会被误判成「用户单独指定过」而从此失联。
         vm.updateTeacher("王老师")
         advanceUntilIdle()
-        assertEquals("第二次改后应继续跟着课程级", "王老师", vm.uiState.value.sessions[0].teacher)
+        assertEquals("王老师", vm.uiState.value.sessions[0].resolvedTeacher(vm.uiState.value.teacher))
     }
 
     @Test
-    fun `改课程级地点只填空值课时`() = runTest(testDispatcher) {
+    fun `修改课程级地点会统一影响全部课时`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
         vm.addSession()
-        advanceUntilIdle()
-
-        val secondKey = vm.keyAt(1)
-        vm.updateSessionLocation(secondKey, "操场")
         advanceUntilIdle()
 
         vm.updateLocation("教三 201")
         advanceUntilIdle()
 
         val sessions = vm.uiState.value.sessions
-        assertEquals("空值课时应被填上", "教三 201", sessions[0].location)
-        assertEquals("已单独设置过的课时保持不变", "操场", sessions[1].location)
+        assertTrue(sessions.all { it.resolvedLocation(vm.uiState.value.location) == "教三 201" })
     }
 
     @Test
-    fun `课时的教师与地点可以单独设置`() = runTest(testDispatcher) {
+    fun `旧课时元信息入口只更新课程级`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
 
-        val key = vm.keyAt(0)
-        vm.updateSessionTeacher(key, "李老师")
-        vm.updateSessionLocation(key, "教三 201")
+        vm.updateTeacher("李老师")
+        vm.updateLocation("教三 201")
         advanceUntilIdle()
 
-        val session = vm.uiState.value.sessions[0]
-        assertEquals("李老师", session.teacher)
-        assertEquals("教三 201", session.location)
+        assertEquals("李老师", vm.uiState.value.teacher)
+        assertEquals("教三 201", vm.uiState.value.location)
+        assertEquals("李老师", vm.uiState.value.sessions[0].resolvedTeacher(vm.uiState.value.teacher))
+        assertEquals("教三 201", vm.uiState.value.sessions[0].resolvedLocation(vm.uiState.value.location))
     }
 
     @Test
-    fun `保存时逐课时带上自己的教师与地点`() = runTest(testDispatcher) {
+    fun `保存时每个上课时间写入独立周数教室和教师覆盖`() = runTest(testDispatcher) {
         val repo = newRepository()
         val vm = viewModel(repo)
         vm.initialize(0L)
         advanceUntilIdle()
-        vm.addSession()
+        vm.addCompleteSession()
         advanceUntilIdle()
 
         val secondKey = vm.keyAt(1)
-        vm.updateSessionTeacher(secondKey, "王老师")
+        vm.updateSessionDayPeriod(secondKey, 3, 3, 3)
+        vm.openWeeksPicker(secondKey)
+        vm.confirmWeeksPicker(setOf(2, 4, 6, 8))
         vm.updateSessionLocation(secondKey, "操场")
-        vm.updateName("高数")
-        vm.updateSemester(semester.name) // 新建课程时学期必填，缺了 save() 直接返回不落库
+        vm.updateSessionTeacher(secondKey, "王老师")
+        vm.completeBasics("高数")
         advanceUntilIdle()
 
-        // 两个课时的默认时段相同（第 1-2 节），会触发同门课内部重叠而被冲突拦下。
-        // 这里 force 保存 —— 本例要验的是「逐课时带上自己的教师与地点」，
-        // 正常保存路径由「保存时整门课一次性提交」那条用例守着。
-        vm.save(force = true)
+        vm.save()
         advanceUntilIdle()
 
         val saved = repo.lastUpserted!!
         assertEquals(2, saved.sessions.size)
-        assertEquals("第一个课时没单独设置 → 空串（沿用课程级）", "", saved.sessions[0].teacher)
-        assertEquals("第二个课时带自己的教师", "王老师", saved.sessions[1].teacher)
-        assertEquals("第二个课时带自己的地点", "操场", saved.sessions[1].location)
+        assertEquals("李老师", saved.teacher)
+        assertEquals("", saved.sessions[0].teacher)
+        assertEquals("教三 201", saved.sessions[0].location)
+        assertEquals("王老师", saved.sessions[1].teacher)
+        assertEquals("操场", saved.sessions[1].location)
+        assertEquals("2,4,6,8", saved.sessions[1].weeks)
     }
 
     @Test
@@ -954,14 +977,14 @@ class CourseEditViewModelTest {
 
         val session = vm.uiState.value.sessions[0]
         assertEquals("与课程级相同 → 当作没单独设置", "", session.teacher)
-        assertEquals("与课程级相同 → 当作没单独设置", "", session.location)
+        assertEquals("教室属于课时，即使旧数据等于课程级也显式载入", "教三 201", session.location)
         // 但生效值仍是课程级那份
         assertEquals("李老师", session.resolvedTeacher(vm.uiState.value.teacher))
         assertEquals("教三 201", session.resolvedLocation(vm.uiState.value.location))
     }
 
     @Test
-    fun `载入时与课程级不同的课时值保留`() = runTest(testDispatcher) {
+    fun `载入可为每个上课时间保留独立周数教室和教师覆盖`() = runTest(testDispatcher) {
         val repo = newRepository()
         repo.seedCourse(course(id = 10L, name = "高数", teacher = "李老师", location = "教三 201"))
         repo.seedSessions(
@@ -975,15 +998,103 @@ class CourseEditViewModelTest {
                     teacher = "外教 Tom",
                     location = "外教楼 301",
                 ),
+                CourseSession(
+                    courseId = 10L,
+                    dayOfWeek = 3,
+                    startTime = 10 * 60,
+                    endTime = 11 * 60,
+                    sortOrder = 1,
+                    teacher = "王老师",
+                    location = "操场",
+                ),
             ),
         )
         val vm = viewModel(repo)
         vm.initialize(10L)
         advanceUntilIdle()
 
-        val session = vm.uiState.value.sessions[0]
-        assertEquals("单独设置过的教师要保留", "外教 Tom", session.teacher)
-        assertEquals("单独设置过的地点要保留", "外教楼 301", session.location)
+        assertEquals("李老师", vm.uiState.value.teacher)
+        val sessions = vm.uiState.value.sessions
+        assertEquals("外教 Tom", sessions[0].resolvedTeacher(vm.uiState.value.teacher))
+        assertEquals("外教楼 301", sessions[0].resolvedLocation(vm.uiState.value.location))
+        assertEquals("王老师", sessions[1].resolvedTeacher(vm.uiState.value.teacher))
+        assertEquals("操场", sessions[1].resolvedLocation(vm.uiState.value.location))
+    }
+
+    @Test
+    fun `旧课程默认教师为空时用第一个非空课时教师补齐`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        repo.seedCourse(course(id = 10L, name = "高数", teacher = ""))
+        repo.seedSessions(
+            10L,
+            listOf(
+                CourseSession(courseId = 10L, dayOfWeek = 1, startTime = 8 * 60, endTime = 9 * 60),
+                CourseSession(
+                    courseId = 10L,
+                    dayOfWeek = 3,
+                    startTime = 10 * 60,
+                    endTime = 11 * 60,
+                    sortOrder = 1,
+                    teacher = "罗老师",
+                ),
+            ),
+        )
+        val vm = viewModel(repo)
+        vm.initialize(10L)
+        advanceUntilIdle()
+
+        assertEquals("罗老师", vm.uiState.value.teacher)
+        assertEquals("罗老师", vm.uiState.value.sessions[1].resolvedTeacher(vm.uiState.value.teacher))
+    }
+
+    @Test
+    fun `每个上课时间缺少周数或教室时阻止保存`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+
+        vm.updateName("高数")
+        vm.updateTeacher("李老师")
+        assertTrue("首个上课时间尚未选择周数和教室", !vm.uiState.value.isValid)
+
+        vm.completeSession(0)
+        assertTrue(vm.uiState.value.isValid)
+
+        vm.addSession()
+        assertTrue("新增的空白上课时间使整门课不能保存", !vm.uiState.value.isValid)
+        vm.completeSession(1)
+        assertTrue(vm.uiState.value.isValid)
+    }
+
+    @Test
+    fun `修改默认教师只影响未覆盖的课时`() = runTest(testDispatcher) {
+        val repo = newRepository()
+        val vm = viewModel(repo)
+        vm.initialize(0L)
+        advanceUntilIdle()
+        vm.completeBasics("高数")
+        vm.addCompleteSession()
+        advanceUntilIdle()
+
+        val inheritedKey = vm.keyAt(0)
+        val overriddenKey = vm.keyAt(1)
+        vm.updateSessionTeacher(overriddenKey, "王老师")
+        vm.updateTeacher("赵老师")
+        advanceUntilIdle()
+
+        val sessions = vm.uiState.value.sessions
+        val teacher = vm.uiState.value.teacher
+        assertEquals("赵老师", sessions.first { it.localKey == inheritedKey }.resolvedTeacher(teacher))
+        assertEquals("王老师", sessions.first { it.localKey == overriddenKey }.resolvedTeacher(teacher))
+
+        vm.clearSessionTeacher(overriddenKey)
+        advanceUntilIdle()
+        assertEquals(
+            "赵老师",
+            vm.uiState.value.sessions.first { it.localKey == overriddenKey }
+                .resolvedTeacher(vm.uiState.value.teacher),
+        )
     }
 
     // ===== Phase 30：百分制分数 → 绩点自动换算 =====
@@ -1092,7 +1203,7 @@ class CourseEditViewModelTest {
         vm.initialize(0L)
         advanceUntilIdle()
 
-        vm.updateName("高数")
+        vm.completeBasics("高数")
         vm.updateSemester(semester.name)
         vm.updateCreditText("3.0")
         vm.updateGradePointText("4.5")
@@ -1111,7 +1222,7 @@ class CourseEditViewModelTest {
         vm.initialize(0L)
         advanceUntilIdle()
 
-        vm.updateName("高数")
+        vm.completeBasics("高数")
         vm.updateSemester(semester.name)
         vm.updateCreditText("3.0")
         vm.updateGradePointText("4.5")

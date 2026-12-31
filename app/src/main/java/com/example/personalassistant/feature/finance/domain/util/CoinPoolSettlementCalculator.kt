@@ -45,4 +45,20 @@ object CoinPoolSettlementCalculator {
         totalIncomeToday: Long,
         totalSpentToday: Long,
     ): Long = dailyBudget + totalIncomeToday - totalSpentToday
+
+    /**
+     * 当前账期「今天之前」各天净结余的实时合计（零钱池展示口径）。
+     *
+     * 过去某天新增/删除流水会改变那天的收入或支出，调用方重新传入新的
+     * [rows] 即可立刻得到新的额外可用金额；新账期开始时 rows 为空 → 余额自动归零。
+     */
+    fun liveBalance(rows: List<CoinPoolDayRow>): Long =
+        rows.sumOf { row -> settleAmount(row.dailyBudget, row.totalIncomeToday, row.totalSpentToday) }
 }
+
+/** 实时零钱池计算所需的单日汇总。 */
+data class CoinPoolDayRow(
+    val dailyBudget: Long,
+    val totalIncomeToday: Long,
+    val totalSpentToday: Long,
+)

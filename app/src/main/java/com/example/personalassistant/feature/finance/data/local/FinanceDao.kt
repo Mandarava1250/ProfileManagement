@@ -466,6 +466,22 @@ interface FinanceDao {
     )
     fun observeRecentPools(accountId: Long, limit: Int): Flow<List<DailyPoolEntity>>
 
+    /** 当前账期 [startDate, endDate) 内的每日额度行：零钱池据此实时计算。 */
+    @Query(
+        """
+        SELECT * FROM daily_pools
+        WHERE accountId = :accountId
+          AND date >= :startDate
+          AND date < :endDate
+        ORDER BY date ASC
+        """
+    )
+    fun observeDailyPoolsBetween(
+        accountId: Long,
+        startDate: Long,
+        endDate: Long,
+    ): Flow<List<DailyPoolEntity>>
+
     /**
      * 原子扣减：避免并发记账时出现竞态条件。
      * ⚠️ 必须带 accountId —— 否则 A 账户记一笔会扣掉 B 账户当天的预算。

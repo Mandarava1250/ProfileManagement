@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,6 +93,7 @@ import com.example.personalassistant.feature.task.presentation.edit.components.T
 import com.example.personalassistant.feature.task.presentation.edit.components.TaskTemplateSheet
 import com.example.personalassistant.feature.task.presentation.components.taskPriorityInk
 import com.example.personalassistant.feature.task.presentation.components.ImageAttachmentPreviewDialog
+import com.example.personalassistant.feature.task.presentation.components.TaskAttachmentCard
 import com.example.personalassistant.feature.task.presentation.components.isImageAttachment
 import com.example.personalassistant.feature.task.presentation.components.openAttachmentExternally
 import kotlinx.coroutines.delay
@@ -350,6 +352,42 @@ fun TaskEditScreen(
                 hintColor = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.attachments.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "附件",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${state.attachments.size} 个",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.attachments.forEach { attachment ->
+                        TaskAttachmentCard(
+                            attachment = attachment,
+                            onClick = {
+                                if (attachment.isImageAttachment) {
+                                    previewAttachment = attachment
+                                } else {
+                                    openAttachmentExternally(context, attachment)
+                                }
+                            },
+                            onRemove = { viewModel.removeAttachment(attachment.uri) },
+                            imageMaxHeight = 200.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -375,6 +413,7 @@ fun TaskEditScreen(
             tags = state.availableTags,
             selectedIds = state.selectedTagIds,
             onToggle = viewModel::toggleTag,
+            onCreateTag = viewModel::createAndSelectTag,
             onDismiss = { showTagPicker = false },
         )
     }

@@ -56,7 +56,21 @@ object DefaultTagPalette {
 
     /** 默认色（新建标签时自动选中） */
     val defaultEntry: TagPalette = entries.first() // Pink
+
+    /** 新建标签时提供的默认标签，点击即可带入名称与推荐颜色，仍可继续修改。 */
+    val defaultSuggestions: List<DefaultTagSuggestion> = listOf(
+        DefaultTagSuggestion(displayName = "工作", colorHex = 0xFF64B5F6),
+        DefaultTagSuggestion(displayName = "学习", colorHex = 0xFF81C784),
+        DefaultTagSuggestion(displayName = "生活", colorHex = 0xFFFFB74D),
+        DefaultTagSuggestion(displayName = "重要", colorHex = 0xFFFF69B4),
+    )
 }
+
+/** 默认标签建议（名称 + 推荐颜色）。 */
+data class DefaultTagSuggestion(
+    val displayName: String,
+    val colorHex: Long,
+)
 
 /**
  * 标签调色板数据源接口（repository 模式在 UI 层的应用）。

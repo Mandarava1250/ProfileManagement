@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,11 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.personalassistant.core.share.ShareLauncher
 import com.example.personalassistant.core.storage.ATTACHMENT_PLACEHOLDER
 import com.example.personalassistant.core.storage.StoredAttachment
@@ -101,57 +106,12 @@ private fun DescriptionAttachmentNode(
     attachment: StoredAttachment,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(AppRadii.card)
-    if (attachment.isImageAttachment) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Image,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(32.dp),
-            )
-            AsyncImage(
-                model = attachment.localFile(),
-                contentDescription = "查看图片 ${attachment.displayName}",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(150.dp),
-            )
-        }
-    } else {
-        Surface(
-            onClick = onClick,
-            shape = shape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = AppSpacing.sm, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Description,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = attachment.displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
+    TaskAttachmentCard(
+        attachment = attachment,
+        onClick = onClick,
+        imageMaxHeight = 360.dp,
+        showImageFileName = false,
+    )
 }
 
 @Composable
@@ -232,3 +192,29 @@ internal fun openAttachmentExternally(context: Context, attachment: StoredAttach
 }
 
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+
+internal val StoredAttachment.isPdfAttachment: Boolean
+    get() = mimeType.equals("application/pdf", ignoreCase = true) ||
+        displayName.substringAfterLast('.', missingDelimiterValue = "").equals("pdf", ignoreCase = true)
+
+internal val StoredAttachment.fileIconTint: Color
+    @Composable get() = if (isPdfAttachment) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+/** 附件卡片上的文件大小文案：与参考样式一致使用 M / K 单位，保留最多两位小数。 */
+internal fun formatAttachmentSize(sizeBytes: Long): String {
+    if (sizeBytes <= 0L) return "未知大小"
+    val kb = sizeBytes / 1024.0
+    val (value, unit) = if (kb >= 1024.0) kb / 1024.0 to "M" else kb to "K"
+    val text = if (value >= 100.0) {
+        String.format(java.util.Locale.US, "%.0f", value)
+    } else {
+        String.format(java.util.Locale.US, "%.2f", value)
+            .trimEnd('0')
+            .trimEnd('.')
+    }
+    return "$text $unit"
+}

@@ -398,6 +398,33 @@ open class TaskEditViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 新建自定义标签并立即选中。
+     *
+     * 同名标签由 [CreateTagUseCase] 复用已有记录，不会产生重复标签；
+     * 任务保存时沿用它已有的关联逻辑把 selectedTagIds 写入交叉表。
+     */
+    fun createAndSelectTag(displayName: String, colorHex: Long) {
+        val trimmed = displayName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val tag = createTag(displayName = trimmed, colorHex = colorHex)
+                updateEditorState { state ->
+                    state.copy(selectedTagIds = state.selectedTagIds + tag.id)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                updateEditorState { it.copy(errorMessage = e.message ?: "标签名称不合法") }
+            } catch (e: Exception) {
+                updateEditorState {
+                    it.copy(errorMessage = "创建标签失败：${e.message ?: "未知错误"}")
+                }
+            }
+        }
+    }
+
     // ===== 优先级 =====
 
     fun onPriorityChange(priority: TaskPriority) {

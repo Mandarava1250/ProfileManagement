@@ -163,6 +163,7 @@ fun ChecklistTab(
     onBatchSetPriority: (TaskPriority) -> Unit = {},
     onBatchMoveToList: (Long) -> Unit = {},
     onBatchAttachTag: (Long) -> Unit = {},
+    onBatchCreateTag: (String, Long) -> Unit = { _, _ -> },
     onBatchDelete: () -> Unit = {},
     // ===== Phase 24：左滑 / 右滑单条操作 =====
     onSetDueDate: (Long, Long?) -> Unit = { _, _ -> },
@@ -184,6 +185,7 @@ fun ChecklistTab(
     // sheet 的下拉把手跟横向手势会打架，而且用户没有反悔的余地。
     var swipeTargetId by remember { mutableStateOf<Long?>(null) }
     var showSwipeMoveSheet by remember { mutableStateOf(false) }
+    var showSwipeDateSheet by remember { mutableStateOf(false) }
     var showSwipeDeleteDialog by remember { mutableStateOf(false) }
 
     // Phase 24：滑动动作的回调。
@@ -195,6 +197,10 @@ fun ChecklistTab(
     val onSwipeDelete: (Long) -> Unit = { id ->
         swipeTargetId = id
         showSwipeDeleteDialog = true
+    }
+    val onSwipeDate: (Long) -> Unit = { id ->
+        swipeTargetId = id
+        showSwipeDateSheet = true
     }
     val onSwipeComplete: (Long, Boolean) -> Unit = { id, completed ->
         onToggleComplete(id, completed)
@@ -523,6 +529,7 @@ fun ChecklistTab(
                                         dragEnabled = true,
                                         isDragging = draggingId == item.id,
                                         onSwipeMove = onSwipeMove,
+                                        onSwipeDate = onSwipeDate,
                                         onSwipeDelete = onSwipeDelete,
                                         onSwipeComplete = onSwipeComplete,
                                         onSwipeTogglePin = onSwipeTogglePin,
@@ -570,6 +577,7 @@ fun ChecklistTab(
                                             dragEnabled = false,
                                             isDragging = false,
                                             onSwipeMove = onSwipeMove,
+                                            onSwipeDate = onSwipeDate,
                                             onSwipeDelete = onSwipeDelete,
                                             onSwipeComplete = onSwipeComplete,
                                             onSwipeTogglePin = onSwipeTogglePin,
@@ -640,6 +648,10 @@ fun ChecklistTab(
                 showTagSheet = false
                 onBatchAttachTag(tagId)
             },
+            onCreateTag = { name, color ->
+                showTagSheet = false
+                onBatchCreateTag(name, color)
+            },
             onDismiss = { showTagSheet = false },
         )
     }
@@ -697,6 +709,20 @@ fun ChecklistTab(
             },
         )
     }
+    if (showSwipeDateSheet && swipeTarget != null) {
+        ChecklistBatchDateSheet(
+            onPick = { dueDate ->
+                showSwipeDateSheet = false
+                val id = swipeTargetId
+                swipeTargetId = null
+                if (id != null) onSetDueDate(id, dueDate)
+            },
+            onDismiss = {
+                showSwipeDateSheet = false
+                swipeTargetId = null
+            },
+        )
+    }
 
 }
 
@@ -725,6 +751,7 @@ private fun ChecklistListItemCard(
     onDragEnd: () -> Unit,
     // ===== Phase 24：左滑 / 右滑 =====
     onSwipeMove: (Long) -> Unit,
+    onSwipeDate: (Long) -> Unit,
     onSwipeDelete: (Long) -> Unit,
     onSwipeComplete: (Long, Boolean) -> Unit,
     onSwipeTogglePin: (Long, Boolean) -> Unit,
@@ -750,6 +777,7 @@ private fun ChecklistListItemCard(
         onDragEnd = onDragEnd,
         // ===== Phase 24：左滑 / 右滑 =====
         onSwipeMove = { id -> onSwipeMove(id) },
+        onSwipeDate = { id -> onSwipeDate(id) },
         onSwipeDelete = { id -> onSwipeDelete(id) },
         onSwipeComplete = { id, completed -> onSwipeComplete(id, completed) },
         onSwipeTogglePin = { id, pinned -> onSwipeTogglePin(id, pinned) },

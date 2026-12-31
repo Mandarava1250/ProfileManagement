@@ -56,12 +56,14 @@ class UpsertCourseUseCaseTest {
         startTime: Int = 540,
         endTime: Int = 600,
         sortOrder: Int = 0,
+        weeks: String? = null,
     ) = CourseSession(
         courseId = courseId,
         dayOfWeek = dayOfWeek,
         startTime = startTime,
         endTime = endTime,
         sortOrder = sortOrder,
+        weeks = weeks,
     )
 
     /**
@@ -345,6 +347,23 @@ class UpsertCourseUseCaseTest {
             assertTrue(e.conflict.conflicts.isEmpty())
         }
         assertEquals(0, repo.upserted.size)
+    }
+
+    @Test
+    fun `同一门课时间重叠但周数不相交不算内部冲突`() = runBlocking {
+        val repo = FakeTimetableRepository(emptyList())
+        val useCase = UpsertCourseUseCase(repo)
+        val newCourse = course(
+            sessions = listOf(
+                session(sortOrder = 0, weeks = "1-8"),
+                session(sortOrder = 1, weeks = "9-16"),
+            ),
+        )
+
+        val result = useCase(newCourse)
+
+        assertTrue(result.conflicts.isEmpty())
+        assertEquals(1, repo.upserted.size)
     }
 
     @Test

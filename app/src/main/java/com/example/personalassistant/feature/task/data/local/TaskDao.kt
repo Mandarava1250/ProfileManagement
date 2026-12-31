@@ -213,7 +213,15 @@ interface TaskDao {
     )
     fun searchTasksByRecency(keyword: String): Flow<List<TaskSearchRow>>
 
-    @Query("UPDATE tasks SET isCompleted = :completed, updatedAt = :now WHERE id = :id")
+    @Query(
+        """
+        UPDATE tasks
+        SET isCompleted = :completed,
+            completedAt = CASE WHEN :completed THEN :now ELSE NULL END,
+            updatedAt = :now
+        WHERE id = :id
+        """
+    )
     suspend fun setCompleted(id: Long, completed: Boolean, now: Long = System.currentTimeMillis())
 
     // ===== Phase 6a：拖拽手动排序 =====

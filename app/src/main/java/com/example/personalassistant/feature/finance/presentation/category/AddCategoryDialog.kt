@@ -54,9 +54,10 @@ internal fun AddCategoryDialog(
     existingNames: Map<TransactionType, Set<String>>,
     onDismiss: () -> Unit,
     onConfirm: (name: String, type: TransactionType, iconName: String, color: Int) -> Unit,
+    initialType: TransactionType = TransactionType.EXPENSE,
 ) {
     var name by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(TransactionType.EXPENSE) }
+    var type by remember(initialType) { mutableStateOf(initialType) }
     var iconName by remember { mutableStateOf("Category") }
     var color by remember { mutableStateOf(0xFF6750A4.toInt()) }
     var showIconPicker by remember { mutableStateOf(false) }

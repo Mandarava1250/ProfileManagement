@@ -31,6 +31,33 @@ data class CourseSlot(
     val heightDp: Float,
 )
 
+/** 课程块内可展示的信息层级；由实际列宽、块高和后端视图能力共同决定。 */
+enum class TimetableBlockMetaMode { NONE, COMBINED, SEPARATE }
+
+data class TimetableBlockPresentation(
+    val titleMaxLines: Int,
+    val metaMode: TimetableBlockMetaMode,
+)
+
+fun timetableBlockPresentation(
+    columnWidthDp: Float,
+    heightDp: Float,
+    allowMeta: Boolean,
+): TimetableBlockPresentation {
+    if (columnWidthDp < 20f || heightDp < 18f) {
+        return TimetableBlockPresentation(0, TimetableBlockMetaMode.NONE)
+    }
+    if (allowMeta && columnWidthDp >= 72f && heightDp >= 44f) {
+        return if (heightDp >= 76f) {
+            TimetableBlockPresentation(2, TimetableBlockMetaMode.SEPARATE)
+        } else {
+            TimetableBlockPresentation(1, TimetableBlockMetaMode.COMBINED)
+        }
+    }
+    val titleLines = if (columnWidthDp >= 40f && heightDp >= 40f) 2 else 1
+    return TimetableBlockPresentation(titleLines, TimetableBlockMetaMode.NONE)
+}
+
 /**
  * 计算一门课在周网格里的位置与高度。
  *

@@ -804,6 +804,20 @@ class ChecklistViewModel @Inject constructor(
         }
     }
 
+    /** 批量操作里新建自定义标签（可带默认建议与自定义颜色），并挂到所有选中项。 */
+    fun batchCreateAndAttachTag(displayName: String, colorHex: Long) {
+        val ids = selectionState.value
+        val trimmed = displayName.trim()
+        if (ids.isEmpty() || trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val tag = reportWriteError("新建标签") {
+                createTag(displayName = trimmed, colorHex = colorHex)
+            }.getOrNull() ?: return@launch
+            ids.forEach { id -> reportWriteError("批量添加标签") { attachTagToItem(id, tag.id) } }
+            clearSelection()
+        }
+    }
+
     /**
      * Phase 18.6：批量删除。
      *
