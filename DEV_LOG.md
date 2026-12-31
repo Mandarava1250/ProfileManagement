@@ -5999,3 +5999,26 @@ Room schema 仍为 **v38**，备份格式仍为 **v15**；没有新增数据库�
 | 模拟器走查 | Android 16（`pm_ui36`）日历 | 无日期任务完成后 `completedAt` 写入当前时间，并在完成当天日视图“今日待办”中显示 |
 
 未运行整包 `connectedDebugAndroidTest`；未逐项走查深色主题、横屏与平板。数据库 schema 与备份格式未改动。
+
+---
+
+## 发版 v0.6.0（2026-12-31）
+
+- `app/build.gradle.kts`：`versionCode` 14 → **16**，`versionName` `0.5.2` → **`0.6.0`**。
+- 发布说明：[v0.6.0-发布说明.md](docs/v0.6.0-发布说明.md)。
+- 主要内容：课表课时级周数/教室/教师与冲突拦截、七天时间线与整周网格重构、今日课程抽屉默认收起；任务/清单附件卡片与重进修复、左滑圆按钮、标签与设置管理；记账零钱池实时计算、移除零钱池/预算 Tab、记一笔自定义分类与文案口径；日历无日期任务完成日展示；底部“更多”覆盖层固定 FAB。
+- 本版不修改 Room schema 或备份格式，继续使用数据库 **v38**、备份格式 **v15**。
+
+### 发布验证
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| JVM 单测 | `:app:testDebugUnitTest` | **2318 用例 / 0 失败 / 0 错误 / 0 跳过**（233 个测试类） |
+| debug 构建 | `:app:assembleDebug` | 通过 |
+| androidTest 编译 | `:app:compileDebugAndroidTestKotlin` | 通过 |
+| release 构建 | `:app:assembleRelease` | R8 + lintVital 通过，使用正式签名（v2） |
+| APK | `app/build/outputs/apk/release/app-release.apk` | **4,864,388 字节** |
+| 包信息 | `aapt dump badging` | `versionCode='16'` `versionName='0.6.0'`，`minSdk 26` / `targetSdk 34` |
+| APK SHA-256 | `Get-FileHash` | `7DBC77F6B7DBA08056C801EB002B295A746BD7B69973DA3253A0F65320917087` |
+
+未运行整包 `connectedDebugAndroidTest`；深色、横屏、平板和第三方中文输入法未逐项走查。
